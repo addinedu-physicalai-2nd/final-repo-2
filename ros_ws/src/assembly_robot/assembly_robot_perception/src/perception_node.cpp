@@ -2,6 +2,7 @@
 // 꽂힘 분류기는 Python (policy 쪽 omx_policy_server) 에 그대로 둠
 #include <assembly_robot_interfaces/srv/detect_slots.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/compressed_image.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/string.hpp>
 
@@ -191,6 +192,19 @@ public:
             cv::Mat f(m->height, m->width, CV_8UC3, const_cast<uint8_t *>(m->data.data()), m->step);
             std::lock_guard<std::mutex> lk(top_m_);
             top_ = f.clone();
+            raw_t_ = std::chrono::steady_clock::now();
+            cmp_new_ = false;
+            ++top_seq_;
+          });
+      // 정책 실행 중에는 policy_node 가 원본 영상을 안 넘김 → 화면용 JPEG(10 Hz) 로 대신 (원본이 0.3 s 넘게 없을 때만)
+      cmp_sub_ = create_subscription<sensor_msgs::msg::CompressedImage>("/camera/top/image_raw/compressed", qos,
+          [this](sensor_msgs::msg::CompressedImage::ConstSharedPtr m) {
+            std::lock_guard<std::mutex> lk(top_m_);
+            if (std::chrono::steady_clock::now() - raw_t_ < 300ms) {
+              return;
+            }
+            cmp_ = m->data;
+            cmp_new_ = true;
             ++top_seq_;
           });
       RCLCPP_INFO(get_logger(), "탑캠: /camera/top/image_raw 구독 (카메라는 policy_node 가 읽음)");
@@ -331,6 +345,10 @@ private:
   {
     if (top_sub_) {
       std::lock_guard<std::mutex> lk(top_m_);
+      if (cmp_new_) {                    // JPEG 이 더 새것 → 풀어서 씀
+        top_ = cv::imdecode(cmp_, cv::IMREAD_COLOR);
+        cmp_new_ = false;
+      }
       if (top_.empty()) {return false;}
       f = top_.clone();
       seq = top_seq_;
@@ -412,10 +430,11 @@ private:
       const auto t0 = std::chrono::steady_clock::now();
       while (static_cast<int>(frames.size()) < n && std::chrono::steady_clock::now() - t0 < n * 200ms) {
         {
-          std::lock_guard<std::mutex> lk(top_m_);
-          if (top_seq_ != last && !top_.empty()) {
-            frames.push_back(top_.clone());
-            last = top_seq_;
+          cv::Mat f;
+          uint64_t seq = 0;
+          if (latest_top(f, seq) && seq != last) {
+            frames.push_back(f);
+            last = seq;
           }
         }
         std::this_thread::sleep_for(20ms);
@@ -479,6 +498,10 @@ private:
   rclcpp::CallbackGroup::SharedPtr live_cb_;
   rclcpp::TimerBase::SharedPtr live_timer_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr slots_pub_;
+  rclcpp::Subscription<sensor_msgs::msg::CompressedImage>::SharedPtr cmp_sub_;
+  std::vector<uint8_t> cmp_;
+  bool cmp_new_ = false;
+  std::chrono::steady_clock::time_point raw_t_{};
   std::mutex top_m_;
   cv::Mat top_;
   uint64_t top_seq_ = 0;

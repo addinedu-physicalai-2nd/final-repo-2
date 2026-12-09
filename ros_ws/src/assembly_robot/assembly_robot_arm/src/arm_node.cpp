@@ -278,6 +278,11 @@ private:
       place_near(idx(g.slot) + 1, g.filled, g.slot2 >= 1 ? std::optional<int>(idx(g.slot2)) : std::nullopt);
     } else if (g.pose == "join_left") {
       res.held_slot = join_left();
+    } else if (g.pose == "left_prepick") {   // 왼팔만 다음 소켓 미리 집기 시작 (백그라운드). 결과는 join_left
+      if (!L || R) {
+        throw std::runtime_error("left_prepick 은 왼팔만");
+      }
+      start_left_prepick(idx(g.slot));
     } else if (g.pose == "insert_ik") {
       if (g.values.size() != 3) {
         throw std::runtime_error("insert_ik: values 에 E 3개 (m)");
@@ -380,6 +385,38 @@ private:
     }
     set_right_done();
     right_->sync();                      // 다음은 정책이 이어받음
+  }
+
+  // 결합 뒤 다음 소켓이 없어서 ready_L 로 갔다가, 나중에 소켓이 생기면 왼팔만 먼저 출발 (오른팔 일과 상관없이)
+  void start_left_prepick(int si)
+  {
+    if (left_job_.joinable()) {
+      left_job_.join();
+    }
+    {
+      std::lock_guard<std::mutex> lk(job_m_);
+      job_si_ = si;
+      job_err_.clear();
+      right_done_ = true;
+      left_job_running_ = true;
+    }
+    const Vec5 other = right_->cmd_or_js();
+    left_job_ = std::thread([this, si, other] {
+        try {
+          say("  (왼팔: 소켓 slot" + std::to_string(si + 1) + " 생겨서 먼저 집기 시작)");
+          sag_l_->begin();
+          skills_->left_pick(si, *sag_l_, other);
+          std::lock_guard<std::mutex> lk(job_m_);
+          job_si_ = si;
+        } catch (const std::exception & e) {
+          std::lock_guard<std::mutex> lk(job_m_);
+          job_err_ = e.what();
+          job_si_.reset();
+        }
+        std::lock_guard<std::mutex> lk(job_m_);
+        left_job_running_ = false;
+        job_cv_.notify_all();
+      });
   }
 
   void set_right_done()

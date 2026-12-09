@@ -71,6 +71,7 @@ public:
     order_ = declare_parameter("order", std::vector<int64_t>{1, 2, 3, 4, 5});
     wait_poll_ = declare_parameter("wait_poll_sec", 2.0);
     check_frames_ = declare_parameter("check_frames", 4);   // 칸 쓰기 직전 확인에 모을 탑캠 장수 (15 Hz)
+    pre_poll_ = declare_parameter("pre_poll_sec", 0.5);     // 다음 소켓 감시 주기
     combine_timeout_ = declare_parameter("combine_timeout", 25.0);
     place_timeout_ = declare_parameter("place_timeout", 25.0);
     arm_ = rclcpp_action::create_client<ArmMove>(this, "arm_move");
@@ -94,6 +95,10 @@ public:
     cv_.notify_all();
     if (worker_.joinable()) {
       worker_.join();
+    }
+    pre_armed_ = false;
+    if (pre_watch_.joinable()) {
+      pre_watch_.join();
     }
   }
 
@@ -276,6 +281,60 @@ private:
     return occ_;
   }
 
+  // 결합 뒤 다음 소켓이 없었으면: 왼팔이 ready_L 에 도착한 뒤부터 소켓 트레이를 계속 확인
+  // → 다음 작업이 있고 소켓이 생기면 왼팔만 먼저 출발 (오른팔 놓기·플러그 확인을 기다리지 않음)
+  void start_pre_watch()
+  {
+    stop_pre_watch(false);
+    pre_armed_ = true;
+    pre_watch_ = std::thread([this] {
+        try {
+          arm("left", "join_left");      // ready_L 로 가는 중이면 끝날 때까지 (그동안 탑캠이 가려질 수 있음)
+          while (pre_armed_ && !stop_ && !quit_) {
+            if (has_next_work()) {
+              int k = -1;
+              try {
+                k = first_in(pick_order_, check_groups({"socket"}).socket, true);
+              } catch (const std::exception & e) {   // 탑캠 프레임 잠깐 없음 등 → 다음 주기에
+                RCLCPP_DEBUG(get_logger(), "소켓 감시: %s", e.what());
+              }
+              if (k > 0 && pre_armed_) {
+                arm("left", "left_prepick", k);
+                pre_si_ = k;
+                RCLCPP_INFO(get_logger(), "소켓 slot%d 생김 → 왼팔 먼저 집기", k);
+                publish();
+                break;
+              }
+            }
+            std::unique_lock<std::mutex> lk(m_);
+            cv_.wait_for(lk, std::chrono::duration<double>(pre_poll_),
+              [this] {return !pre_armed_ || stop_ || quit_;});
+          }
+        } catch (const std::exception & e) {
+          std::lock_guard<std::mutex> lk(pre_m_);
+          pre_err_ = e.what();
+        }
+      });
+  }
+
+  // 감시 끝 (다음 사이클 시작 / 정리). rethrow: 왼팔 쪽 오류를 작업 루프로 올림
+  void stop_pre_watch(bool rethrow)
+  {
+    pre_armed_ = false;
+    cv_.notify_all();
+    if (pre_watch_.joinable()) {
+      pre_watch_.join();
+    }
+    std::string err;
+    {
+      std::lock_guard<std::mutex> lk(pre_m_);
+      err.swap(pre_err_);
+    }
+    if (rethrow && !err.empty()) {
+      throw std::runtime_error(err);
+    }
+  }
+
   void check_stop()
   {
     if (stop_ || quit_) {
@@ -407,6 +466,7 @@ private:
     std::optional<Slots> occ_track;     // 겹치기: 지난 판정 + 쓴 칸 반영 (오른팔이 트레이 위라 탑캠이 가려질 수 있음)
     bool left_job = false, right_away = false, at_ready = false;
     auto reset_pipe = [&]() {
+        stop_pre_watch(false);
         if (left_job) {
           try {arm("left", "join_left");} catch (const std::exception &) {}
         }
@@ -462,6 +522,7 @@ private:
         const auto t_cycle = Clock::now();
         ++cycle_;
         // ---- 1 판정
+        stop_pre_watch(true);            // 소켓 감시 끝: 그 사이 왼팔이 먼저 집기 시작했으면 pre_si_ 에 있음
         if (left_job && pre_si_ < 0) {
           arm("left", "join_left");
           left_job = false;
@@ -575,6 +636,9 @@ private:
         try {
           arm("right", "place_near", tgt_, next_si, "", std::vector<bool>(filled.begin(), filled.end()));
           left_job = true;
+          if (pipeline_ && next_si < 0) {
+            start_pre_watch();
+          }
         } catch (const std::exception & e) {
           place_ok = false;
           set_state("running", 4, std::string("!! 칸 위로 못 감: ") + e.what());
@@ -675,7 +739,12 @@ private:
   Slots occ_;
   bool occ_known_ = false;
   std::atomic<bool> live_event_{false};
-  std::atomic<bool> arms_clear_{true};  // 양팔 준비 자세 (탑캠 시야 확보) — 실시간 판정 반영 조건
+  std::atomic<bool> arms_clear_{true};
+  std::thread pre_watch_;                // 다음 소켓 감시 (결합 뒤 소켓 없었을 때)
+  std::atomic<bool> pre_armed_{false};
+  std::mutex pre_m_;
+  std::string pre_err_;
+  double pre_poll_ = 0.5;  // 양팔 준비 자세 (탑캠 시야 확보) — 실시간 판정 반영 조건
   int check_frames_ = 4;
   std::atomic<int> cycle_{0}, done_{0}, failed_{0}, si_{-1}, pi_{-1}, tgt_{-1}, pre_si_{-1};
   double last_cycle_s_ = 0;
