@@ -1,0 +1,240 @@
+plug1_grip:
+  joints_rad:
+    joint1: 0.35282
+    joint2: 0.05216
+    joint3: 0.29299
+    joint4: 1.15355
+    joint5: -1.31922
+  gripper_rad: 0.15033
+  tip_mm:
+  - 185.7
+  - 72.1
+  - 37.2
+  tip_radius_mm: 199.2
+  tip_yaw_deg: 21.2
+  tool_pitch_sum_deg: 85.9
+  tool_dir:
+  - 0.068
+  - 0.025
+  - -0.997
+  time: '2026-12-04 13:58:48'
+plug2_grip:
+  joints_rad:
+    joint1: 0.19175
+    joint2: -0.0092
+    joint3: 0.36816
+    joint4: 1.13668
+    joint5: -1.35297
+  gripper_rad: 0.14266
+  tip_mm:
+  - 187.6
+  - 38.2
+  - 37.9
+  tip_radius_mm: 191.4
+  tip_yaw_deg: 11.5
+  tool_pitch_sum_deg: 85.7
+  tool_dir:
+  - 0.074
+  - 0.014
+  - -0.997
+  time: '2026-12-04 13:59:03'
+plug3_grip:
+  joints_rad:
+    joint1: 0.04142
+    joint2: -0.00307
+    joint3: 0.35588
+    joint4: 1.19037
+    joint5: -1.50484
+  gripper_rad: 0.13499
+  tip_mm:
+  - 186.6
+  - 8.1
+  - 38.2
+  tip_radius_mm: 186.8
+  tip_yaw_deg: 2.5
+  tool_pitch_sum_deg: 88.4
+  tool_dir:
+  - 0.028
+  - 0.001
+  - -1.0
+  time: '2026-12-04 13:59:18'
+plug4_grip:
+  joints_rad:
+    joint1: -0.15186
+    joint2: 0.01687
+    joint3: 0.33441
+    joint4: 1.19037
+    joint5: -1.6567
+  gripper_rad: 0.13652
+  tip_mm:
+  - 187.0
+  - -30.2
+  - 37.6
+  tip_radius_mm: 189.4
+  tip_yaw_deg: -9.2
+  tool_pitch_sum_deg: 88.3
+  tool_dir:
+  - 0.029
+  - -0.004
+  - -1.0
+  time: '2026-12-04 13:59:27'
+plug5_grip:
+  joints_rad:
+    joint1: -0.31753
+    joint2: 0.01074
+    joint3: 0.33441
+    joint4: 1.13515
+    joint5: -1.84384
+  gripper_rad: 0.13499
+  tip_mm:
+  - 185.8
+  - -64.3
+  - 39.3
+  tip_radius_mm: 196.6
+  tip_yaw_deg: -19.1
+  tool_pitch_sum_deg: 84.8
+  tool_dir:
+  - 0.086
+  - -0.028
+  - -0.996
+  time: '2026-12-04 13:59:37'
+M_insert_above:
+  joints_rad:
+    joint1: 0.8805
+    joint2: -0.20402
+    joint3: -0.03068
+    joint4: 1.8101
+    joint5: -1.46342
+  gripper_rad: 0.13346
+  tip_mm:
+  - 101.2
+  - 135.8
+  - 137.7
+  tip_radius_mm: 169.4
+  tip_yaw_deg: 53.3
+  tool_pitch_sum_deg: 90.3
+  tool_dir:
+  - -0.003
+  - -0.004
+  - -1.0
+  time: '2026-12-04 14:09:15'
+M_insert:
+  joints_rad:
+    joint1: 0.88357
+    joint2: -0.14419
+    joint3: -0.02915
+    joint4: 1.78709
+    joint5: -1.46342
+  gripper_rad: 0.13346
+  tip_mm:
+  - 103.7
+  - 139.8
+  - 126.7
+  tip_radius_mm: 174.0
+  tip_yaw_deg: 53.4
+  tool_pitch_sum_deg: 92.5
+  tool_dir:
+  - -0.027
+  - -0.033
+  - -0.999
+  time: '2026-12-04 14:09:18'
+product1_place:
+  joints_rad:
+    joint1: -0.61973
+    joint2: -0.26538
+    joint3: 0.38503
+    joint4: 1.40052
+    joint5: -0.81915
+  gripper_rad: 0.12885
+  tip_mm:
+  - 133.2
+  - -104.4
+  - 81.7
+  tip_radius_mm: 169.3
+  tip_yaw_deg: -38.1
+  tool_pitch_sum_deg: 87.1
+  tool_dir:
+  - 0.041
+  - -0.029
+  - -0.999
+  time: '2026-12-04 15:02:26'
+product2_place:
+  joints_rad:
+    joint1: -0.78847
+    joint2: -0.34668
+    joint3: 0.4832
+    joint4: 1.49103
+    joint5: -0.88971
+  gripper_rad: 0.13806
+  tip_mm:
+  - 97.8
+  - -111.1
+  - 79.4
+  tip_radius_mm: 148.0
+  tip_yaw_deg: -48.7
+  tool_pitch_sum_deg: 93.3
+  tool_dir:
+  - -0.04
+  - 0.04
+  - -0.998
+  time: '2026-12-04 15:02:39'
+product3_place:
+  joints_rad:
+    joint1: -0.98482
+    joint2: -0.49087
+    joint3: 0.59672
+    joint4: 1.49563
+    joint5: -1.20111
+  gripper_rad: 0.13192
+  tip_mm:
+  - 66.9
+  - -118.9
+  - 83.0
+  tip_radius_mm: 136.4
+  tip_yaw_deg: -60.6
+  tool_pitch_sum_deg: 91.8
+  tool_dir:
+  - -0.017
+  - 0.026
+  - -1.0
+  time: '2026-12-04 14:58:46'
+product4_place:
+  joints_rad:
+    joint1: -1.23332
+    joint2: -0.54763
+    joint3: 0.65501
+    joint4: 1.46955
+    joint5: -1.39746
+  gripper_rad: 0.13192
+  tip_mm:
+  - 34.3
+  - -130.7
+  - 81.6
+  tip_radius_mm: 135.2
+  tip_yaw_deg: -75.3
+  tool_pitch_sum_deg: 90.4
+  tool_dir:
+  - -0.002
+  - 0.006
+  - -1.0
+  time: '2026-12-04 14:58:57'
+product5_place:
+  joints_rad:
+    joint1: -1.4895
+    joint2: -0.58905
+    joint3: 0.69796
+    joint4: 1.46955
+    joint5: -1.64596
+  gripper_rad: 0.13652
+  tip_mm:
+  - -0.3
+  - -132.9
+  - 80.3
+  tip_radius_mm: 132.9
+  tip_yaw_deg: -90.1
+  tool_pitch_sum_deg: 90.4
+  tool_dir:
+  - -0.001
+  - 0.008
+  - -1.0
+  time: '2026-12-04 14:59:24'

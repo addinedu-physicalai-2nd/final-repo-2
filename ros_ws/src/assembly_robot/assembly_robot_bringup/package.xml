@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>assembly_robot_bringup</name>
+  <version>0.0.1</version>
+  <description>④ 조립 셀 전체 launch + 조정값</description>
+  <maintainer email="todo@todo.com">team</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>assembly_robot_link</exec_depend>
+  <exec_depend>assembly_robot_mission</exec_depend>
+  <exec_depend>assembly_robot_arm</exec_depend>
+  <exec_depend>assembly_robot_perception</exec_depend>
+  <exec_depend>assembly_robot_policy</exec_depend>
+  <exec_depend>assembly_robot_arm_control</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

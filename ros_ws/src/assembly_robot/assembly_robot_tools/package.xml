@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>assembly_robot_tools</name>
+  <version>0.0.1</version>
+  <description>옆: robot_cli (mission·arm·policy 터미널 조작) + 녹화·변환·티칭 보정 스크립트 (scripts/omx_*.py, 원본 그대로)</description>
+  <maintainer email="todo@todo.com">team</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>assembly_robot_interfaces</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

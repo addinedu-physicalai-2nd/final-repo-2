@@ -1,0 +1,25 @@
+<!-- 조립 셀 상위 노드 (도메인 52). 팔로워 런치는 따로: ros2 launch assembly_robot_arm_control followers.launch.py
+     (팔로워 런치를 끄면 토크가 꺼져 그리퍼가 부품을 떨어뜨림 → 이 런치만 껐다 켜기)
+     정책 서버도 따로 (il_venv): python scripts/omx_policy_server.py ... -->
+<launch>
+  <arg name="params" default="$(find-pkg-share assembly_robot_bringup)/config/assembly_robot.yaml"/>
+  <arg name="policy" default="true" description="policy_node 켜기 (정책 서버가 떠 있어야 함)"/>
+  <arg name="domain" default="52"/>
+  <set_env name="ROS_DOMAIN_ID" value="$(var domain)"/>
+
+  <node pkg="assembly_robot_link" exec="link_node" name="link_node">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="assembly_robot_mission" exec="mission_node" name="mission_node">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="assembly_robot_arm" exec="arm_node" name="arm_node" output="screen">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="assembly_robot_perception" exec="perception_node" name="perception_node">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="assembly_robot_policy" exec="policy_node" name="policy_node" output="screen" if="$(var policy)">
+    <param from="$(var params)"/>
+  </node>
+</launch>

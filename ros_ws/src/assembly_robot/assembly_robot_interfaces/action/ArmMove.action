@@ -1,0 +1,26 @@
+# 팔 기술 실행 (arm_node). pose = 기술 이름, 칸 번호는 1~5
+#   home        : 홈 자세 (left/right/both)
+#   ready       : 준비 자세 ready_L / ready_R (both = 오른팔 먼저, 그다음 왼팔)
+#   pick        : left = 소켓 slot 집어 ready_L / right = 플러그 slot 집어 ready_R /
+#                 both = 소켓 slot + 플러그 slot2 (경로가 멀면 동시에)
+#   place_near  : right = 완성품 든 채 목표 칸 slot 위로. 그동안 왼팔은 slot2 소켓 미리 집기 (-1 이면 ready_L)
+#   join_left   : 왼팔 미리 집기 끝날 때까지 기다림 → held_slot
+#   grip        : gripper = open / close(쥐고 힘 줄이기) / value(grip_value)
+#   insert_ik   : 결합 마지막을 IK 로 (정책이 부름). values = 결합 기준 E (오른팔 손끝 - 왼팔 손끝, m, 3개)
+#   sync        : 정책·텔레옵 뒤 명령 기준을 측정값으로 (보통 자동)
+string arm            # left / right / both
+string pose
+string gripper ""
+float32 grip_value 0.0
+int32 slot -1
+int32 slot2 -1
+bool[] filled         # place_near: 완성품 트레이 차 있는 칸 5개
+float64[] values      # insert_ik: E
+---
+bool ok
+string message
+int32 held_slot -1    # join_left: 왼팔이 쥔 소켓 칸 (없으면 -1)
+float32 grip_touch    # 쥐기: 닿은 값
+float64[] q           # 끝난 뒤 그 팔 관절 명령 (raw 5개, insert_ik)
+---
+string state

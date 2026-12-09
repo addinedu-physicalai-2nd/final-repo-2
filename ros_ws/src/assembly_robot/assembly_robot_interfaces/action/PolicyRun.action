@@ -1,0 +1,13 @@
+# 학습 정책 하나 실행 (assembly_robot_policy 가 받음). 실행 중 팔 제어권은 policy 에 있음
+string policy_name        # combine(= bi) / place
+float32 timeout_sec 30.0  # 0 이하면 노드 기본값 (max_time)
+int32 target_slot -1      # place: 완성품 목표 칸 (1~5). 목표 칸을 입력으로 받는 정책일 때 필요
+---
+bool ok
+string state              # done / failed / timeout / stopped
+string message            # 실패 이유 (사람이 읽는 말)
+---
+float32 elapsed_sec
+int32 step
+string phase              # 예: 결합 대기 / 결합 확인 / 왼팔 놓음 / 완성품 놓음
+float32 insert_p          # 꽂힘 확률 (분류기 있을 때, 없으면 -1)

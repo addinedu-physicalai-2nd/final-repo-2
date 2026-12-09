@@ -1,0 +1,4 @@
+# 컨트롤러 설정은 ROBOTIS open_manipulator_bringup (omx_f_follower_ai) 것을 그대로 씀.
+# 이 패키지는 도메인만 나눠서 두 번 띄움 (launch/followers.launch.py).
+# arm_node 가 쓰는 것: /joint_states, /arm_controller/follow_joint_trajectory (IK 궤적)
+# policy_node 가 쓰는 것: /leader/joint_trajectory (정책 명령, 30 Hz)
