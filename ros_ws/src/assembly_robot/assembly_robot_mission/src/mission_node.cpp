@@ -568,13 +568,13 @@ private:
           soc[si_ - 1] = false;
           next_si = first_in(pick_order_, soc, true);
         }
+        pre_si_ = next_si;               // 화면: 왼팔이 지금부터 다음 소켓 집으러 감 (실패하면 reset_pipe 가 지움)
         set_state("running", 4, "완성품 → 칸 " + std::to_string(tgt_) + (next_si > 0 ?
           " (왼팔은 slot" + std::to_string(next_si) + " 미리 집기)" : ""));
         bool place_ok = true;
         try {
           arm("right", "place_near", tgt_, next_si, "", std::vector<bool>(filled.begin(), filled.end()));
           left_job = true;
-          pre_si_ = next_si;
         } catch (const std::exception & e) {
           place_ok = false;
           set_state("running", 4, std::string("!! 칸 위로 못 감: ") + e.what());

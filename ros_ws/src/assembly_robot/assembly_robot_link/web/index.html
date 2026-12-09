@@ -130,7 +130,7 @@
         </div>
       </div>
       <div class="card">
-        <h2>트레이 <span class="side" style="color:var(--act)">● 이번 작업</span><span class="side" style="color:var(--ik)">● 왼팔 미리 집기</span></h2>
+        <h2>트레이 <span class="side" style="color:var(--act)">● 지금 쓰는 칸</span></h2>
         <svg id="trays" class="traysvg" aria-label="트레이 (탑캠 배치)"></svg>
       </div>
     </section>
@@ -398,9 +398,20 @@ function buildTrays() {
   }
   if (lastState) renderTrays(lastState);
 }
+// 지금 쓰는 칸 (주황): 트레이마다 쓰는 단계가 다름
+//   소켓·플러그: 판정 → 집기 → 결합(1~3) 까지. 결합 끝나면 그 칸은 끝
+//   소켓 다음 칸: 왼팔이 미리 집는 4~6 단계 (다음 사이클 1~3 에서는 그대로 지금 소켓)
+//   완성품: 칸 위로 → 놓기 (4~5)
+function usingSlot(key, s) {
+  if (s.state !== 'running') return -1;
+  const st = s.step;
+  if (key === 'socket') return st >= 1 && st <= 3 ? s.socket : st >= 4 && st <= 6 && s.pre_socket > 0 ? s.pre_socket : -1;
+  if (key === 'plug') return st >= 1 && st <= 3 ? s.plug : -1;
+  return st >= 4 && st <= 5 ? s.product : -1;
+}
 function renderTrays(s) {
   for (const key of ['socket', 'plug', 'product']) {
-    const cur = { socket: s.socket, plug: s.plug, product: s.product }[key];
+    const cur = usingSlot(key, s);
     for (let i = 0; i < 5; i++) {
       const c = document.getElementById(`slot_${key}_${i}`); if (!c) continue;
       const full = s.occ_known && s.occ[key][i];
@@ -408,8 +419,7 @@ function renderTrays(s) {
       c.setAttribute('stroke', full ? GCOL[key][1] : '#3a4554');
       document.getElementById(`num_${key}_${i}`).style.fill = full ? '#fff' : 'var(--dim)';
       const ring = document.getElementById(`ring_${key}_${i}`);
-      const tgt = cur === i + 1 && s.state !== 'idle', pre = key === 'socket' && s.pre_socket === i + 1;
-      ring.setAttribute('stroke', tgt ? 'var(--act)' : pre ? 'var(--ik)' : 'transparent');
+      ring.setAttribute('stroke', cur === i + 1 ? 'var(--act)' : 'transparent');
     }
   }
 }
