@@ -1,13 +1,49 @@
-// ① 입구층 (스텁): 서버 명령·Local HMI 를 받아 mission 에 전달. 지금은 토픽 중계만
-//   /link/command (std_msgs/String) → /mission/command  (start / stop / resume / once)
-//   /mission/state → /link/state (그대로, HMI·관제가 구독)
-// TODO: factory_msgs 서버 명령 구독, HTTP/WS(Local HMI) 서버, DB 이벤트 기록 (assembly_cycle, robot_events)
+// ① 입구층: Local HMI (웹) + 명령 중계
+//   브라우저 http://<노트북>:8080
+//     GET  /             관제 화면 (web/index.html)
+//     GET  /stream.mjpg  탑캠 실시간 (policy_node 가 내보내는 JPEG 를 그대로 이어 보냄, 다시 인코딩 안 함)
+//     GET  /events       상태·로그 실시간 (Server-Sent Events)
+//     GET  /api/state    상태 JSON 한 번
+//     POST /api/command  본문 = 명령 한 줄 (assemble [id] / start / stop / resume / cancel / release)
+//   토픽: /link/command (std_msgs/String) → /mission/command  (서버 명령 연결 전 임시 입구)
+// TODO: factory_msgs 서버 명령 구독, DB 이벤트 기록 (assembly_cycle, robot_events)
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/compressed_image.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <ament_index_cpp/get_package_share_directory.hpp>
 
+#include "third_party/httplib.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <fstream>
 #include <memory>
+#include <mutex>
 #include <set>
+#include <sstream>
 #include <string>
+#include <thread>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+static std::string json_escape(const std::string & s)
+{
+  std::string o;
+  for (char c : s) {
+    if (c == '"' || c == '\\') {
+      o += '\\';
+      o += c;
+    } else if (c == '\n') {
+      o += "\\n";
+    } else {
+      o += c;
+    }
+  }
+  return o;
+}
 
 class LinkNode : public rclcpp::Node
 {
@@ -15,26 +51,244 @@ public:
   LinkNode()
   : Node("link_node")
   {
+    port_ = declare_parameter("port", 8080);
+    std::string web = declare_parameter("web_dir", std::string(""));
+    if (web.empty()) {
+      web = ament_index_cpp::get_package_share_directory("assembly_robot_link") + "/web";
+    }
+    web_dir_ = web;
+    const auto cam = declare_parameter("cam_topic", std::string("/camera/top/image_raw/compressed"));
+
     to_mission_ = create_publisher<std_msgs::msg::String>("/mission/command", 10);
-    state_pub_ = create_publisher<std_msgs::msg::String>("/link/state", rclcpp::QoS(10).transient_local());
-    cmd_sub_ = create_subscription<std_msgs::msg::String>("/link/command", 10,
-        [this](const std_msgs::msg::String & m) {
-          static const std::set<std::string> ok = {"start", "stop", "resume", "once"};
-          if (!ok.count(m.data)) {
-            RCLCPP_WARN(get_logger(), "모르는 명령: %s", m.data.c_str());
-            return;
-          }
-          RCLCPP_INFO(get_logger(), "명령 → mission: %s", m.data.c_str());
-          to_mission_->publish(m);
-        });
+    to_policy_ = create_publisher<std_msgs::msg::String>("/policy_node/command", 10);
+    link_cmd_ = create_subscription<std_msgs::msg::String>("/link/command", 10,
+        [this](const std_msgs::msg::String & m) {command(m.data, "topic");});
     state_sub_ = create_subscription<std_msgs::msg::String>("/mission/state", rclcpp::QoS(10).transient_local(),
-        [this](const std_msgs::msg::String & m) {state_pub_->publish(m);});
-    RCLCPP_INFO(get_logger(), "link_node (스텁) 준비: /link/command → /mission/command");
+        [this](const std_msgs::msg::String & m) {on_state(m.data);});
+    layout_sub_ = create_subscription<std_msgs::msg::String>("/perception/slot_layout",
+        rclcpp::QoS(1).transient_local(), [this](const std_msgs::msg::String & m) {
+          {
+            std::lock_guard<std::mutex> lk(ev_m_);
+            layout_ = m.data;
+            events_.push_back({++ev_seq_, "layout", m.data});
+            trim();
+          }
+          ev_cv_.notify_all();
+        });
+    log_sub_ = create_subscription<std_msgs::msg::String>("/arm_node/log", 50,
+        [this](const std_msgs::msg::String & m) {push_log("arm", m.data);});
+    img_sub_ = create_subscription<sensor_msgs::msg::CompressedImage>(cam, rclcpp::SensorDataQoS().keep_last(1),
+        [this](sensor_msgs::msg::CompressedImage::ConstSharedPtr m) {
+          std::lock_guard<std::mutex> lk(img_m_);
+          jpeg_ = std::make_shared<std::string>(m->data.begin(), m->data.end());
+          ++img_seq_;
+          img_cv_.notify_all();
+        });
+    http_ = std::thread([this] {serve();});
+    RCLCPP_INFO(get_logger(), "Local HMI: http://0.0.0.0:%d  (화면 %s)", port_, web_dir_.c_str());
+  }
+
+  ~LinkNode() override
+  {
+    quit_ = true;
+    img_cv_.notify_all();
+    ev_cv_.notify_all();
+    svr_.stop();
+    if (http_.joinable()) {
+      http_.join();
+    }
   }
 
 private:
-  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr to_mission_, state_pub_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr cmd_sub_, state_sub_;
+  // ---------------------------------------------------------------- 명령
+  bool command(const std::string & raw, const std::string & from)
+  {
+    std::istringstream is(raw);
+    std::string c;
+    is >> c;
+    static const std::set<std::string> mission = {"assemble", "once", "start", "stop", "resume", "cancel"};
+    std_msgs::msg::String m;
+    m.data = raw;
+    if (mission.count(c)) {
+      to_mission_->publish(m);
+    } else if (c == "release") {
+      to_policy_->publish(m);
+    } else {
+      RCLCPP_WARN(get_logger(), "모르는 명령 (%s): %s", from.c_str(), raw.c_str());
+      return false;
+    }
+    push_log("cmd", raw + " (" + from + ")");
+    return true;
+  }
+
+  // ---------------------------------------------------------------- 이벤트 (SSE)
+  void on_state(const std::string & js)
+  {
+    // 단계 메시지가 바뀌면 로그에도
+    const auto k = js.find("\"message\":\"");
+    std::string msg;
+    if (k != std::string::npos) {
+      const auto e = js.find("\"}", k);
+      msg = js.substr(k + 11, e == std::string::npos ? std::string::npos : e - k - 11);
+    }
+    {
+      std::lock_guard<std::mutex> lk(ev_m_);
+      state_ = js;
+      events_.push_back({++ev_seq_, "state", js});
+      trim();
+    }
+    if (!msg.empty() && msg != last_msg_) {
+      last_msg_ = msg;
+      push_log("mission", msg, true);
+    }
+    ev_cv_.notify_all();
+  }
+
+  void push_log(const std::string & src, const std::string & text, bool escaped = false)
+  {
+    const auto now = std::chrono::system_clock::now();
+    const auto t = std::chrono::system_clock::to_time_t(now);
+    char hms[16];
+    std::strftime(hms, sizeof(hms), "%H:%M:%S", std::localtime(&t));
+    const std::string js = std::string("{\"t\":\"") + hms + "\",\"src\":\"" + src + "\",\"text\":\"" +
+      (escaped ? text : json_escape(text)) + "\"}";
+    {
+      std::lock_guard<std::mutex> lk(ev_m_);
+      events_.push_back({++ev_seq_, "log", js});
+      logs_.push_back(js);
+      while (logs_.size() > 60) {
+        logs_.pop_front();
+      }
+      trim();
+    }
+    ev_cv_.notify_all();
+  }
+
+  void trim()
+  {
+    while (events_.size() > 300) {
+      events_.pop_front();
+    }
+  }
+
+  struct Ev
+  {
+    uint64_t seq;
+    std::string type, data;
+  };
+
+  // ---------------------------------------------------------------- HTTP
+  void serve()
+  {
+    svr_.Get("/", [this](const httplib::Request &, httplib::Response & res) {
+        std::ifstream f(web_dir_ + "/index.html");
+        std::stringstream ss;
+        ss << f.rdbuf();
+        res.set_content(ss.str(), "text/html; charset=utf-8");
+      });
+    svr_.Get("/api/state", [this](const httplib::Request &, httplib::Response & res) {
+        std::lock_guard<std::mutex> lk(ev_m_);
+        res.set_content(state_.empty() ? "{}" : state_, "application/json");
+      });
+    svr_.Post("/api/command", [this](const httplib::Request & req, httplib::Response & res) {
+        const bool ok = command(req.body, "hmi");
+        res.status = ok ? 200 : 400;
+        res.set_content(ok ? "ok" : "unknown command", "text/plain");
+      });
+    // 탑캠: 새 JPEG 가 올 때마다 multipart 한 조각씩
+    svr_.Get("/stream.mjpg", [this](const httplib::Request &, httplib::Response & res) {
+        res.set_header("Cache-Control", "no-cache");
+        auto last = std::make_shared<uint64_t>(0);
+        res.set_chunked_content_provider("multipart/x-mixed-replace; boundary=frame",
+        [this, last](size_t, httplib::DataSink & sink) {
+          std::shared_ptr<std::string> j;
+          {
+            std::unique_lock<std::mutex> lk(img_m_);
+            img_cv_.wait_for(lk, 1s, [&] {return quit_ || img_seq_ != *last;});
+            if (quit_) {
+              return false;
+            }
+            if (img_seq_ == *last || !jpeg_) {
+              return sink.is_writable();          // 영상 없음: 연결만 유지
+            }
+            *last = img_seq_;
+            j = jpeg_;
+          }
+          const std::string head = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " +
+          std::to_string(j->size()) + "\r\n\r\n";
+          return sink.write(head.data(), head.size()) && sink.write(j->data(), j->size()) &&
+          sink.write("\r\n", 2);
+        });
+      });
+    // 상태·로그: 접속하면 지금 상태 + 최근 로그 먼저, 그다음 새 것
+    svr_.Get("/events", [this](const httplib::Request &, httplib::Response & res) {
+        res.set_header("Cache-Control", "no-cache");
+        res.set_header("X-Accel-Buffering", "no");
+        auto seq = std::make_shared<uint64_t>(0);
+        auto first = std::make_shared<bool>(true);
+        res.set_chunked_content_provider("text/event-stream",
+        [this, seq, first](size_t, httplib::DataSink & sink) {
+          std::vector<Ev> out;
+          {
+            std::unique_lock<std::mutex> lk(ev_m_);
+            if (*first) {
+              *first = false;
+              for (const auto & l : logs_) {
+                out.push_back({0, "log", l});
+              }
+              if (!layout_.empty()) {
+                out.push_back({0, "layout", layout_});
+              }
+              if (!state_.empty()) {
+                out.push_back({0, "state", state_});
+              }
+              *seq = ev_seq_;
+            } else {
+              ev_cv_.wait_for(lk, 15s, [&] {return quit_ || ev_seq_ != *seq;});
+              if (quit_) {
+                return false;
+              }
+              for (const auto & e : events_) {
+                if (e.seq > *seq) {
+                  out.push_back(e);
+                }
+              }
+              *seq = ev_seq_;
+            }
+          }
+          std::string buf = out.empty() ? std::string(": ping\n\n") : std::string();
+          for (const auto & e : out) {
+            buf += "event: " + e.type + "\ndata: " + e.data + "\n\n";
+          }
+          return sink.write(buf.data(), buf.size());
+        });
+      });
+    if (!svr_.listen("0.0.0.0", port_)) {
+      RCLCPP_ERROR(get_logger(), "포트 %d 를 열 수 없음 (이미 쓰는 중?)", port_);
+    }
+  }
+
+  int port_ = 8080;
+  std::string web_dir_;
+  httplib::Server svr_;
+  std::thread http_;
+  std::atomic<bool> quit_{false};
+
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr to_mission_, to_policy_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr link_cmd_, state_sub_, log_sub_, layout_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::CompressedImage>::SharedPtr img_sub_;
+
+  std::mutex img_m_;
+  std::condition_variable img_cv_;
+  std::shared_ptr<std::string> jpeg_;
+  uint64_t img_seq_ = 0;
+
+  std::mutex ev_m_;
+  std::condition_variable ev_cv_;
+  std::deque<Ev> events_;
+  std::deque<std::string> logs_;
+  uint64_t ev_seq_ = 0;
+  std::string state_, last_msg_, layout_;
 };
 
 int main(int argc, char ** argv)

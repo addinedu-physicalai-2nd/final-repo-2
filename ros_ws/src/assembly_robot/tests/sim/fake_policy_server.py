@@ -54,7 +54,7 @@ def main():
                         act = st.copy()
                         step[name] += 1
                         if name == 'bi':
-                            act[5] = 0.6 if step[name] > 400 else 0.0
+                            act[5] = 0.6 if step[name] > 120 else 0.0
                             act[11] = 0.0
                         else:
                             act[5] = 0.9 if step[name] > 30 else 0.0

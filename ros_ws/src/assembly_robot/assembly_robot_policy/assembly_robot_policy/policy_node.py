@@ -21,7 +21,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image, JointState
+from sensor_msgs.msg import CompressedImage, Image, JointState
 from std_msgs.msg import Float64MultiArray, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -223,7 +223,7 @@ class PolicyNode(Node):
                          cam_left_wrist='/dev/v4l/by-path/pci-0000:05:00.4-usb-0:1.4:1.0-video-index0',
                          cam_right_wrist='/dev/v4l/by-path/pci-0000:05:00.4-usb-0:1.1:1.0-video-index0',
                          width=640, height=480, exposure=-1.0, top_pub_hz=15.0,
-                         record_top='', record_top_set=5,   # 탑캠 녹화 폴더 (비우면 안 함), 몇 사이클을 한 파일로
+                         record_top='', record_top_set=5, top_jpeg_hz=10.0,   # HMI 탑캠 (JPEG, 정책 중에도)   # 탑캠 녹화 폴더 (비우면 안 함), 몇 사이클을 한 파일로
                          log_dir='infer_logs').items():
             self.p[k] = P(k, v).value
         a = self.p
@@ -248,6 +248,9 @@ class PolicyNode(Node):
             # 탑캠은 perception_node 칸 판정용으로 낮은 주기로만 내보냄 (정책 입력은 ROS 안 거침)
             self.top_pub = self.io.create_publisher(Image, '/camera/top/image_raw', qos)
             self.io.create_timer(1.0 / max(a['top_pub_hz'], 0.1), self._pub_top)
+            # HMI(link) 화면용 JPEG: 정책 실행 중에도 보냄 (작아서 부담 적음, cv2 인코딩은 GIL 풀고 함)
+            self.jpg_pub = self.io.create_publisher(CompressedImage, '/camera/top/image_raw/compressed', qos)
+            self.io.create_timer(1.0 / max(a['top_jpeg_hz'], 0.1), self._pub_jpeg)
         else:
             for cam in ('top', 'left_wrist', 'right_wrist'):
                 self.io.create_subscription(Image, f'/camera/{cam}/image_raw',
@@ -319,6 +322,21 @@ class PolicyNode(Node):
         m.encoding, m.step = 'bgr8', f.shape[1] * 3
         m.data = array.array('B', f.tobytes())     # bytes 로 넣으면 rclpy 가 원소 92만 개를 하나씩 검사함 (수십 ms, GIL 잡음)
         self.top_pub.publish(m)
+
+    def _pub_jpeg(self):
+        import cv2
+        c = self.cams.get('top')
+        if c is None or c.frame is None:
+            return
+        ok, buf = cv2.imencode('.jpg', c.frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        if not ok:
+            return
+        m = CompressedImage()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.header.frame_id = 'top'
+        m.format = 'jpeg'
+        m.data = array.array('B', buf.tobytes())
+        self.jpg_pub.publish(m)
 
     def _on_mission(self, m):
         if self.rec is None:

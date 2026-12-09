@@ -1,9 +1,11 @@
 # 조립 셀 조정값 (노드별). 기본값은 omx_cell_infer.py 와 같음. 바꾼 것만 적어도 됨
 link_node:
-  ros__parameters: {}
+  ros__parameters:
+    port: 8080                           # Local HMI: 브라우저 http://<노트북 IP>:8080
 
 mission_node:
   ros__parameters:
+    # 기본은 명령 대기: /mission/command 'assemble [작업ID]' 마다 조립 1개 (자동 반복은 'start')
     pipeline: true              # 겹치기: 오른팔이 완성품 놓는 동안 왼팔이 다음 소켓 미리 집기
     pick_order: [1, 2, 3, 4, 5] # 소켓·플러그 집는 칸 순서
     order: [1, 2, 3, 4, 5]      # 완성품 채우는 칸 순서

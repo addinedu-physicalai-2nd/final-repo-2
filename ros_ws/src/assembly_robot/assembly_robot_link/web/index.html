@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OMX 조립 셀 · Local HMI</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel2: #1c232d; --line: #2a3340; --text: #e6edf3; --dim: #8b98a8;
+    --ik: #4ea1ff; --act: #f2b33d; --ok: #3fb950; --warn: #f0883e; --bad: #f85149; --idle: #6e7b8b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif; }
+  .app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+  header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; font-weight: 700; margin: 0; letter-spacing: .2px; }
+  header .sub { color: var(--dim); font-size: 13px; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid currentColor; }
+  .spacer { flex: 1; }
+  .kpi { display: flex; gap: 16px; font-size: 13px; color: var(--dim); }
+  .kpi b { color: var(--text); font-size: 15px; margin-left: 4px; }
+  .conn { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); display: inline-block; margin-right: 6px; }
+  .conn.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+  main { display: grid; grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
+  .left { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, .85fr); gap: 12px; min-height: 0; }
+  .right { display: grid; grid-template-rows: minmax(0, 1.5fr) auto minmax(0, .7fr); gap: 12px; min-height: 0; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .card h2 { margin: 0 0 8px; flex: none; font-size: 13px; color: var(--dim); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+
+  .cam { position: relative; flex: 1; min-height: 0; aspect-ratio: 4 / 3; max-width: 100%; align-self: center; background: #000; border-radius: 8px; overflow: hidden; }
+  .cam img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .cam .live { position: absolute; top: 10px; left: 10px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: rgba(0,0,0,.6); }
+  .cam .live::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 6px; animation: blink 1.2s infinite; }
+  .cam .stage { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: 14px; font-weight: 600; padding: 6px 10px; border-radius: 6px; background: rgba(0,0,0,.62); }
+  .cam .nosig { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--dim); font-size: 14px; }
+  @keyframes blink { 50% { opacity: .2; } }
+
+  .traysvg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
+  .traysvg .body { fill: none; stroke: #232b36; stroke-linecap: round; stroke-linejoin: round; }
+  .traysvg .s { stroke-width: 2.5; transition: fill .3s, stroke .3s; }
+  .traysvg .ring { fill: none; stroke-width: 3.5; }
+  .traysvg .num { fill: var(--dim); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+  .traysvg .glab { fill: var(--dim); font-size: 13px; font-weight: 600; }
+  .traysvg .arm { fill: #3a4554; font-size: 12px; text-anchor: middle; }
+  .trays { display: grid; grid-template-columns: 64px repeat(5, 1fr); gap: 8px 10px; align-items: center; font-size: 12px; }
+  .trays .lab { color: var(--dim); }
+  .slot { height: 30px; border-radius: 50%; aspect-ratio: 1; margin: 0 auto; border: 2px solid var(--line); background: transparent; position: relative; transition: all .3s; }
+  .slot.full { background: #3b4655; border-color: #56657a; }
+  .slot.plug.full { background: #2f6fb3; border-color: #4ea1ff; }
+  .slot.product.full { background: #2c7a3f; border-color: var(--ok); }
+  .slot.target { box-shadow: 0 0 0 3px var(--act); }
+  .slot.pre { box-shadow: 0 0 0 3px var(--ik); }
+  .slot .n { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--dim); }
+  .slot.full .n { color: #fff; }
+
+  /* 상태 다이어그램 */
+  .flow svg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
+  .box rect { fill: var(--panel2); stroke: var(--line); stroke-width: 2; rx: 12; transition: all .25s; }
+  .box text { fill: var(--text); font-size: 16px; font-weight: 700; text-anchor: middle; }
+  .box .tag { font-size: 11px; font-weight: 700; }
+  .box .sub { fill: var(--dim); font-size: 13px; font-weight: 500; }
+  .box.done rect { fill: #17241c; stroke: #2b5a37; }
+  .box.active rect { stroke-width: 3; filter: url(#glow); }
+  .box.active.ik rect { stroke: var(--ik); fill: #132233; }
+  .box.active.act rect { stroke: var(--act); fill: #2a2312; }
+  .box.active.plain rect { stroke: var(--ok); fill: #12261a; }
+  .box.active.alert rect { stroke: var(--bad); fill: #2d1414; }
+  .edge path { fill: none; stroke: #3a4554; stroke-width: 3; }
+  .edge path.f { stroke: var(--ok); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 99999; stroke-dashoffset: 99999; }
+  .edge .lbl { fill: var(--dim); font-size: 11px; }
+  .pulse { fill: #fff; filter: url(#glow); }
+  .edge path { stroke-linecap: round; }
+  .side { font-size: 12px; }
+  .legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; margin-left: 6px; color: var(--dim); }
+  .lg { display: inline-block; width: 18px; height: 5px; border-radius: 3px; }
+  .lg.ik { background: var(--ik); } .lg.act { background: var(--act); }
+  .box .band { stroke: none; }
+  .box .icon { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  button:hover { border-color: #4b596b; }
+  button.primary { background: #1f6feb; border-color: #1f6feb; }
+  button.danger { background: #3a1416; border-color: var(--bad); color: #ffb3ad; }
+  input { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 9px 10px; font-size: 14px; width: 120px; }
+  .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 26px; align-items: center; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); }
+  .chip.cur { border-color: var(--act); color: var(--act); }
+  .info { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+  .info div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--dim); }
+  .info b { display: block; color: var(--text); font-size: 16px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log { flex: 1; min-height: 0; overflow: auto; font-family: ui-monospace, "D2Coding", monospace; font-size: 12px; line-height: 1.55; }
+  .log .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log .t { color: var(--dim); margin-right: 8px; }
+  .log .mission { color: var(--text); }
+  .log .arm { color: #9fb3c8; }
+  .log .r.minor { opacity: .45; }
+  .log .cmd { color: var(--act); }
+  .banner { display: none; position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 2; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+  .banner.show { display: block; }
+  .banner.paused { background: #2d1414; border: 1px solid var(--bad); color: #ffb3ad; }
+  .banner.waiting { background: #2b2111; border: 1px solid var(--warn); color: #ffd1a6; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>OMX 양팔 조립 셀</h1><span class="sub">Local HMI</span>
+    <span id="statePill" class="pill" style="color:var(--idle)">연결 중</span>
+    <span id="modePill" class="pill" style="color:var(--dim)">명령 모드</span>
+    <div class="spacer"></div>
+    <div class="kpi">
+      <span>완료<b id="kDone">0</b></span><span>실패<b id="kFail">0</b></span>
+      <span>사이클<b id="kCycle">0</b></span><span>최근 사이클<b id="kLast">-</b></span>
+    </div>
+    <span class="sub"><span id="conn" class="conn"></span><span id="clock"></span></span>
+  </header>
+
+  <main>
+    <section class="left">
+      <div class="card">
+        <h2>탑캠 (관제)</h2>
+        <div class="cam">
+          <img id="cam" src="/stream.mjpg" alt="탑캠">
+          <div class="nosig" id="nosig">영상 없음 (policy_node 카메라 확인)</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>트레이 <span class="side" style="color:var(--act)">● 이번 작업</span><span class="side" style="color:var(--ik)">● 왼팔 미리 집기</span></h2>
+        <svg id="trays" class="traysvg" aria-label="트레이 (탑캠 배치)"></svg>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="card flow">
+        <h2>작업 사이클 <span class="legend"><i class="lg ik"></i>IK 이동</span><span class="legend"><i class="lg act"></i>학습 정책</span></h2>
+        <div id="banner" class="banner"></div>
+        <svg id="flow" viewBox="0 36 860 318" aria-label="작업 사이클 상태 다이어그램">
+          <defs>
+            <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <g id="edges"></g>
+          <g id="boxes"></g>
+          <circle id="pulse" class="pulse" r="6" cx="-50" cy="-50"/>
+        </svg>
+      </div>
+
+      <div class="card">
+        <h2>제어</h2>
+        <div class="controls">
+          <input id="taskId" placeholder="작업 ID (선택)">
+          <button class="primary" onclick="assemble()">조립 요청</button>
+          <button onclick="cmd('start')">자동 반복</button>
+          <button onclick="cmd('resume')">재개</button>
+          <button onclick="cmd('cancel')">대기 작업 취소</button>
+          <button onclick="cmd('release')" title="결합 중 왼팔 놓기 강제">왼팔 놓기</button>
+          <div class="spacer"></div>
+          <button class="danger" onclick="cmd('stop')">정지</button>
+        </div>
+        <div class="info">
+          <div>지금 작업<b id="iTask">-</b></div>
+          <div>단계 경과<b id="iStep">-</b></div>
+          <div>정책 상태<b id="iPhase">-</b></div>
+          <div>대기 작업<b id="iQueueN">0</b></div>
+        </div>
+        <div class="queue" id="queue" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h2>로그</h2>
+        <div class="log" id="log"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+// ---------------------------------------------------------------- 다이어그램 정의
+// 단계 번호는 mission_node 와 같음: 0 대기, 1 판정, 2 집기, 3 결합, 4 칸 위로, 5 놓기, 6 준비/다음, 7 부품 대기, 8 멈춤
+const BOX = {
+  0: { x: 10,  y: 50,  t: '명령 대기', tag: '', kind: 'plain' },
+  1: { x: 235, y: 50,  t: '탑캠 판정', tag: '', kind: 'plain' },
+  2: { x: 460, y: 50,  t: '집기', tag: 'IK', kind: 'ik' },
+  3: { x: 685, y: 50,  t: '결합', tag: 'ACT', kind: 'act' },
+  4: { x: 685, y: 250, t: '칸 위로', tag: 'IK', kind: 'ik' },
+  5: { x: 460, y: 250, t: '놓기', tag: 'ACT', kind: 'act' },
+  6: { x: 235, y: 250, t: '다음 / 복귀', tag: 'IK', kind: 'ik' },
+};
+const W = 165, H = 92;
+const cx = s => BOX[s].x + W / 2, cy = s => BOX[s].y + H / 2;
+// 화살표 (from, to, path, 라벨)
+const EDGES = [
+  [0, 1, () => `M${BOX[0].x + W},${cy(0)} L${BOX[1].x - 4},${cy(1)}`, '명령'],
+  [1, 2, () => `M${BOX[1].x + W},${cy(1)} L${BOX[2].x - 4},${cy(2)}`, ''],
+  [2, 3, () => `M${BOX[2].x + W},${cy(2)} L${BOX[3].x - 4},${cy(3)}`, ''],
+  [3, 4, () => `M${cx(3)},${BOX[3].y + H} L${cx(4)},${BOX[4].y - 4}`, '결합 확인'],
+  [4, 5, () => `M${BOX[4].x},${cy(4)} L${BOX[5].x + W + 4},${cy(5)}`, ''],
+  [5, 6, () => `M${BOX[5].x},${cy(5)} L${BOX[6].x + W + 4},${cy(6)}`, '놓음'],
+  [6, 2, () => `M${BOX[6].x + W - 30},${BOX[6].y} C${BOX[6].x + W - 30},${BOX[6].y - 60} ${BOX[2].x + 30},${BOX[2].y + H + 60} ${BOX[2].x + 30},${BOX[2].y + H + 4}`, '다음 작업 (겹치기)'],
+  [6, 1, () => `M${BOX[6].x + 40},${BOX[6].y} L${BOX[1].x + 40},${BOX[1].y + H + 4}`, '다시 판정'],
+  [6, 0, () => `M${BOX[6].x},${cy(6)} C${cx(0)},${cy(6)} ${cx(0)},${BOX[0].y + H + 60} ${cx(0)},${BOX[0].y + H + 4}`, '할 일 없음'],
+];
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+
+function buildFlow() {
+  const ge = document.getElementById('edges'), gb = document.getElementById('boxes');
+  for (const [a, b, d, lbl] of EDGES) {
+    const g = el('g', { class: 'edge', id: `e${a}${b}` }, ge);
+    el('path', { d: d() }, g);
+    el('path', { d: d(), class: 'f' }, g);
+    if (lbl) {
+      const p = g.querySelector('path'); const L = p.getTotalLength(); const m = p.getPointAtLength(L / 2);
+      const vert = a === 3, curve = a === 6;
+      el('text', { x: m.x + (vert ? 10 : curve ? 8 : 0), y: m.y + (vert ? 4 : -9), class: 'lbl', 'text-anchor': vert || curve ? 'start' : 'middle' }, g).textContent = lbl;
+    }
+  }
+  for (const s in BOX) {
+    const B = BOX[s];
+    const g = el('g', { class: `box ${B.kind}`, id: `b${s}` }, gb);
+    el('rect', { x: B.x, y: B.y, width: W, height: H, rx: 12 }, g);
+    el('text', { x: B.x + W / 2, y: B.y + 40 }, g).textContent = B.t;
+    if (B.kind === 'ik' || B.kind === 'act') {   // 위쪽 색 띠 (IK 파랑 / 정책 주황) + 왼쪽 위 아이콘
+      const c = B.kind === 'act' ? 'var(--act)' : 'var(--ik)', r = 12, h = 6;
+      el('path', { class: 'band', fill: c, d: `M${B.x},${B.y + r} a${r},${r} 0 0 1 ${r},${-r} h${W - 2 * r} a${r},${r} 0 0 1 ${r},${r} v${h - r + 6} h${-W} z`, opacity: .9 }, g);
+      const ic = el('g', { class: 'icon', stroke: c, transform: `translate(${B.x + 14},${B.y + 22})` }, g);
+      if (B.kind === 'ik') {                      // 팔 관절: 링크 두 개 + 관절 점
+        el('path', { d: 'M2,16 L8,7 L17,9' }, ic);
+        el('circle', { cx: 2, cy: 16, r: 2.2, fill: c }, ic); el('circle', { cx: 8, cy: 7, r: 2.2, fill: c }, ic);
+        el('path', { d: 'M17,6 v6' }, ic);
+      } else {                                    // 학습 정책: 노드 셋을 잇는 작은 신경망
+        el('path', { d: 'M3,4 L15,9 L3,15 M3,4 L3,15' }, ic);
+        for (const [x, y] of [[3, 4], [3, 15], [15, 9]]) el('circle', { cx: x, cy: y, r: 2.6, fill: c }, ic);
+      }
+    }
+    el('text', { x: B.x + W / 2, y: B.y + 63, class: 'sub', id: `s${s}` }, g).textContent = '';
+    el('text', { x: B.x + W / 2, y: B.y + 81, class: 'sub', id: `t${s}` }, g).textContent = '';
+  }
+}
+
+// ---------------------------------------------------------------- 상태 반영
+let prevStep = null, visited = new Set(), lastState = null;
+// 선 채우기: 지금 단계에서 다음 단계로 가는 선이 빠르게 반복해서 차오름 (진행 중 느낌)
+// EXPECT: 단계별 평균 시간 (실물 기준으로 시작, 실제 걸린 시간으로 고침) — 화면 표시용
+const EXPECT = { 0: 1.0, 1: 1.5, 2: 8.0, 3: 6.0, 4: 4.0, 5: 6.5, 6: 1.5 };
+const filled = new Set();                    // 이번 사이클에 지나간 화살표 (다 채운 채로)
+let cur = { edge: null, step: null, base: 0, recv: 0, recv0: 0, running: false };
+function edgeFor(a, b) {
+  if (a == null || a === b) return null;
+  if (a === 7 || a === 8) a = 1;
+  const id = `e${a}${b}`;
+  return document.getElementById(id) ? id : null;
+}
+function nextOf(step, s) {
+  if (step === 6) return s.queue.length ? 2 : 0;
+  return { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6 }[step];
+}
+const colorOf = kind => kind === 'act' ? 'var(--act)' : kind === 'ik' ? 'var(--ik)' : 'var(--ok)';
+function setFill(id, p, color) {             // p: 0~1
+  const f = document.querySelector(`#${id} path.f`); if (!f) return null;
+  const L = f.getTotalLength();
+  f.style.strokeDasharray = `${L} ${L}`;
+  f.style.strokeDashoffset = `${L * (1 - p)}`;
+  if (color) f.style.stroke = color;
+  return f.getPointAtLength(L * p);
+}
+let gen = 0;                                 // 사이클이 바뀌면 진행 중인 채우기 애니메이션 취소
+function clearFills() {                     // 대시 길이 = 화살표 길이, 오프셋 = 길이 → 하나도 안 보임
+  gen++;
+  document.querySelectorAll('.edge path.f').forEach(f => {
+    const L = f.getTotalLength(); f.style.strokeDasharray = `${L} ${L}`; f.style.strokeDashoffset = `${L}`;
+  });
+}
+const LOOP = 1.1;                            // 한 번 채우는 데 걸리는 시간 (s), 단계가 끝날 때까지 반복
+function animate(now) {                      // 매 프레임: 다음 단계로 가는 선이 계속 차오르고, 끝에 빛나는 점
+  const dot = document.getElementById('pulse');
+  if (cur.edge && cur.running) {
+    const u = ((now - cur.recv0) / 1000 % LOOP) / LOOP;
+    const p = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    const kind = (BOX[cur.step] || {}).kind;
+    const pt = setFill(cur.edge, p, colorOf(kind));
+    if (pt) { dot.setAttribute('cx', pt.x); dot.setAttribute('cy', pt.y); dot.style.fill = colorOf(kind); dot.style.opacity = String(1 - Math.max(0, u - .85) / .15); }
+  } else { dot.setAttribute('cx', -50); dot.setAttribute('cy', -50); }
+  requestAnimationFrame(animate);
+}
+function finishEdge(id, kind) {              // 단계가 넘어가면: 남은 부분을 빠르게 채움
+  const f = document.querySelector(`#${id} path.f`); if (!f) return;
+  const L = f.getTotalLength(); const from = parseFloat(f.style.strokeDashoffset) || L; const t0 = performance.now();
+  f.style.stroke = colorOf(kind); f.style.strokeDasharray = `${L} ${L}`;
+  const g = gen;
+  const st = n => { if (g !== gen) return; const u = Math.min(1, (n - t0) / 250); f.style.strokeDashoffset = `${Math.min(from, L) * (1 - u)}`; if (u < 1) requestAnimationFrame(st); };
+  requestAnimationFrame(st);
+}
+const STATE_TXT = { idle: ['대기', 'var(--idle)'], running: ['진행 중', 'var(--ok)'], waiting: ['부품 대기', 'var(--warn)'], paused: ['멈춤 (확인 필요)', 'var(--bad)'], error: ['오류', 'var(--bad)'] };
+
+function render(s) {
+  lastState = s;
+  const step = s.step;
+  const [txt, col] = STATE_TXT[s.state] || [s.state, 'var(--dim)'];
+  const pill = document.getElementById('statePill'); pill.textContent = txt; pill.style.color = col;
+  const mp = document.getElementById('modePill'); mp.textContent = s.mode === 'auto' ? '자동 반복' : '명령 모드'; mp.style.color = s.mode === 'auto' ? 'var(--act)' : 'var(--dim)';
+  document.getElementById('kDone').textContent = s.done; document.getElementById('kFail').textContent = s.failed;
+  document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + ' s' : '-';
+
+  const shown = step === 7 || step === 8 ? 1 : step;
+  if (step !== prevStep) {
+    // 지나온 화살표는 끝까지 채워 둠, 걸린 시간으로 예상 시간 고침
+    const eid = edgeFor(prevStep, shown);
+    if (prevStep != null && cur.step === prevStep && cur.running) {
+      const took = cur.base + (performance.now() - cur.recv) / 1000;
+      if (took > 0.3 && took < 60 && prevStep !== 7 && prevStep !== 8) EXPECT[prevStep] = 0.7 * EXPECT[prevStep] + 0.3 * took;
+    }
+    const rank = x => (x == null || x === 0 ? -1 : x);
+    const newCycle = shown === 0 || (prevStep != null && rank(shown) <= rank(prevStep) && shown !== 6);
+    if (newCycle) { visited = new Set(); filled.clear(); clearFills(); }
+    if (prevStep != null && prevStep !== shown && !newCycle) visited.add(prevStep);
+    if (eid) { filled.add(eid); finishEdge(eid, (BOX[prevStep === 7 || prevStep === 8 ? 1 : prevStep] || {}).kind); }
+    if (cur.edge && cur.edge !== eid && !filled.has(cur.edge)) setFill(cur.edge, 0);   // 다른 길로 갔으면 비움
+    prevStep = shown;
+    const nx = nextOf(shown, s);
+    cur = { edge: nx != null ? edgeFor(shown, nx) : null, step: shown, base: s.step_s, recv: performance.now(), recv0: performance.now(), running: false };
+  } else {
+    cur.base = s.step_s; cur.recv = performance.now();
+    if (shown === 6) { const ne = edgeFor(6, nextOf(6, s)); if (ne !== cur.edge) { if (cur.edge) setFill(cur.edge, 0); cur.edge = ne; } }
+  }
+  cur.running = s.state === 'running';
+  for (const k in BOX) {
+    const b = document.getElementById(`b${k}`); const n = +k;
+    b.classList.toggle('active', n === shown);
+    b.classList.toggle('alert', n === shown && (step === 7 || step === 8 || s.state === 'error'));
+    b.classList.toggle('done', n !== shown && visited.has(n) && n !== 0);
+    document.getElementById(`s${k}`).textContent = '';
+    document.getElementById(`t${k}`).textContent = '';
+  }
+  if (s.state === 'idle' && shown === 0) { clearFills(); filled.clear(); }
+
+  // 박스 안 보조 글자
+  const sub = document.getElementById(`s${shown}`), tim = document.getElementById(`t${shown}`);
+  if (sub) {
+    if (shown === 2) sub.textContent = `소켓 ${s.socket} · 플러그 ${s.plug}`;
+    else if (shown === 3) sub.textContent = s.phase || '정책 실행';
+    else if (shown === 4) sub.textContent = `→ 칸 ${s.product}` + (s.pre_socket > 0 ? ` · 왼팔 slot${s.pre_socket}` : '');
+    else if (shown === 5) sub.textContent = s.phase || `칸 ${s.product}`;
+    else if (shown === 1) sub.textContent = step === 7 ? '부품·빈칸 대기' : step === 8 ? '사람 확인 필요' : '칸 판정';
+    else if (shown === 0) sub.textContent = s.queue.length ? `대기 ${s.queue.length}` : '';
+    else if (shown === 6) sub.textContent = s.message.includes('준비') ? '준비 자세로' : '다음 작업으로';
+    if (s.state !== 'idle') tim.textContent = `${s.step_s.toFixed(1)} s`;
+  }
+  const bn = document.getElementById('banner');
+  bn.className = 'banner' + (step === 8 || s.state === 'error' ? ' show paused' : step === 7 ? ' show waiting' : '');
+  bn.textContent = (step === 7 || step === 8 || s.state === 'error') ? s.message : '';
+
+  document.getElementById('iTask').textContent = s.task || '-';
+  document.getElementById('iStep').textContent = s.state === 'idle' ? '-' : `${s.step_s.toFixed(1)} s`;
+  document.getElementById('iPhase').textContent = (step === 3 || step === 5) ? (s.phase || '실행 중') + (s.insert_p >= 0 ? ` (${(s.insert_p * 100).toFixed(0)}%)` : '') : '-';
+  document.getElementById('iQueueN').textContent = s.queue.length;
+  const q = document.getElementById('queue'); q.innerHTML = '';
+  s.queue.forEach((id, i) => { const c = document.createElement('span'); c.className = 'chip' + (i === 0 && s.state !== 'idle' ? ' cur' : ''); c.textContent = id; q.appendChild(c); });
+  renderTrays(s);
+}
+
+// 탑캠 픽셀 좌표 (perception 이 slots_cam.yaml 을 읽어 /perception/slot_layout 으로 보냄). 못 받으면 기본값
+let LAYOUT = { size: [640, 480], groups: {
+  product: { radius: 11, centers: [[45, 175], [58, 198], [71, 221], [84, 244], [98, 266]] },
+  plug:    { radius: 13, centers: [[140, 292], [176, 299], [211, 304], [246, 308], [282, 312]] },
+  socket:  { radius: 20, centers: [[432, 316], [483, 320], [533, 315], [580, 291], [625, 259]] },
+} };
+const GNAME = { socket: '소켓 (왼팔)', plug: '플러그 (오른팔)', product: '완성품' };
+const GCOL = { socket: ['#5d6b80', '#aab6c6'], plug: ['#2f6fb3', '#4ea1ff'], product: ['#2c7a3f', '#3fb950'] };
+function buildTrays() {
+  const S = document.getElementById('trays'); S.innerHTML = '';
+  const all = Object.values(LAYOUT.groups).flatMap(g => g.centers);
+  const m = 26, xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m - 18, y1 = Math.max(...ys) + m + 10;
+  S.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
+  // 팔 위치 표시 (탑캠 기준: 오른팔이 화면 왼쪽 위, 왼팔이 오른쪽 위)
+  el('text', { x: x0 + (x1 - x0) * 0.33, y: y0 + 14, class: 'arm' }, S).textContent = '▲ 오른팔';
+  el('text', { x: x0 + (x1 - x0) * 0.72, y: y0 + 14, class: 'arm' }, S).textContent = '▲ 왼팔';
+  for (const [key, g] of Object.entries(LAYOUT.groups)) {
+    const r = g.radius || 14;
+    el('polyline', { points: g.centers.map(p => p.join(',')).join(' '), class: 'body', 'stroke-width': r * 2 + 14 }, S);
+    const c0 = g.centers[0], cl = g.centers[g.centers.length - 1];
+    const lx = key === 'product' ? c0[0] + r + 10 : (c0[0] + cl[0]) / 2, ly = key === 'product' ? c0[1] - 4 : Math.max(c0[1], cl[1]) + r + 24;
+    const sx = g.centers.reduce((a, p) => a + p[0], 0) / g.centers.length, sy = Math.min(...g.centers.map(p => p[1]));
+    el('text', key === 'socket' ? { x: sx - 30, y: sy - r - 14, class: 'glab', 'text-anchor': 'middle' }
+      : { x: lx, y: ly, class: 'glab', 'text-anchor': key === 'product' ? 'start' : 'middle' }, S).textContent = GNAME[key] || key;
+    g.centers.forEach((p, i) => {
+      el('circle', { cx: p[0], cy: p[1], r: r + 6, class: 'ring', id: `ring_${key}_${i}`, stroke: 'transparent' }, S);
+      el('circle', { cx: p[0], cy: p[1], r: r, class: 's', id: `slot_${key}_${i}`, fill: 'transparent', stroke: '#3a4554' }, S);
+      el('text', { x: p[0], y: p[1], class: 'num', id: `num_${key}_${i}` }, S).textContent = i + 1;
+    });
+  }
+  if (lastState) renderTrays(lastState);
+}
+function renderTrays(s) {
+  for (const key of ['socket', 'plug', 'product']) {
+    const cur = { socket: s.socket, plug: s.plug, product: s.product }[key];
+    for (let i = 0; i < 5; i++) {
+      const c = document.getElementById(`slot_${key}_${i}`); if (!c) continue;
+      const full = s.occ_known && s.occ[key][i];
+      c.setAttribute('fill', full ? GCOL[key][0] : 'transparent');
+      c.setAttribute('stroke', full ? GCOL[key][1] : '#3a4554');
+      document.getElementById(`num_${key}_${i}`).style.fill = full ? '#fff' : 'var(--dim)';
+      const ring = document.getElementById(`ring_${key}_${i}`);
+      const tgt = cur === i + 1 && s.state !== 'idle', pre = key === 'socket' && s.pre_socket === i + 1;
+      ring.setAttribute('stroke', tgt ? 'var(--act)' : pre ? 'var(--ik)' : 'transparent');
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 로그
+function addLog(l) {
+  const box = document.getElementById('log'); const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  const r = document.createElement('div'); r.className = 'r' + (l.text.trim().startsWith('처짐') ? ' minor' : '');
+  r.innerHTML = `<span class="t">${l.t}</span><span class="${l.src}"></span>`; r.lastChild.textContent = l.text;
+  box.appendChild(r); while (box.children.length > 300) box.removeChild(box.firstChild);
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+// ---------------------------------------------------------------- 명령
+async function cmd(c) {
+  try { const r = await fetch('/api/command', { method: 'POST', body: c }); if (!r.ok) alert('명령 실패: ' + c); }
+  catch (e) { alert('연결 안 됨'); }
+}
+function assemble() { const id = document.getElementById('taskId').value.trim(); cmd('assemble' + (id ? ' ' + id : '')); document.getElementById('taskId').value = ''; }
+
+// ---------------------------------------------------------------- 연결
+function connect() {
+  const es = new EventSource('/events');
+  const conn = document.getElementById('conn');
+  es.onopen = () => conn.classList.add('on');
+  es.onerror = () => conn.classList.remove('on');
+  es.addEventListener('state', e => render(JSON.parse(e.data)));
+  es.addEventListener('log', e => addLog(JSON.parse(e.data)));
+  es.addEventListener('layout', e => { try { LAYOUT = JSON.parse(e.data); buildTrays(); } catch (_) {} });
+}
+const cam = document.getElementById('cam');
+cam.onerror = () => { document.getElementById('nosig').style.display = 'flex'; setTimeout(() => { cam.src = '/stream.mjpg?' + Date.now(); }, 2000); };
+cam.onload = () => { document.getElementById('nosig').style.display = 'none'; };
+setInterval(() => { document.getElementById('clock').textContent = new Date().toLocaleTimeString('ko-KR', { hour12: false }); }, 1000);
+buildFlow(); clearFills(); buildTrays(); connect(); requestAnimationFrame(animate);
+</script>
+</body>
+</html>

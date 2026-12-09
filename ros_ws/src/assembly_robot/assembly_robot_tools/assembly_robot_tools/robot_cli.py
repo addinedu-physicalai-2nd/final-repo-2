@@ -1,5 +1,6 @@
 """옆: 터미널에서 셀 다루기 (도메인 52)
-  robot_cli start | stop | resume | once          # mission 명령
+  robot_cli assemble [작업ID]                     # 조립 1개 요청 (큐에 쌓임)
+  robot_cli start | stop | resume | cancel        # 자동 반복 / 멈춤 / 재개 / 대기 작업 취소
   robot_cli state                                 # mission 상태 한 번
   robot_cli slots                                 # 탑캠 칸 판정
   robot_cli arm <left|right|both> <pose> [slot] [slot2]   # 예: arm both pick 1 1 / arm right grip open
@@ -46,7 +47,9 @@ def main(args=None):
     try:
         if cmd == 'record':
             cmd = 'record_' + (argv[1] if len(argv) > 1 else 'start')
-        if cmd in ('start', 'stop', 'resume', 'once', 'release', 'record_start', 'record_stop'):
+        if cmd == 'assemble' and len(argv) > 1:
+            cmd = 'assemble ' + argv[1]
+        if cmd.split()[0] in ('assemble', 'start', 'stop', 'resume', 'once', 'cancel', 'release', 'record_start', 'record_stop'):
             topic = '/policy_node/command' if cmd in ('release', 'record_start', 'record_stop') else '/mission/command'
             pub = node.create_publisher(String, topic, 10)
             t0 = time.time()

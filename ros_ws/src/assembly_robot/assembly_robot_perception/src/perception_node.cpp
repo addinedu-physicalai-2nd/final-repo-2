@@ -3,6 +3,9 @@
 #include <assembly_robot_interfaces/srv/detect_slots.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
+#include <std_msgs/msg/string.hpp>
+
+#include <sstream>
 
 #include <opencv2/opencv.hpp>
 #include <yaml-cpp/yaml.h>
@@ -175,6 +178,7 @@ public:
       {"left_wrist", declare_parameter("cam_left_wrist", std::string("/dev/v4l/by-path/pci-0000:05:00.4-usb-0:1.4:1.0-video-index0"))},
       {"right_wrist", declare_parameter("cam_right_wrist", std::string("/dev/v4l/by-path/pci-0000:05:00.4-usb-0:1.1:1.0-video-index0"))},
     };
+    layout_pub_ = create_publisher<std_msgs::msg::String>("/perception/slot_layout", rclcpp::QoS(1).transient_local());
     load_cfg();
     auto qos = rclcpp::SensorDataQoS().keep_last(1);
     if (source == "topic" && !fake) {
@@ -230,6 +234,23 @@ private:
         groups_[g] = c;
       }
       RCLCPP_INFO(get_logger(), "칸 설정 %s: 그룹 %zu 개", slots_cfg_.c_str(), groups_.size());
+      // 화면(HMI)이 트레이를 탑캠과 같은 배치로 그리게: 칸 중심 픽셀 좌표
+      std::ostringstream o;
+      o << "{\"size\":[" << (root["size"] ? root["size"][0].as<int>() : 640) << ","
+        << (root["size"] ? root["size"][1].as<int>() : 480) << "],\"groups\":{";
+      bool first = true;
+      for (const auto & [g, c] : groups_) {
+        o << (first ? "" : ",") << "\"" << g << "\":{\"radius\":" << c.radius << ",\"centers\":[";
+        for (size_t k = 0; k < c.centers.size(); ++k) {
+          o << (k ? "," : "") << "[" << c.centers[k].x << "," << c.centers[k].y << "]";
+        }
+        o << "]}";
+        first = false;
+      }
+      o << "}}";
+      std_msgs::msg::String m;
+      m.data = o.str();
+      layout_pub_->publish(m);
     } catch (const std::exception & e) {
       RCLCPP_WARN(get_logger(), "칸 설정 %s 못 읽음 (%s) → 칸 판정 안 됨. omx_slot_cam.py calib 먼저", slots_cfg_.c_str(),
         e.what());
@@ -346,6 +367,7 @@ private:
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::Service<DetectSlots>::SharedPtr srv_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr top_sub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr layout_pub_;
   std::mutex top_m_;
   cv::Mat top_;
   uint64_t top_seq_ = 0;
