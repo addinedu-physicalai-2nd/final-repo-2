@@ -11,6 +11,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <deque>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -206,6 +207,16 @@ public:
       RCLCPP_INFO(get_logger(), "카메라 %s: %s%s", name.c_str(), dev.c_str(), fake ? " (가짜)" : "");
     }
     timer_ = create_wall_timer(std::chrono::milliseconds(1000 / std::max(fps, 1)), [this] {publish();});
+    // 실시간 칸 판정 (화면용): 최근 live_window 장 중앙값 → 바뀌면 바로 /perception/slots (+ 1 s 마다)
+    // 팔이 준비 자세일 때(명령 대기·부품 대기)만 mission_node 가 화면에 반영. 작업 중에는 칸별로 쓰기 직전에 판정 서비스로 확인
+    live_window_ = std::max<int>(1, declare_parameter("live_window", 4));
+    const double live_hz = declare_parameter("live_hz", 5.0);
+    slots_pub_ = create_publisher<std_msgs::msg::String>("/perception/slots", rclcpp::QoS(1).transient_local());
+    if (live_hz > 0) {
+      live_cb_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+      live_timer_ = create_wall_timer(std::chrono::milliseconds(static_cast<int>(1000 / live_hz)), [this] {live();},
+          live_cb_);
+    }
     srv_ = create_service<DetectSlots>("detect_slots",
         [this](const std::shared_ptr<DetectSlots::Request> req, std::shared_ptr<DetectSlots::Response> res) {
           detect(req->frames > 0 ? req->frames : 12, *res);
@@ -216,6 +227,7 @@ public:
 private:
   void load_cfg()
   {
+    std::lock_guard<std::mutex> lk(cfg_m_);
     groups_.clear();
     try {
       const YAML::Node root = YAML::LoadFile(slots_cfg_);
@@ -278,6 +290,101 @@ private:
     }
   }
 
+  // 칸별 점수 여러 장 → 중앙값 (np.median 과 같게 짝수면 가운데 둘 평균)
+  static std::vector<double> median_scores(const std::vector<std::vector<double>> & all, size_t n_slots)
+  {
+    std::vector<double> out;
+    for (size_t k = 0; k < n_slots; ++k) {
+      std::vector<double> v;
+      for (const auto & s : all) {
+        if (k < s.size()) {v.push_back(s[k]);}
+      }
+      if (v.empty()) {
+        out.push_back(0.0);
+        continue;
+      }
+      std::sort(v.begin(), v.end());
+      const size_t m = v.size();
+      out.push_back(m % 2 ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]));
+    }
+    return out;
+  }
+
+  // 가짜 칸 판정: ros2 param set 으로 바꾸면 바로 반영 (시험용)
+  std::map<std::string, std::vector<bool>> refresh_fake()
+  {
+    std::map<std::string, std::vector<bool>> o;
+    for (const char * g : {"socket", "plug", "product"}) {
+      o[g] = get_parameter(std::string("fake_") + g).as_bool_array();
+    }
+    return o;
+  }
+
+  std::map<std::string, GroupCfg> groups()
+  {
+    std::lock_guard<std::mutex> lk(cfg_m_);
+    return groups_;
+  }
+
+  // 최신 탑캠 프레임 (seq 가 그대로면 false)
+  bool latest_top(cv::Mat & f, uint64_t & seq)
+  {
+    if (top_sub_) {
+      std::lock_guard<std::mutex> lk(top_m_);
+      if (top_.empty()) {return false;}
+      f = top_.clone();
+      seq = top_seq_;
+      return true;
+    }
+    const auto it = cams_.find("top");
+    return it != cams_.end() && it->second->frame(f, &seq);
+  }
+
+  // 실시간 칸 판정 (화면용): 최근 live_window 장 중앙값. 팔이 트레이 위에 있을 때 값은 mission_node 가 안 씀
+  void live()
+  {
+    std::map<std::string, std::vector<bool>> occ;
+    if (fake_) {
+      occ = refresh_fake();
+    } else {
+      cv::Mat f;
+      uint64_t seq = 0;
+      if (!latest_top(f, seq) || seq == live_seq_) {   // 새 프레임 없음 (정책 실행 중 등) → 그대로
+        return;
+      }
+      live_seq_ = seq;
+      const auto gs = groups();
+      if (gs.empty()) {return;}
+      for (const auto & [g, cfg] : gs) {
+        auto & win = live_win_[g];
+        win.push_back(scores(f, cfg));
+        while (static_cast<int>(win.size()) > live_window_) {win.pop_front();}
+        if (static_cast<int>(win.size()) < live_window_) {return;}   // 창이 찰 때까지
+        for (double m : median_scores({win.begin(), win.end()}, cfg.centers.size())) {occ[g].push_back(m > cfg.thresh);}
+      }
+    }
+    const auto t = std::chrono::steady_clock::now();
+    if (occ == live_occ_ && t - live_pub_t_ < 1s) {
+      return;
+    }
+    live_occ_ = occ;
+    live_pub_t_ = t;
+    // {"socket":[..],"plug":[..],"product":[..]}
+    std::ostringstream o;
+    o << "{";
+    bool first = true;
+    for (const auto & [g, v] : occ) {
+      o << (first ? "" : ",") << "\"" << g << "\":[";
+      for (size_t k = 0; k < v.size(); ++k) {o << (k ? "," : "") << (v[k] ? "true" : "false");}
+      o << "]";
+      first = false;
+    }
+    o << "}";
+    std_msgs::msg::String m;
+    m.data = o.str();
+    slots_pub_->publish(m);
+  }
+
   void detect(int n, DetectSlots::Response & res)
   {
     const auto it = cams_.find("top");
@@ -287,16 +394,18 @@ private:
       return;
     }
     if (fake_) {
+      auto fo = refresh_fake();
       res.ok = true;
-      res.socket = fake_occ_["socket"];
-      res.plug = fake_occ_["plug"];
-      res.product = fake_occ_["product"];
+      res.socket = fo["socket"];
+      res.plug = fo["plug"];
+      res.product = fo["product"];
       res.message = "가짜 판정";
       return;
     }
-    if (groups_.empty()) {
+    if (groups().empty()) {
       load_cfg();
     }
+    const auto gs = groups();
     std::vector<cv::Mat> frames;
     if (top_sub_) {                      // 토픽(15 Hz): 새 프레임 n 장 모으기 (약 0.8 s)
       uint64_t last = 0;
@@ -326,21 +435,14 @@ private:
       return;
     }
     std::string summary = "탑캠:";
-    for (const auto & [g, cfg] : groups_) {
+    for (const auto & [g, cfg] : gs) {
       std::vector<std::vector<double>> all;
       for (const auto & f : frames) {
         all.push_back(scores(f, cfg));
       }
       std::vector<bool> occ;
       std::vector<float> sc;
-      for (size_t k = 0; k < cfg.centers.size(); ++k) {
-        std::vector<double> v;
-        for (const auto & s : all) {
-          v.push_back(s[k]);
-        }
-        std::sort(v.begin(), v.end());   // 중앙값 (np.median 과 같게 짝수면 가운데 둘 평균)
-        const size_t m = v.size();
-        const double med = m % 2 ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
+      for (double med : median_scores(all, cfg.centers.size())) {
         sc.push_back(static_cast<float>(med));
         occ.push_back(med > cfg.thresh);
       }
@@ -368,6 +470,15 @@ private:
   rclcpp::Service<DetectSlots>::SharedPtr srv_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr top_sub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr layout_pub_;
+  std::mutex cfg_m_;                     // groups_ (판정 서비스·실시간 타이머가 같이 씀)
+  int live_window_ = 5;
+  uint64_t live_seq_ = 0;
+  std::map<std::string, std::deque<std::vector<double>>> live_win_;
+  std::map<std::string, std::vector<bool>> live_occ_;
+  std::chrono::steady_clock::time_point live_pub_t_{};
+  rclcpp::CallbackGroup::SharedPtr live_cb_;
+  rclcpp::TimerBase::SharedPtr live_timer_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr slots_pub_;
   std::mutex top_m_;
   cv::Mat top_;
   uint64_t top_seq_ = 0;

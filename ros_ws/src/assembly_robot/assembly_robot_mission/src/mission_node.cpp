@@ -55,6 +55,11 @@ static std::string json_escape(const std::string & s)
   return o;
 }
 
+struct Slots
+{
+  Occ socket{}, plug{}, product{};
+};
+
 class MissionNode : public rclcpp::Node
 {
 public:
@@ -65,6 +70,7 @@ public:
     pick_order_ = declare_parameter("pick_order", std::vector<int64_t>{1, 2, 3, 4, 5});
     order_ = declare_parameter("order", std::vector<int64_t>{1, 2, 3, 4, 5});
     wait_poll_ = declare_parameter("wait_poll_sec", 2.0);
+    check_frames_ = declare_parameter("check_frames", 4);   // 칸 쓰기 직전 확인에 모을 탑캠 장수 (15 Hz)
     combine_timeout_ = declare_parameter("combine_timeout", 25.0);
     place_timeout_ = declare_parameter("place_timeout", 25.0);
     arm_ = rclcpp_action::create_client<ArmMove>(this, "arm_move");
@@ -73,6 +79,9 @@ public:
     state_pub_ = create_publisher<std_msgs::msg::String>("/mission/state", rclcpp::QoS(10).transient_local());
     cmd_sub_ = create_subscription<std_msgs::msg::String>("/mission/command", 10,
         [this](const std_msgs::msg::String & m) {command(m.data);});
+    // 실시간 칸 판정 (perception): 안 가려진 칸 값이 바뀌면 바로 반영 (겹치기 중 사람이 부품 옮겨도 다음 칸 고를 때 씀)
+    live_sub_ = create_subscription<std_msgs::msg::String>("/perception/slots", rclcpp::QoS(1).transient_local(),
+        [this](const std_msgs::msg::String & m) {on_live(m.data);});
     timer_ = create_wall_timer(1s, [this] {publish();});          // 화면용: 단계 경과 시간 갱신
     worker_ = std::thread([this] {loop();});
     set_state("idle", 0, "명령 대기 (assemble / start)");
@@ -181,6 +190,92 @@ private:
     state_pub_->publish(m);
   }
 
+  // "key":[true,false,..] 읽기 (from 위치부터)
+  static bool read_arr(const std::string & js, const std::string & key, size_t from, std::array<bool, 5> & out)
+  {
+    const size_t a = js.find("\"" + key + "\":[", from);
+    if (a == std::string::npos) {
+      return false;
+    }
+    const size_t e = js.find(']', a);
+    std::string body = js.substr(a, e - a);
+    size_t k = 0, p = body.find('[') + 1;
+    while (k < 5 && p < body.size()) {
+      const size_t t = body.find("true", p), f = body.find("false", p);
+      if (t == std::string::npos && f == std::string::npos) {
+        break;
+      }
+      const bool is_t = t != std::string::npos && (f == std::string::npos || t < f);
+      out[k++] = is_t;
+      p = (is_t ? t + 4 : f + 5);
+    }
+    return true;
+  }
+
+  // 실시간 판정은 팔이 준비 자세일 때(명령 대기 / 부품 대기)만 반영 → 화면이 바로 바뀌고, 대기 중이면 바로 다시 봄
+  // 작업 중(팔이 트레이 위)에는 무시하고, 칸을 쓰기 직전에 그 트레이만 판정 서비스로 확인 (check_groups)
+  void on_live(const std::string & js)
+  {
+    const char * keys[3] = {"socket", "plug", "product"};
+    bool changed = false;
+    {
+      std::lock_guard<std::mutex> lk(s_m_);
+      if (!((state_ == "idle" && arms_clear_) || state_ == "waiting")) {
+        return;
+      }
+      Occ * cur[3] = {&occ_.socket, &occ_.plug, &occ_.product};
+      for (int g = 0; g < 3; ++g) {
+        Occ v{};
+        if (!read_arr(js, keys[g], 0, v)) {
+          continue;
+        }
+        for (int i = 0; i < 5; ++i) {
+          if ((*cur[g])[i] != v[i]) {
+            RCLCPP_INFO(get_logger(), "실시간: %s %d → %s", keys[g], i + 1, v[i] ? "있음" : "없음");
+            (*cur[g])[i] = v[i];
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        occ_known_ = true;
+      }
+    }
+    if (changed) {
+      publish();
+      live_event_ = true;
+      cv_.notify_all();                  // 부품·빈칸 대기 중이면 바로 다시 봄
+    }
+  }
+
+  // 칸 쓰기 직전 확인: 그 트레이만 탑캠으로 다시 보고 그 그룹만 갱신 (다른 트레이는 팔에 가려 있을 수 있음)
+  Slots check_groups(const std::vector<std::string> & gs)
+  {
+    const Slots s = detect_raw(check_frames_);
+    {
+      std::lock_guard<std::mutex> lk(s_m_);
+      for (const auto & g : gs) {
+        Occ & cur = g == "socket" ? occ_.socket : g == "plug" ? occ_.plug : occ_.product;
+        const Occ & v = g == "socket" ? s.socket : g == "plug" ? s.plug : s.product;
+        for (int i = 0; i < 5; ++i) {
+          if (cur[i] != v[i]) {
+            RCLCPP_INFO(get_logger(), "확인: %s %d → %s", g.c_str(), i + 1, v[i] ? "있음" : "없음");
+          }
+        }
+        cur = v;
+      }
+      occ_known_ = true;
+    }
+    publish();
+    return s;
+  }
+
+  Slots snap()
+  {
+    std::lock_guard<std::mutex> lk(s_m_);
+    return occ_;
+  }
+
   void check_stop()
   {
     if (stop_ || quit_) {
@@ -262,18 +357,20 @@ private:
     return pol_->async_get_result(gh).get().result;
   }
 
-  struct Slots
-  {
-    Occ socket{}, plug{}, product{};
-  };
-
   Slots detect()
+  {
+    const Slots s = detect_raw(12);
+    show_occ(s);
+    return s;
+  }
+
+  Slots detect_raw(int frames)
   {
     if (!det_->wait_for_service(5s)) {
       throw std::runtime_error("perception_node 없음");
     }
     auto req = std::make_shared<DetectSlots::Request>();
-    req->frames = 12;
+    req->frames = frames;
     auto res = det_->async_send_request(req).get();
     if (!res->ok) {
       throw std::runtime_error("칸 판정: " + res->message);
@@ -284,7 +381,6 @@ private:
       s.plug[i] = i < res->plug.size() && res->plug[i];
       s.product[i] = i < res->product.size() && res->product[i];
     }
-    show_occ(s);
     return s;
   }
 
@@ -324,7 +420,7 @@ private:
         arm("right", "grip", -1, -1, "open");
         set_state("running", 6, "준비 자세로");
         arm("both", "ready");
-        at_ready = true;
+        at_ready = arms_clear_ = true;
       };
 
     while (!quit_) {
@@ -361,7 +457,7 @@ private:
         if (!at_ready && !left_job && !right_away) {
           set_state("running", 6, "준비 자세로");
           arm("both", "ready");
-          at_ready = true;
+          at_ready = arms_clear_ = true;
         }
         const auto t_cycle = Clock::now();
         ++cycle_;
@@ -374,8 +470,10 @@ private:
         bool fresh = false;
         while (true) {
           check_stop();
-          if (occ_track && !fresh) {
-            occ = *occ_track;
+          if (occ_track && !fresh) {     // 겹치기: 오른팔이 다음 플러그 집기 직전 → 플러그 트레이만 확인
+            set_state("running", 1, "플러그 확인");
+            check_groups({"plug"});
+            occ = snap();
           } else {
             if (right_away) {            // 탑캠 시야 확보는 준비 자세에서
               arm("right", "ready");
@@ -397,13 +495,15 @@ private:
           set_state("waiting", 7, std::string(si_ < 0 ? "소켓 없음 " : "") + (pi_ < 0 ? "플러그 없음 " : "") +
             (tgt_ < 0 ? "완성품 트레이 꽉 참" : "") + " → 대기");
           std::unique_lock<std::mutex> lk(m_);
-          cv_.wait_for(lk, std::chrono::duration<double>(wait_poll_), [this] {return stop_ || quit_;});
+          live_event_ = false;
+          cv_.wait_for(lk, std::chrono::duration<double>(wait_poll_),
+            [this] {return stop_ || quit_ || live_event_;});
           if (!auto_ && queue_.empty()) {
             throw Stop("작업 취소");
           }
         }
         // ---- 2 집기
-        at_ready = false;
+        at_ready = arms_clear_ = false;
         set_state("running", 2, "집기: 소켓 slot" + std::to_string(si_) + " / 플러그 plug" + std::to_string(pi_));
         if (pre_si_ >= 0) {
           arm("right", "pick", pi_);
@@ -434,16 +534,37 @@ private:
           wait_resume("결합 중단 (" + rb->message + "): 그리퍼에 남은 부품을 손으로 받을 준비");
           arm("both", "grip", -1, -1, "open");
           arm("both", "ready");
-          at_ready = true;
+          at_ready = arms_clear_ = true;
           finish_task(false);
           continue;
         }
         // ---- 4 완성품 들고 칸 위로 (+ 다음 작업이 있으면 왼팔 다음 소켓 미리 집기)
-        Occ filled = occ.product;
+        // 결합 끝 (양팔 가운데): 완성품 두기 직전 → 완성품 트레이, 왼팔 다음 소켓 집기 직전 → 소켓 트레이 확인
+        const bool pre = pipeline_ && has_next_work();
+        {
+          set_state("running", 4, "칸 확인");
+          const Occ prod = check_groups(pre ? std::vector<std::string>{"product", "socket"} :
+              std::vector<std::string>{"product"}).product;
+          if (prod[tgt_ - 1]) {
+            const int t2 = first_in(order_, prod, false);
+            RCLCPP_WARN(get_logger(), "완성품 칸 %d 이 차 있음 → %d", tgt_.load(), t2);
+            if (t2 < 0) {
+              wait_resume("완성품 트레이 꽉 참 (완성품 쥔 채로 멈춤): 칸 비우기");
+              tgt_ = first_in(order_, check_groups({"product"}).product, false);
+              if (tgt_ < 0) {
+                throw std::runtime_error("완성품 빈칸 없음");
+              }
+            } else {
+              tgt_ = t2;
+            }
+          }
+        }
+        const Slots now_occ = snap();
+        Occ filled = now_occ.product;
         filled[tgt_ - 1] = false;
         int next_si = -1;
-        if (pipeline_ && has_next_work()) {
-          Occ soc = occ.socket;
+        if (pre) {
+          Occ soc = now_occ.socket;
           soc[si_ - 1] = false;
           next_si = first_in(pick_order_, soc, true);
         }
@@ -468,13 +589,13 @@ private:
           wait_resume("완성품 놓기 중단 (쥔 채로 멈춤): 완성품을 손으로 받을 준비");
           arm("right", "grip", -1, -1, "open");
           arm("both", "ready");
-          at_ready = true;
+          at_ready = arms_clear_ = true;
           finish_task(false);
           continue;
         }
         last_cycle_s_ = std::chrono::duration<double>(Clock::now() - t_cycle).count();
         // ---- 6 다음
-        Slots t = occ;                   // 쓴 칸 반영 (화면·다음 사이클)
+        Slots t = snap();                // 쓴 칸 반영 (화면·다음 사이클), 실시간으로 바뀐 칸 포함
         t.socket[si_ - 1] = false;
         t.plug[pi_ - 1] = false;
         t.product[tgt_ - 1] = true;
@@ -490,7 +611,7 @@ private:
         }
       } catch (const Stop & e) {
         try {reset_pipe();} catch (...) {}
-        at_ready = false;
+        at_ready = arms_clear_ = false;
         if (std::string(e.what()) == "stop 명령") {
           finish_task(false, false);
           {
@@ -501,7 +622,7 @@ private:
         }
       } catch (const std::exception & e) {
         try {reset_pipe();} catch (...) {}
-        at_ready = false;
+        at_ready = arms_clear_ = false;
         finish_task(false, false);
         {
           std::lock_guard<std::mutex> lk(m_);
@@ -535,7 +656,7 @@ private:
   rclcpp_action::Client<PolicyRun>::SharedPtr pol_;
   rclcpp::Client<DetectSlots>::SharedPtr det_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr cmd_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr cmd_sub_, live_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 
   std::thread worker_;
@@ -553,6 +674,9 @@ private:
   float insert_p_ = -1;
   Slots occ_;
   bool occ_known_ = false;
+  std::atomic<bool> live_event_{false};
+  std::atomic<bool> arms_clear_{true};  // 양팔 준비 자세 (탑캠 시야 확보) — 실시간 판정 반영 조건
+  int check_frames_ = 4;
   std::atomic<int> cycle_{0}, done_{0}, failed_{0}, si_{-1}, pi_{-1}, tgt_{-1}, pre_si_{-1};
   double last_cycle_s_ = 0;
 };
