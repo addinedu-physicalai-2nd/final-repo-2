@@ -218,3 +218,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ROS 2 (colcon)
+ros_ws/build/
+ros_ws/install/
+ros_ws/log/
+**/build/
+**/install/
+**/log/
+# 실행 중 생기는 기록 (정책 CSV, 녹화 영상)
+infer_logs/
+videos_top/
+*.mp4
