@@ -228,6 +228,7 @@ CellPlan make_plan(const CellConfig & cfg, std::vector<std::string> * log)
   // ---- 셀 설정 (omx_cell_infer: 속도 배율, 소켓·플러그 높이 보정)
   LeftParams & la = P.la;
   la.ready_dth = cfg.ready_dth_l;
+  la.pull_lift = cfg.pull_lift;
   la.slow_speed *= cfg.ik_speed;
   la.mid_speed *= cfg.ik_fast;
   la.arc_vel *= cfg.ik_fast;

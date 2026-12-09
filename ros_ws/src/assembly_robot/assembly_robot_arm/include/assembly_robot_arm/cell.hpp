@@ -60,6 +60,7 @@ struct CellConfig
   std::optional<double> g_min_l, g_min_r = 0.0;   // 그리퍼 절대 하한
   bool sag_comp = true;
   double sag_gain = 0.8;
+  double pull_lift = 0.012;          // 왼팔 소켓 쥔 뒤 수직으로 드는 높이 (m) — 낮으면 당길 때 트레이 턱에 걸림
   // 오른팔 기하 (omx_right_pickplace 기본값)
   double j4_offset = 0.0;
   double r_transit_z = 0.155, r_in = 0.12, min_up = 0.03, insert_dz = 0.02;

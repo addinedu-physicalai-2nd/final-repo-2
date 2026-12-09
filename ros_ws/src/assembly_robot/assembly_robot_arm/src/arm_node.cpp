@@ -72,6 +72,7 @@ public:
     c.place_parallel = declare_parameter("place_parallel", c.place_parallel);
     c.sag_comp = declare_parameter("sag_comp", c.sag_comp);
     c.sag_gain = declare_parameter("sag_gain", c.sag_gain);
+    c.pull_lift = declare_parameter("pull_lift", c.pull_lift);
     c.j4_offset = declare_parameter("j4_offset", c.j4_offset);
     c.r_transit_z = declare_parameter("r_transit_z", c.r_transit_z);
     c.r_in = declare_parameter("r_in", c.r_in);
