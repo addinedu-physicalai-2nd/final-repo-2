@@ -158,10 +158,10 @@
           <button class="primary" onclick="assemble()">조립 요청</button>
           <button onclick="cmd('start')">자동 반복</button>
           <button onclick="cmd('resume')">재개</button>
-          <button onclick="cmd('cancel')">대기 작업 취소</button>
+          <button onclick="cmd('cancel')" title="기다리는 작업 취소. 정지 중이면 지금 작업도 취소 (그리퍼 열고 준비 자세로)">취소</button>
           <button onclick="cmd('release')" title="결합 중 왼팔 놓기 강제">왼팔 놓기</button>
           <div class="spacer"></div>
-          <button class="danger" onclick="cmd('stop')">정지</button>
+          <button class="danger" onclick="cmd('stop')" title="지금 단계를 마치고 멈춤 (부품은 쥔 채로). 재개 = 이어서, 취소 = 그리퍼 열고 끝">정지</button>
         </div>
         <div class="info">
           <div>지금 작업<b id="iTask">-</b></div>

@@ -1,6 +1,6 @@
 """옆: 터미널에서 셀 다루기 (도메인 52)
   robot_cli assemble [작업ID]                     # 조립 1개 요청 (큐에 쌓임)
-  robot_cli start | stop | resume | cancel        # 자동 반복 / 멈춤 / 재개 / 대기 작업 취소
+  robot_cli start | stop | resume | cancel        # 자동 반복 / 정지(단계 마치고, 부품 쥔 채) / 이어서 / 취소(정지 중이면 지금 작업도)
   robot_cli state                                 # mission 상태 한 번
   robot_cli slots                                 # 탑캠 칸 판정
   robot_cli arm <left|right|both> <pose> [slot] [slot2]   # 예: arm both pick 1 1 / arm right grip open

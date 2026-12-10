@@ -290,7 +290,7 @@ private:
     }
     t.finished = true;
     const uint8_t fin = t.done == t.total ? TaskEvent::SUCCEEDED :
-      (t.canceled == t.total ? TaskEvent::CANCELED : TaskEvent::FAILED);
+      (t.failed > 0 ? TaskEvent::FAILED : TaskEvent::CANCELED);   // 일부 성공 + 나머지 취소 = CANCELED
     event(t.id, fin, "", 1.0f, tally + (why.empty() ? "" : " (" + why + ")"));
     log_("작업 " + t.id + " 끝: " + tally);
   }
@@ -306,7 +306,7 @@ private:
     s.station_id = station_id_;
     const std::string st = jstr(js_, "state");
     s.state = st == "running" ? ModuleState::RUNNING : st == "waiting" ? ModuleState::WAITING :
-      (st == "error" || st == "paused") ? ModuleState::ERROR : ModuleState::IDLE;   // paused = 사람 확인 뒤 resume
+      st == "paused" ? ModuleState::PAUSED : st == "error" ? ModuleState::ERROR : ModuleState::IDLE;
     const std::string sub = jstr(js_, "task");
     const auto p = parent_.find(sub);
     s.task_id = p != parent_.end() ? p->second : (sub == "auto" ? "auto" : sub);
