@@ -1,4 +1,5 @@
 # 조립 셀 조정값 (노드별). 기본값은 omx_cell_infer.py 와 같음. 바꾼 것만 적어도 됨
+# PC마다 다른 파일 경로(티칭·칸 위치·녹화)는 여기 안 적음 → launch 인자 omx_dir (기본 ~/omx)
 link_node:
   ros__parameters:
     port: 8080                           # Local HMI: 브라우저 http://<노트북 IP>:8080
@@ -14,15 +15,15 @@ mission_node:
 
 arm_node:
   ros__parameters:
-    teach_left: /home/USER/omx/teach_left.yaml       # ← 실제 경로로
-    teach_right: /home/USER/omx/teach_right.yaml
+    # teach_left / teach_right 경로는 launch 의 omx_dir 로 (기본 ~/omx)
     dom_left: 96
     dom_right: 97
-    socket_z: "75"                       # 소켓 쥐는 높이: "teach" / "median" / "mean" / mm
+    socket_z: "76"                       # 소켓 쥐는 높이: "teach" / "median" / "mean" / mm (12-09 실물: 75 → 76)
     socket_slot_dz: [0.0, 0.0, 2.0, 0.0, 0.0]   # 칸별 높이 보정 mm (+위)
     socket_slot_dr: [0.0, 0.0, 0.0, 0.0, 0.0]   # 칸별 깊이 보정 mm (+바깥)
     plug_z: "teach"
-    plug_dz: -3.0
+    plug_dz: -1.0                        # 플러그 쥐는 높이 보정 mm (12-09 실물: -3 → -1)
+    pull_lift: 0.020                     # 소켓 쥔 뒤 수직으로 드는 높이 m (원본 0.012, 트레이 턱 걸림 줄이기)
     ik_fast: 2.2                         # 공중 이동 속도 배율
     ik_speed: 1.5                        # 닿는 구간 속도 배율
     g_open_l: 0.28
@@ -37,7 +38,7 @@ arm_node:
 
 perception_node:
   ros__parameters:
-    slots_cfg: /home/USER/omx/slots_cam.yaml          # omx_slot_cam.py calib 결과
+    # slots_cfg (omx_slot_cam.py calib 결과) 경로는 launch 의 omx_dir 로
     source: topic                        # 탑캠은 policy_node 가 넘겨줌. policy_node 없이 쓸 때는 device (+ cam_* 경로)
 
 policy_node:
@@ -50,11 +51,9 @@ policy_node:
     width: 640
     height: 480
     fps: 30
-    record_top: ''                       # 탑캠 녹화 폴더 (예: /home/USER/omx/videos_top). 비우면 robot_cli record start 로만
+    record_top: ''                       # 탑캠 녹화 폴더 (예: /home/<사용자>/omx/videos_top). 비우면 robot_cli record start 로만
     record_top_set: 5                    # 몇 사이클을 한 파일로
-    teach_left: /home/USER/omx/teach_left.yaml
-    teach_right: /home/USER/omx/teach_right.yaml
-    insert_ref_from: /home/USER/omx/episodes/episodes_bi_v4   # 결합 기준 E = bi_v4 녹화 (없으면 티칭값, 결합 IK 넘기기 안 함)
+    # teach_left / teach_right / insert_ref_from(결합 기준 E 녹화) 경로는 launch 의 omx_dir 로
     release: auto                        # auto: 꽂힘 분류기 있으면 vision, 없으면 manual(robot_cli release)
     crop_top: [30, 0, 610, 296]          # bi 정책 탑캠 자르기 (학습 때와 같게)
     crop_place: [0, 0, 348, 320]

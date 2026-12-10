@@ -5,6 +5,9 @@
   <arg name="params" default="$(find-pkg-share assembly_robot_bringup)/config/assembly_robot.yaml"/>
   <arg name="policy" default="true" description="policy_node 켜기 (정책 서버가 떠 있어야 함)"/>
   <arg name="domain" default="52"/>
+  <!-- PC마다 다른 파일 위치: teach_left.yaml, teach_right.yaml, slots_cam.yaml, episodes/ (yaml 은 팀 공용 조정값만) -->
+  <arg name="omx_dir" default="$(env HOME)/omx"/>
+  <arg name="insert_ref" default="$(var omx_dir)/episodes/episodes_bi_v4" description="결합 기준 E 녹화 폴더"/>
   <set_env name="ROS_DOMAIN_ID" value="$(var domain)"/>
 
   <node pkg="assembly_robot_link" exec="link_node" name="link_node">
@@ -15,11 +18,17 @@
   </node>
   <node pkg="assembly_robot_arm" exec="arm_node" name="arm_node" output="screen">
     <param from="$(var params)"/>
+    <param name="teach_left" value="$(var omx_dir)/teach_left.yaml"/>
+    <param name="teach_right" value="$(var omx_dir)/teach_right.yaml"/>
   </node>
   <node pkg="assembly_robot_perception" exec="perception_node" name="perception_node">
     <param from="$(var params)"/>
+    <param name="slots_cfg" value="$(var omx_dir)/slots_cam.yaml"/>
   </node>
   <node pkg="assembly_robot_policy" exec="policy_node" name="policy_node" output="screen" if="$(var policy)">
     <param from="$(var params)"/>
+    <param name="teach_left" value="$(var omx_dir)/teach_left.yaml"/>
+    <param name="teach_right" value="$(var omx_dir)/teach_right.yaml"/>
+    <param name="insert_ref_from" value="$(var insert_ref)"/>
   </node>
 </launch>
