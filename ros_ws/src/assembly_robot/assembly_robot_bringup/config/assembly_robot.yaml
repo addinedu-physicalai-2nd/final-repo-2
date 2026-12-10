@@ -1,5 +1,5 @@
 # 조립 셀 조정값 (노드별). 기본값은 omx_cell_infer.py 와 같음. 바꾼 것만 적어도 됨
-# PC마다 다른 파일 경로(티칭·칸 위치·녹화)는 여기 안 적음 → launch 인자 omx_dir (기본 ~/omx)
+# 티칭·탑캠 칸 위치 파일은 config/cell/ (launch 인자 cell_dir). 녹화·모델 같은 큰 데이터는 레포에 안 둠
 link_node:
   ros__parameters:
     port: 8080                           # Local HMI: 브라우저 http://<노트북 IP>:8080
@@ -15,7 +15,7 @@ mission_node:
 
 arm_node:
   ros__parameters:
-    # teach_left / teach_right 경로는 launch 의 omx_dir 로 (기본 ~/omx)
+    # teach_left / teach_right 는 launch 가 config/cell/ 로 넣어줌
     dom_left: 96
     dom_right: 97
     socket_z: "76"                       # 소켓 쥐는 높이: "teach" / "median" / "mean" / mm (12-09 실물: 75 → 76)
@@ -38,7 +38,7 @@ arm_node:
 
 perception_node:
   ros__parameters:
-    # slots_cfg (omx_slot_cam.py calib 결과) 경로는 launch 의 omx_dir 로
+    # slots_cfg (omx_slot_cam.py calib 결과) 는 launch 가 config/cell/slots_cam.yaml 로 넣어줌
     source: topic                        # 탑캠은 policy_node 가 넘겨줌. policy_node 없이 쓸 때는 device (+ cam_* 경로)
 
 policy_node:
@@ -53,7 +53,8 @@ policy_node:
     fps: 30
     record_top: ''                       # 탑캠 녹화 폴더 (예: /home/<사용자>/omx/videos_top). 비우면 robot_cli record start 로만
     record_top_set: 5                    # 몇 사이클을 한 파일로
-    # teach_left / teach_right / insert_ref_from(결합 기준 E 녹화) 경로는 launch 의 omx_dir 로
+    # teach_left / teach_right 는 launch 가 config/cell/ 로 넣어줌
+    insert_ref_E: [0.0, 0.0, 0.0]        # 결합 기준 E (m) = episodes_bi_v4 녹화 성공분 중앙값 (오른팔 손끝 - 왼팔 손끝). 0,0,0 이면 티칭값 (결합 IK 넘기기 안 함)
     release: auto                        # auto: 꽂힘 분류기 있으면 vision, 없으면 manual(robot_cli release)
     crop_top: [30, 0, 610, 296]          # bi 정책 탑캠 자르기 (학습 때와 같게)
     crop_place: [0, 0, 348, 320]

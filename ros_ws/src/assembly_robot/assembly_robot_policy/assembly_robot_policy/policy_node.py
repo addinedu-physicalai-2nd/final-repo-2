@@ -215,6 +215,7 @@ class PolicyNode(Node):
                          insert_z_tol=0.005, insert_xy_tol=0.008, policy_gate=True, no_left_hold=False, no_right_hold=False,
                          insert_takeover=True, ins_takeover_r=0.012, ins_takeover_z=0.025,
                          teach_left='teach_left.yaml', teach_right='teach_right.yaml', insert_ref_from='episodes_v3',
+                         insert_ref_E=[0.0, 0.0, 0.0],   # 결합 기준 E 고정값 (m). 0,0,0 이면 안 씀 → 녹화 → 티칭 순
                          j4_offset=0.0, g_open_l=0.28, g_min_l=-1.0, g_min_r=0.0,
                          auto_next=True, bi_cut='release', bi_done_lift=0.010, bi_done_left=0.030, place_done_open=0.2,
                          after_min=1.5, after_max=5.0, still_rad=0.004, smooth_place=0.0, smooth_bi=1.0,
@@ -283,6 +284,7 @@ class PolicyNode(Node):
             raise SystemExit('서버에 꽂힘 분류기가 없음 (omx_policy_server.py --insert-model insert_clf.pt)')
         self.thr_ins = a['insert_thr'] if a['insert_thr'] >= 0 else (self.ins_info or {}).get('thr', 0.9)
         self.E, self.E_from_rec = self._insert_ref()
+        self.get_logger().info(f"결합 기준 E (yaml insert_ref_E 용, m) = [{', '.join(f'{v:.5f}' for v in self.E)}]")
         self.get_logger().info(f"왼팔 놓기 판단: {a['release']} / 결합 기준 E = {np.round(self.E * 1000, 1)} mm "
                                f"[{'녹화' if self.E_from_rec else '티칭'}]")
         ActionServer(self, PolicyRun, 'policy_run', execute_callback=self._execute, goal_callback=self._goal,
@@ -291,8 +293,11 @@ class PolicyNode(Node):
 
     # ---------------------------------------------------------------- 준비
     def _insert_ref(self):
-        """결합 기준 E: 녹화 에피소드 (왼팔 놓는 순간 중앙값, 3개 이상) 없으면 티칭 M_hold / M_insert"""
+        """결합 기준 E: yaml 고정값 → 녹화 에피소드 (왼팔 놓는 순간 중앙값, 3개 이상) → 티칭 M_hold / M_insert"""
         a = self.p
+        E = np.array(a['insert_ref_E'], dtype=float)
+        if E.shape == (3,) and np.any(E != 0.0):   # 녹화에서 한 번 구해 둔 값 (yaml) → 녹화 폴더 없이도 같음
+            return E, True
         if a['insert_ref_from'] and os.path.isdir(a['insert_ref_from']):
             Es = kin.insert_ref_from_episodes(a['insert_ref_from'], self.rm)
             if len(Es) >= 3:
