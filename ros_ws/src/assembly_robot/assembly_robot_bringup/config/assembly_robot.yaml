@@ -57,7 +57,7 @@ policy_node:
     # 결합 기준 E (m) = 결합 끝난 순간 (오른팔 손끝 - 왼팔 손끝), 녹화 성공분 중앙값. 0,0,0 이면 티칭값 (결합 IK 넘기기 안 함)
     # 녹화 원본은 허깅페이스 insert_ref_dataset. 다시 구하기 (il_venv): python assembly_robot_tools/scripts/omx_insert_ref.py --write
     insert_ref_dataset: nuntasha/omx_episodes_bi_v4
-    insert_ref_E: [0.0, 0.0, 0.0]
+    insert_ref_E: [-0.01473, 0.00592, 0.03345]   # hf:nuntasha/omx_episodes_bi_v4@8f3e26e 성공 51개 중앙값 (2026-12-10)
     release: auto                        # auto: 꽂힘 분류기 있으면 vision, 없으면 manual(robot_cli release)
     crop_top: [30, 0, 610, 296]          # bi 정책 탑캠 자르기 (학습 때와 같게)
     crop_place: [0, 0, 348, 320]

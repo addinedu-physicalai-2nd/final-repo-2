@@ -1,0 +1,54 @@
+cam: /dev/video8
+size:
+- 640
+- 480
+groups:
+  socket:
+    mode: dark
+    v_max: 140
+    inner_ratio: 0.5
+    radius: 22
+    thresh: 0.6
+    centers:
+    - - 617
+      - 236
+    - - 571
+      - 264
+    - - 519
+      - 275
+    - - 463
+      - 275
+    - - 408
+      - 260
+  plug:
+    mode: blue
+    inner_ratio: 0.0
+    radius: 12
+    thresh: 0.4
+    centers:
+    - - 252
+      - 255
+    - - 210
+      - 248
+    - - 172
+      - 236
+    - - 133
+      - 232
+    - - 94
+      - 224
+  product:
+    mode: blue
+    inner_ratio: 0.0
+    radius: 10
+    thresh: 0.4
+    centers:
+    - - 53
+      - 143
+    - - 56
+      - 106
+    - - 60
+      - 68
+    - - 67
+      - 36
+    - - 71
+      - 7
