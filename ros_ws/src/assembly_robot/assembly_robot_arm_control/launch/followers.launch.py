@@ -7,21 +7,20 @@
   ros2 launch assembly_robot_arm_control followers.launch.py leaders:=true   # 녹화
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction
 from launch.conditions import IfCondition
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.substitutions import FindPackageShare
+from launch.substitutions import LaunchConfiguration
 
 
-def arm(domain, launch_file, port):
-    return GroupAction(scoped=True, actions=[
-        SetEnvironmentVariable('ROS_DOMAIN_ID', domain),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(PathJoinSubstitution(
-                [FindPackageShare('open_manipulator_bringup'), 'launch', launch_file])),
-            launch_arguments={'port_name': port}.items()),
-    ])
+def arm(name, domain, launch_file, port):
+    """팔 하나 = ROBOTIS 런치를 따로 된 ros2 launch 프로세스로 (도메인 환경변수를 그 프로세스에만).
+    같은 런치 안에 include 두 번 하면 ROBOTIS 런치의 이벤트 핸들러(컨트롤러 띄우기)가 범위 밖에서 돌아
+    'init_position' 없음 오류 + 도메인 섞임 → 프로세스를 나눔"""
+    return ExecuteProcess(
+        name=name,
+        cmd=['ros2', 'launch', 'open_manipulator_bringup', launch_file, ['port_name:=', port]],
+        additional_env={'ROS_DOMAIN_ID': domain},
+        output='screen', sigterm_timeout='10', sigkill_timeout='10')
 
 
 def generate_launch_description():
@@ -38,11 +37,11 @@ def generate_launch_description():
         DeclareLaunchArgument('leaders', default_value='false', description='녹화용 리더 2대도 켜기'),
     ]
     leaders = GroupAction(condition=IfCondition(L('leaders')), actions=[
-        arm(L('dom_left_leader'), 'omx_l_leader_ai.launch.py', L('port_left_leader')),
-        arm(L('dom_right_leader'), 'omx_l_leader_ai.launch.py', L('port_right_leader')),
+        arm('left_leader', L('dom_left_leader'), 'omx_l_leader_ai.launch.py', L('port_left_leader')),
+        arm('right_leader', L('dom_right_leader'), 'omx_l_leader_ai.launch.py', L('port_right_leader')),
     ])
     return LaunchDescription(args + [
-        arm(L('dom_left'), 'omx_f_follower_ai.launch.py', L('port_left')),
-        arm(L('dom_right'), 'omx_f_follower_ai.launch.py', L('port_right')),
+        arm('left_follower', L('dom_left'), 'omx_f_follower_ai.launch.py', L('port_left')),
+        arm('right_follower', L('dom_right'), 'omx_f_follower_ai.launch.py', L('port_right')),
         leaders,
     ])
