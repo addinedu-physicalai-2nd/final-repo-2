@@ -21,6 +21,7 @@ main_service (50) ──TaskCommand──▶ 모듈 agent (assembly 52 · openar
 | `TaskEvent` | 모듈 → 서버 | `/<module>/task/event` | reliable, depth 50 |
 | `ModuleState` | 모듈 → 서버 | `/<module>/state` | reliable, transient_local, depth 1 |
 | `AssemblyTrayState` | 조립 → 서버·관제 | `/assembly/tray` | reliable, transient_local, depth 1 |
+| `MobileSlotState` | 모바일 → 서버·관제 (칸 확인할 때마다) | `/mobile/slots` | reliable, transient_local, depth 1 |
 | (표준) `geometry_msgs/PoseStamped` | 모바일 → 서버·관제 | `/mobile/pose` | — |
 
 `<module>` = `assembly` / `mobile` / `openarm`. 노드 코드에 절대 이름을 박지 말고 이 표를 따릅니다.
@@ -46,8 +47,18 @@ main_service (50) ──TaskCommand──▶ 모듈 agent (assembly 52 · openar
 |---|---|---|
 | 공통 | `cancel` | `target_task_id` |
 | assembly | `assemble` | `count` (0 = 1개) |
+| assembly | `deliver` — 완성품 칸에서 꺼내 도킹한 모바일 트레이에 놓기 (SUCCEEDED = 적재 완료) | `count` (0 = 1개) |
 | mobile | `fetch_tool` · `store_tool` · `support_tray` · `confirm` · `arm_home` · `come_to_person` · `go_area` | `tool` · `slot` · `area` (`docs` 의 VOICE_LLM_DESIGN 5-1) |
-| openarm | (오픈암 담당이 채움) | |
+| mobile | `go_area` 의 `area`: `assembly` (조립 셀 앞 도킹) · `openarm` (오픈암 앞 도킹) — SUCCEEDED = 도킹 완료 | `area` |
+| openarm | `load_tool` — 공구를 꺼내 도킹한 모바일의 칸에 싣기 (SUCCEEDED = 적재 완료) | `tool` · `slot` (main_service 가 빈 칸으로 정함, -1 = 오픈암이 정함) |
+
+여러 모듈을 잇는 작업 (main_service 가 순서대로 시킴, `ros_ws/src/main_service/README.md`):
+```
+부품 N개: mobile go_area(assembly) → assembly deliver(N) → mobile come_to_person
+공구:     실려 있으면 mobile fetch_tool(tool, slot)
+          없으면 mobile go_area(openarm) → openarm load_tool(tool, slot) → mobile fetch_tool(tool, slot)
+```
+`deliver`·`load_tool`·`go_area` 의 area 값은 main_service 쪽 제안 (12-10). 모듈 담당이 이름을 바꾸면 main_service 설정과 이 표를 같이 바꿈
 
 ## 바꿀 때 규칙
 - **필드 추가만.** 지우거나 이름·뜻을 바꾸지 않음

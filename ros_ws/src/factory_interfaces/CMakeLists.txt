@@ -10,6 +10,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TaskCommand.msg"
   "msg/TaskEvent.msg"
   "msg/AssemblyTrayState.msg"
+  "msg/MobileSlotState.msg"
   DEPENDENCIES builtin_interfaces
 )
 
