@@ -1,44 +1,42 @@
-# 말한 문장(호출어 포함)<TAB>정답 JSON (module + 의도). LLM_HANDOFF.md 6장 + 모바일 시험 + 조립 명령
+# 말한 문장(호출어 포함)<TAB>정답 JSON (module + 의도). LLM_HANDOFF.md 6장 + 모바일 시험 + 조립 셀 완성품 가져오기
 # 규칙·LLM 모두 이 표로 잰다 (python -m ai_service --eval tests/cases.tsv). 호출어는 config.yaml wake_words
-찰리 멈춰 돌아가	{"module": "mobile", "action": "stop"}
-찰리 멈처	{"module": "mobile", "action": "stop"}
-찰리 멈춰, 아니 가져와	{"module": "mobile", "action": "stop"}
-찰리 받쳐줘	{"module": "mobile", "action": "support"}
-찰리 바쳐줘	{"module": "mobile", "action": "support"}
-찰리 됐어. 다시 돌아가.	{"module": "mobile", "action": "done"}
-찰리 끝났어	{"module": "mobile", "action": "done"}
-찰리야 제자리로 가	{"module": "mobile", "action": "home"}
-찰리 홈으로 가.	{"module": "mobile", "action": "home"}
-찰리 원래 자리로 돌아가	{"module": "mobile", "action": "home"}
-찰리 이리 와	{"module": "mobile", "action": "come"}
-찰리 여기로 와줘	{"module": "mobile", "action": "come"}
-찰리 드라이버 가져와줘	{"module": "mobile", "action": "fetch", "tool": "driver"}
-찰리 스패너 가져다줘	{"module": "mobile", "action": "fetch", "tool": "wrench"}
-찰리 망치가 좋아.	{"module": "mobile", "action": "fetch", "tool": "hammer"}
-찰리 드라이버가 좋아.	{"module": "mobile", "action": "fetch", "tool": "driver"}
-찰리 드라이버죠.	{"module": "mobile", "action": "fetch", "tool": "driver"}
-찰리 드라이버 가져.	{"module": "mobile", "action": "fetch", "tool": "driver"}
-찰리 드라이버 달라고.	{"module": "mobile", "action": "fetch", "tool": "driver"}
-찰리 도끼 가져다줘	{"module": "mobile", "action": "fetch", "tool": "axe"}
-찰리 좋아.	{"module": "mobile", "action": "unknown"}
-찰리 가져와	{"module": "mobile", "action": "unknown"}
-찰리 이거 1번 칸에 넣어줘.	{"module": "mobile", "action": "store", "slot": 1}
-찰리 2번 칸에 갖다 놔.	{"module": "mobile", "action": "store", "slot": 2}
-찰리 드라이버 넣어 줘	{"module": "mobile", "action": "store", "tool": "driver"}
-찰리 대기 위치로 가	{"module": "mobile", "action": "go", "area": "대기위치"}
-찰리 에이구역으로 가	{"module": "mobile", "action": "go", "area": "A구역"}
-브라보 조립 시작	{"module": "assembly", "action": "assemble"}
-브라보 하나 만들어줘	{"module": "assembly", "action": "assemble", "count": 1}
-브라보 세 개 조립해	{"module": "assembly", "action": "assemble", "count": 3}
-브라보 완성품 두 개 만들어	{"module": "assembly", "action": "assemble", "count": 2}
-브라보 조립 취소	{"module": "assembly", "action": "cancel"}
-찰리 오늘 날씨 어때	{"module": "mobile", "action": "unknown"}
-브라보, 세 개 만들어	{"module":"assembly","action":"assemble","count":3}
-브라보 시작해	{"module":"assembly","action":"assemble"}
-브라보 드라이버 가져와	{"module":"assembly","action":"unknown"}
-찰리 하나 만들어	{"module":"mobile","action":"unknown"}
-알파 멈춰	{"module":"openarm","action":"stop"}
-Charlie, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"driver"}
+핑키야 멈춰 돌아가	{"module": "mobile", "action": "stop"}
+핑키야 멈처	{"module": "mobile", "action": "stop"}
+핑키야 멈춰, 아니 가져와	{"module": "mobile", "action": "stop"}
+핑키야 받쳐줘	{"module": "mobile", "action": "support"}
+핑키야 바쳐줘	{"module": "mobile", "action": "support"}
+핑키야 됐어. 다시 돌아가.	{"module": "mobile", "action": "done"}
+핑키야 끝났어	{"module": "mobile", "action": "done"}
+핑키야 제자리로 가	{"module": "mobile", "action": "home"}
+핑키야 홈으로 가.	{"module": "mobile", "action": "home"}
+핑키야 원래 자리로 돌아가	{"module": "mobile", "action": "home"}
+핑키야 이리 와	{"module": "mobile", "action": "come"}
+핑키야 여기로 와줘	{"module": "mobile", "action": "come"}
+핑키야 드라이버 가져와줘	{"module": "mobile", "action": "fetch", "tool": "driver"}
+핑키야 스패너 가져다줘	{"module": "mobile", "action": "fetch", "tool": "wrench"}
+핑키야 망치가 좋아.	{"module": "mobile", "action": "fetch", "tool": "hammer"}
+핑키야 드라이버가 좋아.	{"module": "mobile", "action": "fetch", "tool": "driver"}
+핑키야 드라이버죠.	{"module": "mobile", "action": "fetch", "tool": "driver"}
+핑키야 드라이버 가져.	{"module": "mobile", "action": "fetch", "tool": "driver"}
+핑키야 드라이버 달라고.	{"module": "mobile", "action": "fetch", "tool": "driver"}
+핑키야 도끼 가져다줘	{"module": "mobile", "action": "fetch", "tool": "axe"}
+핑키야 좋아.	{"module": "mobile", "action": "unknown"}
+핑키야 가져와	{"module": "mobile", "action": "unknown"}
+핑키야 이거 1번 칸에 넣어줘.	{"module": "mobile", "action": "store", "slot": 1}
+핑키야 2번 칸에 갖다 놔.	{"module": "mobile", "action": "store", "slot": 2}
+핑키야 드라이버 넣어 줘	{"module": "mobile", "action": "store", "tool": "driver"}
+핑키야 대기 위치로 가	{"module": "mobile", "action": "go", "area": "대기위치"}
+핑키야 에이구역으로 가	{"module": "mobile", "action": "go", "area": "A구역"}
+핑키야 오늘 날씨 어때	{"module": "mobile", "action": "unknown"}
+핑키야 하나 만들어	{"module":"mobile","action":"unknown"}
+Pinky, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"driver"}
 드라이버 가져와	{"module":null}
-오늘 찰리 일 많네	{"module":null}
-부라보 두 개 조립해	{"module":"assembly","action":"assemble","count":2}
+오늘 핑키야 일 많네	{"module":null}
+핑키야 부품 두 개 가져와	{"module": "mobile", "action": "fetch_product", "count": 2}
+핑키야 부품 2개 가져다줘	{"module": "mobile", "action": "fetch_product", "count": 2}
+핑키야 완성품 가져와	{"module": "mobile", "action": "fetch_product"}
+핑키 부품 세 개 줘	{"module": "mobile", "action": "fetch_product", "count": 3}
+핑키야, 조립품 하나 가져다줘	{"module": "mobile", "action": "fetch_product", "count": 1}
+핑키야 부품 2번 칸에 넣어줘	{"module": "mobile", "action": "store", "slot": 2}
+브라보 조립 시작	{"module": null}
+알파 멈춰	{"module": null}

@@ -1,7 +1,7 @@
 """ai_service 실행 (텍스트 입력 단계. 마이크·Whisper 는 다음 단계에서 붙임)
 
   python -m ai_service                          # 한 줄씩 입력 → 해석 → main_service 로 보냄
-  python -m ai_service --text "찰리, 드라이버 가져와"   # 한 문장만 (호출어로 대상 로봇)
+  python -m ai_service --text "핑키야, 드라이버 가져와"   # 한 문장만 (호출어로 대상 로봇)
   python -m ai_service --dry-run                # 보내지 않고 결과만
   python -m ai_service --no-llm                 # 규칙만
   python -m ai_service --eval tests/cases.tsv   # 정답 표로 LLM·규칙 맞는 비율·지연 재기 (보내지 않음)

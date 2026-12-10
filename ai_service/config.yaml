@@ -7,7 +7,6 @@ llm_timeout: 1.5                         # 넘으면 규칙 결과로 (초)
 main_url: http://localhost:8090/voice_intent   # main_service 받는 주소 (main_service 담당과 맞출 것)
 
 # 호출어 → 로봇. 첫 번째가 대표, 나머지는 받아쓰기 변형 (영어로 받아 적는 경우 포함)
+# 12-10 시나리오: 음성은 모바일만 받음 (오픈암·조립은 main_service 가 모바일 작업 안에서 시킴)
 wake_words:
-  openarm: [알파, 알파야, 알바, alpha]
-  assembly: [브라보, 브라보야, 부라보, 브라버, bravo]
-  mobile: [찰리, 찰리야, 찰이, 촬리, charlie]
+  mobile: [핑키야, 핑키, 핑끼야, 핑기야, 빙키야, 핀키야, pinky]

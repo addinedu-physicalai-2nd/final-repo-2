@@ -49,7 +49,8 @@ def validate(it, text, module=None):
         return rules.intent('unknown')
     if module and not rules.allowed(module, a):
         return rules.intent('unknown')
-    keep = {'fetch': ('tool',), 'store': ('tool', 'slot'), 'go': ('area',), 'assemble': ('count',)}.get(a, ())
+    keep = {'fetch': ('tool',), 'store': ('tool', 'slot'), 'go': ('area',), 'assemble': ('count',),
+            'fetch_product': ('count',)}.get(a, ())
     out = rules.intent(a)
     for k, v in (('tool', tool), ('slot', slot), ('area', area), ('count', count)):
         if k in keep:
