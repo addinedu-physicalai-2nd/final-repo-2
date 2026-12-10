@@ -4,7 +4,8 @@
 uint8 IDLE=0        # 명령 대기
 uint8 RUNNING=1     # 작업 중
 uint8 WAITING=2     # 작업은 있지만 기다리는 중 (부품 없음 등, message 에 이유)
-uint8 ERROR=3       # 멈춤, 사람 확인 필요
+uint8 ERROR=3       # 오류로 멈춤, 사람이 고쳐야 함
+uint8 PAUSED=4      # 멈춤 (정지 요청 또는 사람 확인 필요), resume 으로 이어서 / cancel 로 취소. message 에 이유
 
 builtin_interfaces/Time stamp
 string module_id    # "assembly" / "mobile" / "openarm"
