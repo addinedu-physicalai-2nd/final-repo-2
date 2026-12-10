@@ -64,7 +64,7 @@ def read_cases(path):
 def evaluate(path, llm, timeout, wake):
     """정답 = (호출어로 정한 로봇, 의도). 호출어가 없는 문장은 로봇 None (보내지 않음)"""
     cases = read_cases(path)
-    ok_rule = ok_llm = fails = 0
+    ok_rule = ok_llm = ok_final = fails = 0
     lat = []
     for full, want_mod, want_it in cases:
         mod, text = split_wake(full, wake)
@@ -84,6 +84,8 @@ def evaluate(path, llm, timeout, wake):
             ok_llm += got == want
         elif llm is not None:
             ok_llm += got == want
+        final = r if (r[1] is None or r[1]['action'] != 'unknown' or llm is None) else got   # 실제 동작: 규칙 우선
+        ok_final += final == want
         mark_r = 'O' if r == want else 'X'
         mark_l = '-' if llm is None else ('O' if got == want else 'X')
         print(f'규칙 {mark_r}  LLM {mark_l}  {full:<28} {note}')
@@ -94,9 +96,9 @@ def evaluate(path, llm, timeout, wake):
         if r != want or (llm is not None and got != want):
             print(f'     정답      {want}')
     n = len(cases)
-    print(f'\n정답 표 {n}개: 규칙 {ok_rule}/{n}', end='')
+    print(f'\n정답 표 {n}개: 실제 동작(규칙 우선) {ok_final}/{n} · 규칙만 {ok_rule}/{n}', end='')
     if llm is not None:
-        print(f' · LLM {ok_llm}/{n} (실패 {fails})', end='')
+        print(f' · LLM만 {ok_llm}/{n} (실패 {fails})', end='')
         if lat:
             slow = sum(d > timeout for d in lat)
             print(f' · 지연 중앙 {statistics.median(lat):.2f}s, 최대 {max(lat):.2f}s, {timeout}s 넘음 {slow}개', end='')
@@ -124,10 +126,11 @@ def main():
     if llm is not None:
         print(f'LLM {cfg["model"]} 올리는 중…', flush=True)
         t0 = time.monotonic()
-        if llm.warmup():
+        ok, why = llm.warmup()
+        if ok:
             print(f'  준비 ({time.monotonic() - t0:.1f}s)')
         else:
-            print(f'  Ollama 연결 안 됨 ({cfg["ollama_url"]}) → 규칙만 씀')
+            print(f'  LLM 못 씀 ({cfg["ollama_url"]}): {why} → 규칙만 씀')
             llm = None
     if a.eval:
         evaluate(a.eval, llm, cfg['llm_timeout'], cfg['wake_words'])

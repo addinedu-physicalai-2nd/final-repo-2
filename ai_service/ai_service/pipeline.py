@@ -1,9 +1,9 @@
 """문장 → VoiceIntent (main_service 에 보낼 JSON).
 
 0) 호출어로 대상 로봇 (mobile / assembly / openarm). 호출어가 없으면 보내지 않음
-1) 규칙 해석을 먼저 해 둠 (바로 끝남)
-2) "멈춰" 계열이면 LLM 안 부르고 바로
-3) LLM 을 시간 제한(기본 1.5초) 안에서 부름 → 검증 통과하면 LLM 결과, 아니면 규칙 결과
+1) 규칙 해석 (바로 끝남). 규칙이 알아들으면 그대로 씀 — 현장에서 확인한 말이라 LLM 보다 정확·즉시
+2) 규칙이 모르는 말(unknown)만 LLM 을 시간 제한(기본 1.5초) 안에서 부름 → 검증 통과하면 LLM 결과
+   (12-10 정답 표: LLM 은 '제자리로 가'·'홈으로 가' 처럼 규칙이 아는 말을 틀리기도 함 → 규칙 우선)
 """
 import concurrent.futures as cf
 import itertools
@@ -60,12 +60,12 @@ class Interpreter:
                 return None
         rule = rules.parse_for(module, text)
         extra = {'rule_action': rule['action']}
-        if rule['action'] == 'stop' or self.llm is None:
+        if rule['action'] != 'unknown' or self.llm is None:
             src = 'rule'
             out = rule
             conf = 1.0 if rule['action'] != 'unknown' else 0.0
-        else:
-            out, src, conf = rule, 'rule', (0.6 if rule['action'] != 'unknown' else 0.0)
+        else:                           # 규칙이 모르는 말만 LLM
+            out, src, conf = rule, 'rule', 0.0
             try:
                 fut = _pool.submit(self.llm.parse, text, module)
                 raw, _ = fut.result(timeout=self.timeout)
@@ -74,11 +74,7 @@ class Interpreter:
                     extra['llm_error'] = f'검증 실패: {raw}'
                 else:
                     out, src = checked, 'llm'
-                    conf = 1.0 if checked['action'] == rule['action'] else 0.7
-                    if checked['action'] == 'unknown':
-                        conf = 0.0
-                    if checked['action'] != rule['action']:
-                        extra['disagree'] = True
+                    conf = 0.0 if checked['action'] == 'unknown' else 0.7
             except cf.TimeoutError:
                 extra['llm_error'] = f'{self.timeout:.1f}초 넘음'
             except Exception as e:      # 연결 실패·JSON 깨짐 등 → 규칙
