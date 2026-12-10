@@ -122,6 +122,26 @@ private:
     } else if (c == "start") {
       auto_ = true;
       stop_ = false;
+    } else if (c == "auto_off") {         // 자동 반복만 끔 (하던 작업·큐는 그대로)
+      auto_ = false;
+    } else if (c == "open") {             // open right|left: 그리퍼 열기 (끼인 부품 빼기). 팔이 쉬고 있을 때만
+      if (arg != "right" && arg != "left") {
+        RCLCPP_WARN(get_logger(), "open right|left");
+        return;
+      }
+      if (!idle_hands_) {
+        RCLCPP_WARN(get_logger(), "그리퍼 열기 거절: 작업 중 (먼저 정지)");
+        return;
+      }
+      std::thread([this, arg] {           // 명령 콜백을 막지 않게 따로 (팔 동작이 끝날 때까지 기다림)
+          try {
+            arm(arg, "grip", -1, -1, "open");
+            RCLCPP_INFO(get_logger(), "%s 그리퍼 열기 (수동)", arg == "right" ? "오른팔" : "왼팔");
+          } catch (const std::exception & e) {
+            RCLCPP_WARN(get_logger(), "그리퍼 열기 실패: %s", e.what());
+          }
+        }).detach();
+      return;
     } else if (c == "stop") {
       // 정지: 하던 단계(팔 동작·정책)를 마치고 다음 단계 시작 전에 멈춤 (부품은 쥔 채로) → resume 이어서 / cancel 취소
       auto_ = false;
@@ -199,7 +219,9 @@ private:
     o << "],\"cycle\":" << cycle_ << ",\"done\":" << done_ << ",\"failed\":" << failed_
       << ",\"socket\":" << si_ << ",\"plug\":" << pi_ << ",\"product\":" << tgt_ << ",\"pre_socket\":" << pre_si_
       << ",\"last_cycle_s\":" << std::round(last_cycle_s_ * 10) / 10
-      << ",\"phase\":\"" << json_escape(phase_) << "\",\"insert_p\":" << insert_p_ << ",\"occ\":{\"socket\":";
+      << ",\"phase\":\"" << json_escape(phase_) << "\",\"insert_p\":" << insert_p_
+      << ",\"hold_step\":" << hold_step_ << ",\"stopped\":" << (paused_ ? "true" : "false")   // 멈춤(8): 어느 단계, 정지 버튼으로인지
+      << ",\"occ\":{\"socket\":";
     arr(occ_.socket);
     o << ",\"plug\":";
     arr(occ_.plug);
@@ -362,10 +384,17 @@ private:
   // 사람 확인이 필요할 때 (중단 뒤 부품을 손으로 받기 등): resume 올 때까지
   void wait_resume(const std::string & why)
   {
+    {
+      std::lock_guard<std::mutex> ls(s_m_);
+      hold_step_ = step_;                // 화면: 멈춘 단계
+    }
     set_state("paused", 8, why + " → 확인 뒤 resume");
     std::unique_lock<std::mutex> lk(m_);
     resume_ = false;
+    idle_hands_ = true;
     cv_.wait(lk, [this] {return resume_ || stop_ || quit_;});
+    idle_hands_ = false;
+    hold_step_ = -1;
     lk.unlock();
     check_stop();
   }
@@ -500,27 +529,26 @@ private:
         at_ready = arms_clear_ = true;
       };
     // 정지 요청이 있으면 다음 단계(next) 시작 전에 멈춤. resume → 그대로 이어서, cancel → Stop("cancel 명령")
-    auto pause_point = [&](const std::string & next) {
+    auto pause_point = [&](const std::string & next, int next_step) {
         if (!pause_req_) {
           return;
         }
         stop_pre_watch(false);           // 멈춘 동안 왼팔이 새로 출발하지 않게 (이미 집는 중이면 그 동작은 끝냄)
-        int step0 = 0;
-        {
-          std::lock_guard<std::mutex> ls(s_m_);
-          step0 = step_;
-        }
         paused_ = true;
+        hold_step_ = next_step;          // 화면: 이 단계부터 이어서
         set_state("paused", 8, "정지 (" + next + " 전): resume = 이어서 / cancel = 그리퍼 열고 작업 취소 (쥔 부품 받을 준비)");
         bool ab = false;
         {
           std::unique_lock<std::mutex> lk(m_);
           resume_ = false;
           abort_ = false;
+          idle_hands_ = true;
           cv_.wait(lk, [this] {return resume_ || abort_ || quit_;});
+          idle_hands_ = false;
           ab = abort_;
           pause_req_ = false;
           paused_ = false;
+          hold_step_ = -1;
         }
         if (quit_) {
           throw Stop("quit");
@@ -528,7 +556,7 @@ private:
         if (ab) {
           throw Stop("cancel 명령");
         }
-        set_state("running", step0, "재개 → " + next);
+        RCLCPP_INFO(get_logger(), "재개 → %s", next.c_str());   // 바로 다음 set_state 가 그 단계를 띄움
       };
 
     while (!quit_) {
@@ -550,7 +578,9 @@ private:
         pause_req_ = false;
         set_state("idle", 0, "명령 대기 (assemble / start)");
         std::unique_lock<std::mutex> lk(m_);
+        idle_hands_ = true;
         cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty();});
+        idle_hands_ = false;
         continue;
       }
       try {
@@ -618,10 +648,10 @@ private:
             throw Stop("작업 취소");
           }
           lk.unlock();
-          pause_point("부품 대기");
+          pause_point("부품 대기", 1);
         }
         // ---- 2 집기
-        pause_point("집기");
+        pause_point("집기", 2);
         at_ready = arms_clear_ = false;
         set_state("running", 2, "집기: 소켓 slot" + std::to_string(si_) + " / 플러그 plug" + std::to_string(pi_));
         if (pre_si_ >= 0) {
@@ -646,7 +676,7 @@ private:
         }
         right_away = false;
         // ---- 3 결합
-        pause_point("결합");
+        pause_point("결합", 3);
         set_state("running", 3, "결합 (정책 combine)");
         auto rb = policy("combine", combine_timeout_);
         if (!rb->ok) {
@@ -660,7 +690,7 @@ private:
         }
         // ---- 4 완성품 들고 칸 위로 (+ 다음 작업이 있으면 왼팔 다음 소켓 미리 집기)
         // 결합 끝 (양팔 가운데): 완성품 두기 직전 → 완성품 트레이, 왼팔 다음 소켓 집기 직전 → 소켓 트레이 확인
-        pause_point("완성품 칸 위로");
+        pause_point("완성품 칸 위로", 4);
         const bool pre = pipeline_ && has_next_work();
         {
           set_state("running", 4, "칸 확인");
@@ -705,7 +735,7 @@ private:
         }
         // ---- 5 놓기
         if (place_ok) {
-          pause_point("놓기");
+          pause_point("놓기", 5);
           set_state("running", 5, "놓기 (정책 place) → 칸 " + std::to_string(tgt_));
           place_ok = policy("place", place_timeout_, tgt_)->ok;
         }
@@ -726,7 +756,7 @@ private:
         t.product[tgt_ - 1] = true;
         show_occ(t);
         finish_task(true);
-        pause_point("다음 작업");
+        pause_point("다음 작업", 6);
         if (pipeline_ && has_work()) {   // 겹치기: 준비 자세 안 거치고 오른팔은 놓은 자리에서 바로 다음 플러그로
           set_state("running", 6, "다음 작업으로 (겹치기)");
           occ_track = t;
@@ -775,7 +805,9 @@ private:
         }
         set_state("error", 8, std::string("정지: ") + e.what());
         std::unique_lock<std::mutex> lk(m_);   // 오류 뒤에는 새 명령이 올 때까지
+        idle_hands_ = true;
         cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty();});
+        idle_hands_ = false;
       }
     }
   }
@@ -817,6 +849,8 @@ private:
   std::thread worker_;
   std::atomic<bool> quit_{false}, stop_{false}, auto_{false}, dirty_{false};
   std::atomic<bool> pause_req_{false}, paused_{false}, abort_{false}, in_cycle_{false};   // 정지(B+): 단계 사이에서 멈춤
+  std::atomic<int> hold_step_{-1};
+  std::atomic<bool> idle_hands_{false};  // 작업 스레드가 사람·명령을 기다리는 중 (팔 안 움직임) → 수동 그리퍼 열기 허용       // 멈춤(8) 동안: 정지면 이어서 할 단계, 실패면 멈춘 단계
   std::mutex m_;                         // 큐·명령
   std::condition_variable cv_;
   std::deque<std::string> queue_;

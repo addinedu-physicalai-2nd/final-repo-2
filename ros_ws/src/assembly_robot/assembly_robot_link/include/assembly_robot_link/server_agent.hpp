@@ -150,6 +150,24 @@ public:
     last_step_ = step;
   }
 
+  // HMI·robot_cli 에서 "assemble <id> <n>" (n ≥ 2): 작업 하나로 묶어 서버에 알림 → 큐에 넣을 항목들. 같은 id 면 빈 목록
+  std::vector<std::string> add_local_task(const std::string & id, int n)
+  {
+    if (!seen_.insert(id).second) {
+      return {};
+    }
+    Task t;
+    t.id = id;
+    t.total = n;
+    for (int k = 1; k <= n; ++k) {
+      t.subs.push_back(id + "/" + std::to_string(k));
+      parent_[t.subs.back()] = id;
+    }
+    tasks_[id] = t;
+    event(id, TaskEvent::ACCEPTED, "", 0.0f, "현장 명령 (HMI) 조립 " + std::to_string(n) + "개");
+    return t.subs;
+  }
+
 private:
   struct Task
   {

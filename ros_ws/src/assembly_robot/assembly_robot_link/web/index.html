@@ -69,6 +69,8 @@
   .box.active.act rect { stroke: var(--act); fill: #2a2312; }
   .box.active.plain rect { stroke: var(--ok); fill: #12261a; }
   .box.active.alert rect { stroke: var(--bad); fill: #2d1414; }
+  .box.hold rect { stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 7 5; animation: dash 1s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
   .edge path { fill: none; stroke: #3a4554; stroke-width: 3; }
   .edge path.f { stroke: var(--ok); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 99999; stroke-dashoffset: 99999; }
   .edge .lbl { fill: var(--dim); font-size: 11px; }
@@ -84,8 +86,18 @@
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   button:hover { border-color: #4b596b; }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+  button:disabled:hover { border-color: var(--line); }
   button.primary { background: #1f6feb; border-color: #1f6feb; }
   button.danger { background: #3a1416; border-color: var(--bad); color: #ffb3ad; }
+  /* 자동 반복 켜짐: 테두리를 빛이 따라 돎 */
+  @property --ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+  @keyframes spin { to { --ang: 360deg; } }
+  button.auto-on { position: relative; border-color: transparent; color: var(--act);
+    background: linear-gradient(#2a2312, #2a2312) padding-box,
+                conic-gradient(from var(--ang), transparent 0 55%, var(--act) 75%, #fff3 85%, transparent 100%) border-box;
+    border: 2px solid transparent; padding: 7px 11px; animation: spin 1.6s linear infinite; }
+  .controls input.count { width: 58px; }
   input { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 9px 10px; font-size: 14px; width: 120px; }
   .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 26px; align-items: center; }
   .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); }
@@ -154,12 +166,14 @@
       <div class="card">
         <h2>제어</h2>
         <div class="controls">
-          <input id="taskId" placeholder="작업 ID (선택)">
+          <input id="taskId" placeholder="작업 ID (선택)" title="비우면 자동 이름 (T1, H1 …). 서버·로그에 이 이름으로 남음">
+          <input id="taskN" class="count" type="number" min="1" max="10" value="1" title="몇 개 (2개 이상은 작업 하나로 묶임)">
           <button class="primary" onclick="assemble()">조립 요청</button>
-          <button onclick="cmd('start')">자동 반복</button>
+          <button id="autoBtn" onclick="toggleAuto()" title="부품이 있는 동안 계속 조립. 켜져 있을 때 누르면 끔">자동 반복</button>
           <button onclick="cmd('resume')">재개</button>
           <button onclick="cmd('cancel')" title="기다리는 작업 취소. 정지 중이면 지금 작업도 취소 (그리퍼 열고 준비 자세로)">취소</button>
-          <button onclick="cmd('release')" title="결합 중 왼팔 놓기 강제">왼팔 놓기</button>
+          <button id="relLeft" onclick="cmd('release')" title="결합 중 왼팔 놓기 강제 (결합할 때만)" disabled>왼팔 놓기</button>
+          <button id="relRight" onclick="cmd('open right')" title="오른팔 그리퍼 열기 (완성품·플러그가 끼었을 때). 정지·멈춤·대기 상태에서만" disabled>오른팔 놓기</button>
           <div class="spacer"></div>
           <button class="danger" onclick="cmd('stop')" title="지금 단계를 마치고 멈춤 (부품은 쥔 채로). 재개 = 이어서, 취소 = 그리퍼 열고 끝">정지</button>
         </div>
@@ -302,14 +316,21 @@ const STATE_TXT = { idle: ['대기', 'var(--idle)'], running: ['진행 중', 'va
 function render(s) {
   lastState = s;
   const step = s.step;
-  const [txt, col] = STATE_TXT[s.state] || [s.state, 'var(--dim)'];
+  const stopped = step === 8 && s.stopped;   // 정지 버튼으로 멈춤 (실패 아님): 재개하면 hold_step 부터 이어서
+  const [txt, col] = stopped ? ['정지됨 (재개 / 취소)', 'var(--warn)'] : (STATE_TXT[s.state] || [s.state, 'var(--dim)']);
   const pill = document.getElementById('statePill'); pill.textContent = txt; pill.style.color = col;
+  // 놓기 버튼: 쓸 수 있을 때만 켬 (왼팔 = 결합 정책 중, 오른팔 = 팔이 멈춰 있을 때)
+  document.getElementById('relLeft').disabled = !(s.state === 'running' && step === 3);
+  document.getElementById('relRight').disabled = !['paused', 'idle', 'error'].includes(s.state);
+  document.getElementById('autoBtn').classList.toggle('auto-on', s.mode === 'auto');
+  document.getElementById('autoBtn').textContent = s.mode === 'auto' ? '자동 반복 중' : '자동 반복';
   const mp = document.getElementById('modePill'); mp.textContent = s.mode === 'auto' ? '자동 반복' : '명령 모드'; mp.style.color = s.mode === 'auto' ? 'var(--act)' : 'var(--dim)';
   document.getElementById('kDone').textContent = s.done; document.getElementById('kFail').textContent = s.failed;
   document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + ' s' : '-';
 
-  const shown = step === 7 || step === 8 ? 1 : step;
-  if (step !== prevStep) {
+  // 부품 대기(7)는 판정 박스, 실패로 멈춤(8)은 멈춘 단계 박스, 정지는 지금 박스 그대로 (화살표 안 바뀜)
+  const shown = step === 7 ? 1 : step === 8 ? (stopped ? (prevStep ?? 1) : (s.hold_step > 0 ? s.hold_step : 1)) : step;
+  if (shown !== prevStep) {          // 보이는 박스가 바뀔 때만 (멈춤·대기로 같은 박스면 화살표 그대로)
     // 지나온 화살표는 끝까지 채워 둠, 걸린 시간으로 예상 시간 고침
     const eid = edgeFor(prevStep, shown);
     if (prevStep != null && cur.step === prevStep && cur.running) {
@@ -333,7 +354,8 @@ function render(s) {
   for (const k in BOX) {
     const b = document.getElementById(`b${k}`); const n = +k;
     b.classList.toggle('active', n === shown);
-    b.classList.toggle('alert', n === shown && (step === 7 || step === 8 || s.state === 'error'));
+    b.classList.toggle('alert', !stopped && n === shown && (step === 7 || step === 8 || s.state === 'error'));
+    b.classList.toggle('hold', stopped && n === s.hold_step);   // 정지: 이어서 할 단계 (점선이 돎)
     b.classList.toggle('done', n !== shown && visited.has(n) && n !== 0);
     document.getElementById(`s${k}`).textContent = '';
     document.getElementById(`t${k}`).textContent = '';
@@ -347,13 +369,18 @@ function render(s) {
     else if (shown === 3) sub.textContent = s.phase || '정책 실행';
     else if (shown === 4) sub.textContent = `→ 칸 ${s.product}` + (s.pre_socket > 0 ? ` · 왼팔 slot${s.pre_socket}` : '');
     else if (shown === 5) sub.textContent = s.phase || `칸 ${s.product}`;
-    else if (shown === 1) sub.textContent = step === 7 ? '부품·빈칸 대기' : step === 8 ? '사람 확인 필요' : '칸 판정';
+    else if (shown === 1) sub.textContent = step === 7 ? '부품·빈칸 대기' : step === 8 && !stopped ? '사람 확인 필요' : '칸 판정';
     else if (shown === 0) sub.textContent = s.queue.length ? `대기 ${s.queue.length}` : '';
     else if (shown === 6) sub.textContent = s.message.includes('준비') ? '준비 자세로' : '다음 작업으로';
     if (s.state !== 'idle') tim.textContent = `${s.step_s.toFixed(1)} s`;
   }
+  if (step === 8 && !stopped && sub) sub.textContent = '사람 확인 필요';
+  if (stopped && s.hold_step >= 0) {        // 이어서 할 단계 박스에 표시
+    const hs = document.getElementById(`s${s.hold_step}`);
+    if (hs) hs.textContent = '여기부터 재개';
+  }
   const bn = document.getElementById('banner');
-  bn.className = 'banner' + (step === 8 || s.state === 'error' ? ' show paused' : step === 7 ? ' show waiting' : '');
+  bn.className = 'banner' + (stopped || step === 7 ? ' show waiting' : step === 8 || s.state === 'error' ? ' show paused' : '');
   bn.textContent = (step === 7 || step === 8 || s.state === 'error') ? s.message : '';
 
   document.getElementById('iTask').textContent = s.task || '-';
@@ -438,7 +465,13 @@ async function cmd(c) {
   try { const r = await fetch('/api/command', { method: 'POST', body: c }); if (!r.ok) alert('명령 실패: ' + c); }
   catch (e) { alert('연결 안 됨'); }
 }
-function assemble() { const id = document.getElementById('taskId').value.trim(); cmd('assemble' + (id ? ' ' + id : '')); document.getElementById('taskId').value = ''; }
+function assemble() {
+  const id = document.getElementById('taskId').value.trim().replace(/\s+/g, '_');
+  const n = Math.max(1, Math.min(10, parseInt(document.getElementById('taskN').value, 10) || 1));
+  cmd('assemble ' + (id || '-') + ' ' + n);
+  document.getElementById('taskId').value = ''; document.getElementById('taskN').value = 1;
+}
+function toggleAuto() { cmd(lastState && lastState.mode === 'auto' ? 'auto_off' : 'start'); }
 
 // ---------------------------------------------------------------- 연결
 function connect() {

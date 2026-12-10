@@ -4,7 +4,7 @@
 //     GET  /stream.mjpg  탑캠 실시간 (policy_node 가 내보내는 JPEG 를 그대로 이어 보냄, 다시 인코딩 안 함)
 //     GET  /events       상태·로그 실시간 (Server-Sent Events)
 //     GET  /api/state    상태 JSON 한 번
-//     POST /api/command  본문 = 명령 한 줄 (assemble [id] / start / stop / resume / cancel / release)
+//     POST /api/command  본문 = 명령 한 줄 (assemble [id|-] [개수] / start / stop / resume / cancel / release)
 //   토픽: /link/command (std_msgs/String) → /mission/command  (robot_cli 등 현장 입구)
 //   서버: factory_interfaces /assembly/task/command → mission, mission → /assembly/{task/event,state,tray}
 //         (include/assembly_robot_link/server_agent.hpp)
@@ -71,8 +71,9 @@ public:
           push_log("cmd", c + " (server)");
         },
         [this](const std::string & t) {push_log("server", t);});
+    self_cmd_ = create_publisher<std_msgs::msg::String>("/link/command", 10);
     link_cmd_ = create_subscription<std_msgs::msg::String>("/link/command", 10,
-        [this](const std_msgs::msg::String & m) {command(m.data, "topic");});
+        [this](const std_msgs::msg::String & m) {command(m.data, "현장");});
     state_sub_ = create_subscription<std_msgs::msg::String>("/mission/state", rclcpp::QoS(10).transient_local(),
         [this](const std_msgs::msg::String & m) {on_state(m.data);});
     layout_sub_ = create_subscription<std_msgs::msg::String>("/perception/slot_layout",
@@ -111,15 +112,59 @@ public:
 
 private:
   // ---------------------------------------------------------------- 명령
+  static bool known(const std::string & raw)
+  {
+    std::istringstream is(raw);
+    std::string c;
+    is >> c;
+    static const std::set<std::string> ok = {"assemble", "once", "start", "auto_off", "stop", "resume", "cancel", "release", "open"};
+    return ok.count(c) > 0;
+  }
+
+  // executor 스레드에서만 (HTTP 는 /link/command 로 넘겨서 여기로 옴: agent_ 를 한 스레드에서만 만지게)
   bool command(const std::string & raw, const std::string & from)
   {
     std::istringstream is(raw);
     std::string c;
     is >> c;
-    static const std::set<std::string> mission = {"assemble", "once", "start", "stop", "resume", "cancel"};
+    static const std::set<std::string> mission = {"assemble", "once", "start", "auto_off", "stop", "resume", "cancel", "open"};
     std_msgs::msg::String m;
     m.data = raw;
-    if (mission.count(c)) {
+    if (c == "assemble" || c == "once") {
+      // assemble [id|-] [개수]: 2개 이상이면 작업 하나로 묶어 큐에 id/1.. (서버에도 작업 하나로 알림)
+      std::string id;
+      int n = 1;
+      is >> id >> n;
+      if (id == "-") {
+        id.clear();
+      }
+      n = std::max(1, std::min(n, 10));
+      if (n == 1) {
+        m.data = "assemble" + (id.empty() ? std::string() : " " + id);
+        to_mission_->publish(m);
+      } else {
+        if (id.empty()) {
+          id = "H" + std::to_string(++local_seq_);
+        }
+        const auto subs = agent_->add_local_task(id, n);
+        if (subs.empty()) {
+          push_log("cmd", "같은 작업 ID 가 이미 있음: " + id);
+          return false;
+        }
+        for (const auto & sub : subs) {
+          m.data = "assemble " + sub;
+          to_mission_->publish(m);
+        }
+      }
+    } else if (c == "open") {
+      // 수동 그리퍼 열기 (끼인 부품): 멈춤·대기·오류 상태에서만. 움직이는 중이면 여기서 거절
+      const std::string st = assembly_robot_link::jstr(cur_state(), "state");
+      if (st != "paused" && st != "idle" && st != "error") {
+        push_log("cmd", "그리퍼 열기는 멈춘 상태에서만 (먼저 정지): " + raw);
+        return false;
+      }
+      to_mission_->publish(m);
+    } else if (mission.count(c)) {
       to_mission_->publish(m);
     } else if (c == "release") {
       to_policy_->publish(m);
@@ -129,6 +174,12 @@ private:
     }
     push_log("cmd", raw + " (" + from + ")");
     return true;
+  }
+
+  std::string cur_state()
+  {
+    std::lock_guard<std::mutex> lk(ev_m_);
+    return state_;
   }
 
   // ---------------------------------------------------------------- 이벤트 (SSE)
@@ -202,7 +253,12 @@ private:
         res.set_content(state_.empty() ? "{}" : state_, "application/json");
       });
     svr_.Post("/api/command", [this](const httplib::Request & req, httplib::Response & res) {
-        const bool ok = command(req.body, "hmi");
+        const bool ok = known(req.body);
+        if (ok) {
+          std_msgs::msg::String m;
+          m.data = req.body;
+          self_cmd_->publish(m);   // → link_cmd_ 구독 (executor) → command()
+        }
         res.status = ok ? 200 : 400;
         res.set_content(ok ? "ok" : "unknown command", "text/plain");
       });
@@ -287,6 +343,8 @@ private:
 
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr to_mission_, to_policy_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr link_cmd_, state_sub_, log_sub_, layout_sub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr self_cmd_;
+  int local_seq_ = 0;
   rclcpp::Subscription<sensor_msgs::msg::CompressedImage>::SharedPtr img_sub_;
 
   std::mutex img_m_;
