@@ -1,0 +1,13 @@
+# ai_service 설정 (명령줄 값이 우선)
+station_id: ws1                          # 이 마이크가 있는 작업대
+ollama_url: http://localhost:11434
+model: exaone3.5:7.8b                    # 비교: qwen3:14b (그때는 think: false)
+think: null                              # 생각 모드 있는 모델(qwen3)은 false → 빠르게
+llm_timeout: 1.5                         # 넘으면 규칙 결과로 (초)
+main_url: http://localhost:8090/voice_intent   # main_service 받는 주소 (main_service 담당과 맞출 것)
+
+# 호출어 → 로봇. 첫 번째가 대표, 나머지는 받아쓰기 변형 (영어로 받아 적는 경우 포함)
+wake_words:
+  openarm: [알파, 알파야, 알바, alpha]
+  assembly: [브라보, 브라보야, 부라보, 브라버, bravo]
+  mobile: [찰리, 찰리야, 찰이, 촬리, charlie]

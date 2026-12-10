@@ -1,0 +1,131 @@
+"""규칙 해석: 문장 → 의도 (LLM 이 늦거나 틀릴 때 대신, LLM 결과 검증 기준). ROS 없음.
+
+모바일 command_rules.py (JunYeoby/gongubot_mobile_robot, feat/il-mission 2c91250) 를 가져와
+출력 필드를 팀 VoiceIntent 형식(tool / slot / area / count)으로 맞추고 조립 명령을 더함.
+현장 받아쓰기 오류 단어는 모바일 쪽과 같이 유지 (LLM_HANDOFF.md 5장).
+"""
+import re
+
+STOP_WORDS = ('멈춰', '멈처', '멈춰요', '스톱', '스탑', '정지', '그만')
+SUPPORT_WORDS = ('받쳐줘', '받쳐', '바쳐줘', '받혀줘', '받처줘', '바처줘', '트레이줘')
+DONE_WORDS = ('됐어', '됬어', '됐다', '됐어요', '돼써', '됐음', '다했어', '끝났어', '끝났다')
+HOME_WORDS = ('제자리로', '제자리가', '홈으로', '홈포즈', '홈자세', '홈위치', '원래자리', '원위치', '처음자세', '돌아가', '돌아와')
+COME_WORDS = ('이리와', '이리오', '일로와', '이리로와', '여기로와', '여기와', '이쪽으로와', '와줘', '와주세요', '오세요')
+
+# 공구 이름 → 공구 id. 긴 이름부터 검사
+TOOLS = {'십자드라이버': 'driver', '일자드라이버': 'driver', '드라이버': 'driver', '드라이브': 'driver',
+         '스패너': 'wrench', '스페너': 'wrench', '렌치': 'wrench', '랜치': 'wrench', '몽키': 'wrench',
+         '망치': 'hammer', '해머': 'hammer', '함마': 'hammer', '도끼': 'axe'}
+TOOL_IDS = ('driver', 'hammer', 'axe', 'wrench')
+FETCH_WORDS = ('가져와', '가져다', '가져', '갖다', '가지고와', '줘', '주세요', '줄래', '달라', '주라', '죠', '가좋아')
+STORE_WORDS = ('넣어', '갖다놔', '가져다놔', '가져다놓', '갖다놓', '놔줘', '놓아줘', '돌려놔', '정리해')
+SLOT_WORDS = {'1': 1, '2': 2, '일': 1, '이': 2, '하나': 1, '둘': 2, '첫': 1, '두': 2}
+LETTERS = {'에이': 'A', '비': 'B', '씨': 'C', '시': 'C', '디': 'D'}
+
+# 조립 셀: "조립 시작" · "하나 만들어" · "세 개 조립해" · "조립 취소"
+ASSEMBLE_WORDS = ('조립', '만들어', '만들어줘', '만들기', '생산', '시작')
+CANCEL_WORDS = ('취소', '그만만들', '만들지마', '조립하지마')
+COUNT_WORDS = {'한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5,
+               '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10}
+MAX_COUNT = 10
+
+ACTIONS = ('stop', 'fetch', 'store', 'support', 'done', 'home', 'come', 'go', 'assemble', 'cancel', 'unknown')
+
+# 로봇(모듈)마다 받는 명령. 호출어로 정해진 로봇이 못 하는 명령이면 unknown (다른 로봇에게 잘못 가지 않게)
+# openarm 명령은 오픈암 담당이 채움 (VOICE_LLM_DESIGN 5-2)
+MODULE_ACTIONS = {
+    'mobile': ('stop', 'fetch', 'store', 'support', 'done', 'home', 'come', 'go'),
+    'assembly': ('stop', 'assemble', 'cancel'),
+    'openarm': ('stop',),
+}
+MODULE_KO = {'mobile': '모바일 로봇', 'assembly': '조립 셀', 'openarm': '오픈암'}
+
+
+def norm(text):
+    return re.sub(r'[\s\.,!?~·]', '', text or '')
+
+
+def fix_place(name):
+    m = re.match(r'^(에이|비|씨|시|디)(구역)$', name)
+    if m:
+        return LETTERS[m.group(1)] + m.group(2)
+    return name.upper() if re.fullmatch(r'[a-z]구역', name) else name
+
+
+def intent(action, tool=None, slot=None, area=None, count=None):
+    return {'action': action, 'tool': tool, 'slot': slot, 'area': area, 'count': count}
+
+
+def find_tool(t):
+    return next((TOOLS[k] for k in sorted(TOOLS, key=len, reverse=True) if k in t), None)
+
+
+def find_slot(t):
+    m = re.search(r'(1|2|일|이|하나|둘|첫|두)(번|째)?칸', t)
+    return SLOT_WORDS[m.group(1)] if m else None
+
+
+def find_count(t):
+    """'세개' '3개' '두번' → 수. 말하지 않았으면 None"""
+    m = re.search(r'(\d+)(개|번)', t)
+    if m:
+        return int(m.group(1))
+    for w in sorted(COUNT_WORDS, key=len, reverse=True):
+        if re.search(w + r'(개|번)', t):
+            return COUNT_WORDS[w]
+    if re.search(r'(하나|한개)', t):
+        return 1
+    return None
+
+
+def parse(text):
+    t = norm(text)
+    if not t:
+        return intent('unknown')
+    if any(w in t for w in STOP_WORDS):            # 멈춰가 섞여 있으면 무조건 멈춤 우선
+        return intent('stop')
+    if any(w in t for w in CANCEL_WORDS):
+        return intent('cancel')
+    if any(w in t for w in SUPPORT_WORDS):
+        return intent('support')
+    if any(w in t for w in DONE_WORDS):
+        return intent('done')
+    if any(w in t for w in HOME_WORDS):
+        return intent('home')
+    tool = find_tool(t)
+    if any(w in t for w in STORE_WORDS):
+        slot = find_slot(t)
+        if slot or tool:
+            return intent('store', tool=tool, slot=slot)
+    if tool and any(w in t for w in FETCH_WORDS):  # '와줘' 겹침 → 이리 와 보다 먼저
+        return intent('fetch', tool=tool)
+    if not tool and any(w in t for w in ASSEMBLE_WORDS):
+        n = find_count(t)
+        return intent('assemble', count=min(n, MAX_COUNT) if n else None)
+    if any(w in t for w in COME_WORDS):
+        return intent('come')
+    m = re.match(r'^(.+?)(으로|로)(가|가줘|가요|가자|이동해|이동)$', t)
+    if m:
+        return intent('go', area=fix_place(m.group(1)))
+    m = re.match(r'^(.+?)하러(가|가줘|가요|가자)$', t)
+    if m:
+        return intent('go', area=m.group(1))
+    return intent('unknown')
+
+
+def allowed(module, action):
+    return action == 'unknown' or action in MODULE_ACTIONS.get(module, ())
+
+
+def parse_for(module, text):
+    """호출어 뒤 문장 → 그 로봇이 할 수 있는 의도 (못 하는 명령이면 unknown)"""
+    it = parse(text)
+    return it if allowed(module, it['action']) else intent('unknown')
+
+
+def mentioned_slot(text):
+    return find_slot(norm(text))
+
+
+def mentioned_count(text):
+    return find_count(norm(text))

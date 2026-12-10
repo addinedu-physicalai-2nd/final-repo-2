@@ -1,0 +1,93 @@
+# ai_service (5090) — 음성 문장 → 의도 → main_service
+
+```
+[5090]
+무선 마이크 → (다음 단계) VAD·Whisper ─┐
+텍스트 입력 (지금 단계) ───────────────┴→ 호출어 → 로봇 (없으면 안 보냄)
+                                          → 규칙 해석 (바로) ─┐
+                                            LLM (Ollama, JSON 스키마 강제, 1.5초) ─┴→ 검증 → VoiceIntent
+                                                                                         │ HTTP (localhost)
+main_service ◀────────────────────────────────────────────────────────────────────────┘
+ ├─ DB 기록
+ ├─ link  → 관제 UI (결과·상태)
+ └─ agent → 각 모듈에 ROS 로 임무 할당 (factory_interfaces TaskCommand, 결과는 TaskEvent·ModuleState)
+```
+- **호출어 3개 = 로봇 3대.** `알파`→openarm, `브라보`→assembly, `찰리`→mobile (`config.yaml` `wake_words`, 받아쓰기 변형 포함). 그 로봇이 못 하는 명령이면 unknown
+- **LLM 은 번역만.** 무슨 명령인지까지. 어느 칸에 시킬지는 main_service 가 DB·상태로 정함
+- **ROS 안 씀.** main_service 에만 HTTP(JSON)로 보냄. 로봇에 직접 보내는 것 없음 ("멈춰"도 의도로 main_service 에 보냄)
+- **LLM 이 늦거나(1.5초) 깨지면 규칙 결과로.** 규칙 해석은 모바일 `command_rules.py` 를 가져와 조립 명령을 더한 것
+- LLM 결과의 칸 번호·개수는 말에서 직접 읽은 값으로 바꿈 (지어내기 방지)
+
+## VoiceIntent (ai_service → main_service)
+`POST <main_url>` (기본 `http://localhost:8090/voice_intent`), `Content-Type: application/json`, 응답 2xx 면 성공
+```json
+{ "utterance_id": "u-20261210-123000-001", "stamp": 1796873133.0,
+  "station_id": "ws1", "module": "assembly", "text": "브라보, 세 개 만들어",
+  "action": "assemble", "tool": "", "slot": -1, "area": "", "count": 3,
+  "source": "llm", "confidence": 1.0 }
+```
+| 필드 | 값 |
+|---|---|
+| `module` | 호출어로 정한 로봇 `mobile` `assembly` `openarm` |
+| `text` | 받아 적은 문장 전체 (호출어 포함, 기록용) |
+| `action` | `stop` `fetch` `store` `support` `done` `home` `come` `go` `assemble` `cancel` `unknown` |
+| `tool` | `driver` `hammer` `axe` `wrench` / 없음 `""` |
+| `slot` | `1` `2` / 없음 `-1` (사람이 말한 경우만) |
+| `area` | 장소 이름 / 없음 `""` |
+| `count` | 개수 / 없음 `0` (main_service 가 1로) |
+| `source` | `llm` / `rule` (LLM 이 늦거나 틀려서 규칙을 쓴 경우) |
+| `confidence` | 1.0 LLM·규칙 같음 · 0.7 LLM 만 · 0.6 규칙만 · 0.0 unknown |
+| (디버그) | `rule_action`, `latency_ms`, `llm_error`, `disagree` — main_service 는 무시해도 됨 |
+
+로봇마다 받는 action (`rules.MODULE_ACTIONS`, 오픈암은 담당이 채움):
+| module | action |
+|---|---|
+| mobile | `stop` `fetch` `store` `support` `done` `home` `come` `go` |
+| assembly | `stop` `assemble` `cancel` |
+| openarm | `stop` (+ 오픈암 명령) |
+
+main_service(agent) 가 action 을 그 모듈의 `TaskCommand.type` 으로 바꿈 (`ros_ws/src/factory_interfaces/README.md`).
+예: `assembly/assemble` → `type:"assemble", count`, `mobile/fetch` → `type:"fetch_tool", tool, slot(DB)`.
+
+## 환경 (5090, 학습 venv 와 따로)
+```bash
+# LLM 서버 (venv 와 상관없는 별도 프로그램)
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull exaone3.5:7.8b      # 기본
+ollama pull qwen3:14b           # 비교용 (config 에서 think: false)
+
+# ai_service 전용 venv (텍스트 단계는 pyyaml·pytest 만)
+python3 -m venv ~/venvs/ai_service
+source ~/venvs/ai_service/bin/activate
+pip install -r requirements.txt
+```
+
+## 실행
+```bash
+cd ai_service
+python tools/fake_main.py &                    # main_service 가 없을 때: 받은 걸 출력만
+python -m ai_service                           # 한 줄씩 입력 → 보냄
+python -m ai_service --text "찰리, 망치 가져와"
+python -m ai_service --module assembly        # 호출어 없이 한 로봇으로 (시험용)
+python -m ai_service --dry-run                 # 보내지 않음
+python -m ai_service --no-llm                  # 규칙만
+python -m ai_service --eval tests/cases.tsv    # 정답 표: 규칙·LLM 맞는 비율 + LLM 지연
+python -m ai_service --eval tests/cases.tsv --model qwen3:14b   # 모델 비교
+python -m pytest tests                         # 규칙·검증·대체 시험 (LLM 없이)
+```
+설정은 `config.yaml` (작업대 id, 모델, 시간 제한, main_service 주소).
+
+## 구조
+| 파일 | 하는 일 |
+|---|---|
+| `ai_service/wake.py` | 호출어 → 로봇, 호출어 뒤 문장 |
+| `ai_service/rules.py` | 규칙 해석 (현장 받아쓰기 오류 단어 포함), 로봇별 가능한 명령 |
+| `ai_service/schema.py` | LLM 출력 스키마 (Ollama `format`) + 검증 |
+| `ai_service/llm.py` | Ollama 호출, 프롬프트·예시 (LLM_HANDOFF 기준) |
+| `ai_service/pipeline.py` | 규칙 → LLM(시간 제한) → 검증 → VoiceIntent |
+| `ai_service/sender.py` | main_service 로 HTTP POST |
+| `tests/cases.tsv` | 정답 표 (규칙·LLM 같이 잼). 새 오인식이 나오면 여기 한 줄 추가 |
+
+## 다음 단계
+- 음성 입력: 무선 마이크 → VAD → faster-whisper large-v3-turbo (초기 프롬프트에 호출어·공구 단어) → 이 파이프라인
+- 결과 안내는 각 모듈(스피커·HMI)에서 (main_service → ai 로 오는 것은 없음)
