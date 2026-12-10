@@ -1,0 +1,4 @@
+# 텍스트 단계: 표준 라이브러리 + 설정 파일
+pyyaml
+pytest
+# 음성 단계 (다음): faster-whisper, sounddevice, webrtcvad 또는 silero-vad
