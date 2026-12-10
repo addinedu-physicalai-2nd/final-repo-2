@@ -29,12 +29,16 @@ COUNT_WORDS = {'한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '�
                '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10}
 MAX_COUNT = 10
 
-ACTIONS = ('stop', 'fetch', 'store', 'support', 'done', 'home', 'come', 'go', 'assemble', 'cancel', 'unknown')
+# 모바일: "부품 두 개 가져와" → 조립 셀 완성품을 실어 와서 사람에게 (main_service: 조립 셀 도킹 → 적재 → 사람에게)
+PRODUCT_WORDS = ('부품', '완성품', '조립품', '제품', '결합품')
+
+ACTIONS = ('stop', 'fetch', 'fetch_product', 'store', 'support', 'done', 'home', 'come', 'go', 'assemble', 'cancel',
+           'unknown')
 
 # 로봇(모듈)마다 받는 명령. 호출어로 정해진 로봇이 못 하는 명령이면 unknown (다른 로봇에게 잘못 가지 않게)
 # openarm 명령은 오픈암 담당이 채움 (VOICE_LLM_DESIGN 5-2)
 MODULE_ACTIONS = {
-    'mobile': ('stop', 'fetch', 'store', 'support', 'done', 'home', 'come', 'go'),
+    'mobile': ('stop', 'fetch', 'fetch_product', 'store', 'support', 'done', 'home', 'come', 'go'),
     'assembly': ('stop', 'assemble', 'cancel'),
     'openarm': ('stop',),
 }
@@ -99,6 +103,9 @@ def parse(text):
             return intent('store', tool=tool, slot=slot)
     if tool and any(w in t for w in FETCH_WORDS):  # '와줘' 겹침 → 이리 와 보다 먼저
         return intent('fetch', tool=tool)
+    if not tool and any(w in t for w in PRODUCT_WORDS) and any(w in t for w in FETCH_WORDS):   # '조립품' → 조립보다 먼저
+        n = find_count(t)
+        return intent('fetch_product', count=min(n, MAX_COUNT) if n else None)
     if not tool and any(w in t for w in ASSEMBLE_WORDS):
         n = find_count(t)
         return intent('assemble', count=min(n, MAX_COUNT) if n else None)

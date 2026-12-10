@@ -35,10 +35,11 @@ def test_rules_table(text, module, want):
 
 
 def test_wake_split_keeps_rest():
-    assert split_wake('찰리, 드라이버 가져와') == ('mobile', '드라이버 가져와')
-    assert split_wake('  브라 보 세 개') == ('assembly', '세 개')
-    assert split_wake('Alpha. 멈춰') == ('openarm', '멈춰')
-    assert split_wake('드라이버 찰리') == (None, '드라이버 찰리')
+    assert split_wake('핑키야, 드라이버 가져와') == ('mobile', '드라이버 가져와')
+    assert split_wake('  핑 키 야 부품 두 개') == ('mobile', '부품 두 개')
+    assert split_wake('Pinky. 멈춰') == ('mobile', '멈춰')
+    assert split_wake('드라이버 핑키') == (None, '드라이버 핑키')
+    assert split_wake('브라보 조립 시작') == (None, '브라보 조립 시작')      # 조립·오픈암은 음성으로 안 받음
 
 
 def test_validate_drops_made_up_slot_and_count():
@@ -50,6 +51,10 @@ def test_validate_drops_made_up_slot_and_count():
         == rules.intent('assemble', count=3)
     assert validate({'action': 'fetch', 'tool': None, 'slot': None, 'area': None, 'count': None}, '가져와') \
         == rules.intent('unknown')
+    assert validate({'action': 'fetch_product', 'tool': None, 'slot': None, 'area': None, 'count': 5}, '부품 가져와') \
+        == rules.intent('fetch_product')
+    assert validate({'action': 'fetch_product', 'tool': None, 'slot': None, 'area': None, 'count': 3}, '부품 두 개 가져와') \
+        == rules.intent('fetch_product', count=2)
     assert validate({'action': 'fly'}, 'x') is None
     assert validate({'action': 'fetch', 'tool': 'saw'}, '톱 가져와') is None
 
@@ -68,7 +73,7 @@ class FakeLLM:
 def test_llm_used_when_valid():
     it = Interpreter(FakeLLM({'action': 'fetch', 'tool': 'hammer', 'slot': None, 'area': None, 'count': None}),
                      station_id='ws2', log=lambda *_: None)
-    m = it.interpret('찰리 쇠망치 하나 부탁해')          # 규칙이 모르는 말 → LLM
+    m = it.interpret('핑키야 쇠망치 하나 부탁해')          # 규칙이 모르는 말 → LLM
     assert (m['module'], m['action'], m['tool'], m['source'], m['station_id'], m['slot']) == \
         ('mobile', 'fetch', 'hammer', 'llm', 'ws2', -1)
 
@@ -76,14 +81,14 @@ def test_llm_used_when_valid():
 def test_rule_wins_when_it_knows():
     it = Interpreter(FakeLLM({'action': 'go', 'tool': None, 'slot': None, 'area': '홈', 'count': None}),
                      log=lambda *_: None)
-    m = it.interpret('찰리 홈으로 가')
+    m = it.interpret('핑키야 홈으로 가')
     assert (m['action'], m['source']) == ('home', 'rule')
 
 
 def test_llm_action_not_allowed_for_robot_becomes_unknown():
     it = Interpreter(FakeLLM({'action': 'fetch', 'tool': 'hammer', 'slot': None, 'area': None, 'count': None}),
                      log=lambda *_: None)
-    m = it.interpret('브라보 쇠망치 하나 부탁해')
+    m = it.interpret('쇠망치 하나 부탁해', module='assembly')
     assert (m['module'], m['action']) == ('assembly', 'unknown')
 
 
@@ -93,18 +98,18 @@ def test_no_wake_word_not_sent():
 
 def test_timeout_falls_back_to_rule():
     it = Interpreter(FakeLLM({'action': 'fetch', 'tool': 'hammer'}, delay=0.5), timeout=0.1, log=lambda *_: None)
-    m = it.interpret('찰리 쇠망치 하나 부탁해')
+    m = it.interpret('핑키야 쇠망치 하나 부탁해')
     assert (m['action'], m['source']) == ('unknown', 'rule')
     assert '넘음' in m['llm_error']
 
 
 def test_broken_llm_falls_back_to_rule():
     it = Interpreter(FakeLLM(exc=ValueError('json')), log=lambda *_: None)
-    assert it.interpret('브라보 세 개 만들어')['count'] == 3
+    assert it.interpret('핑키야 부품 세 개 가져와')['count'] == 3
 
 
 def test_stop_skips_llm():
     llm = FakeLLM({'action': 'fetch', 'tool': 'driver', 'slot': None, 'area': None, 'count': None}, delay=5)
     t0 = time.monotonic()
-    m = Interpreter(llm, log=lambda *_: None).interpret('찰리 멈춰 드라이버 가져와')
+    m = Interpreter(llm, log=lambda *_: None).interpret('핑키야 멈춰 드라이버 가져와')
     assert m['action'] == 'stop' and m['source'] == 'rule' and time.monotonic() - t0 < 0.5

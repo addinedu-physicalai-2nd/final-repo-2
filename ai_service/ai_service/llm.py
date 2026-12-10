@@ -11,7 +11,7 @@ from .schema import INTENT_SCHEMA
 
 SYSTEM_PROMPT = """너는 공장 보조 로봇의 음성 명령 해석기다. 사람이 한 말(음성 받아쓰기 결과)을 아래 JSON 하나로만 바꾼다. 설명 글 없이 JSON 만.
 입력 맨 앞의 [대상: ...] 은 호출어로 정해진 로봇이다. 그 로봇이 할 수 있는 action 만 고르고, 못 하는 명령이면 unknown.
-- 모바일 로봇: stop fetch store support done home come go
+- 모바일 로봇: stop fetch fetch_product store support done home come go
 - 조립 셀: stop assemble cancel
 - 오픈암: stop
 {"action": ..., "tool": ..., "slot": ..., "area": ..., "count": ...}
@@ -19,6 +19,7 @@ SYSTEM_PROMPT = """너는 공장 보조 로봇의 음성 명령 해석기다. �
 action:
 - stop: 멈춤. "멈춰" "스톱" "정지" "그만" 이 문장 어디든 있으면 무조건 stop (다른 명령과 섞여도)
 - fetch: 공구를 사람에게 가져오기. 공구 이름이 있을 때만 (tool 필수). "가져와"만 있으면 unknown
+- fetch_product: 조립 셀의 완성품(부품)을 사람에게 가져오기 ("부품 두 개 가져와" "완성품 가져다줘"). count = 말한 개수, 없으면 null
 - store: 사람이 준 공구를 칸에 넣기. slot(1·2) 이나 tool 중 하나는 있어야 함. "놔·놓아·넣어" 가 있으면 store ("가져다 놔" = store, "가져다 줘" = fetch)
 - support: 트레이 받쳐 주기 ("받쳐줘")
 - done: 하던 일 끝/정리 ("됐어" "다 했어")
@@ -51,6 +52,8 @@ EXAMPLES = [
     ('mobile', '드라이버 넣어 줘', {'action': 'store', 'tool': 'driver'}),
     ('mobile', '제자리로 가', {'action': 'home'}),
     ('mobile', '홈으로 가', {'action': 'home'}),
+    ('mobile', '부품 두 개 가져와', {'action': 'fetch_product', 'count': 2}),
+    ('mobile', '완성품 가져다줘', {'action': 'fetch_product'}),
     ('assembly', '세 개 만들어', {'action': 'assemble', 'count': 3}),
     ('assembly', '시작해', {'action': 'assemble'}),
     ('assembly', '드라이버 가져와', {'action': 'unknown'}),

@@ -12,7 +12,7 @@ main_service ◀─────────────────────�
  ├─ link  → 관제 UI (결과·상태)
  └─ agent → 각 모듈에 ROS 로 임무 할당 (factory_interfaces TaskCommand, 결과는 TaskEvent·ModuleState)
 ```
-- **호출어 3개 = 로봇 3대.** `알파`→openarm, `브라보`→assembly, `찰리`→mobile (`config.yaml` `wake_words`, 받아쓰기 변형 포함). 그 로봇이 못 하는 명령이면 unknown
+- **음성은 모바일 로봇만 받음 (12-10 시나리오).** 호출어 `핑키야` 하나 (`config.yaml` `wake_words`, 받아쓰기 변형 포함). 오픈암·조립 셀은 main_service 가 모바일 작업 흐름 안에서 시킴. 모바일이 못 하는 명령이면 unknown
 - **LLM 은 번역만.** 무슨 명령인지까지. 어느 칸에 시킬지는 main_service 가 DB·상태로 정함
 - **ROS 안 씀.** main_service 에만 HTTP(JSON)로 보냄. 로봇에 직접 보내는 것 없음 ("멈춰"도 의도로 main_service 에 보냄)
 - **LLM 이 늦거나(1.5초) 깨지면 규칙 결과로.** 규칙 해석은 모바일 `command_rules.py` 를 가져와 조립 명령을 더한 것
@@ -22,15 +22,15 @@ main_service ◀─────────────────────�
 `POST <main_url>` (기본 `http://localhost:8090/voice_intent`), `Content-Type: application/json`, 응답 2xx 면 성공
 ```json
 { "utterance_id": "u-20261210-123000-001", "stamp": 1796873133.0,
-  "station_id": "ws1", "module": "assembly", "text": "브라보, 세 개 만들어",
-  "action": "assemble", "tool": "", "slot": -1, "area": "", "count": 3,
+  "station_id": "ws1", "module": "mobile", "text": "핑키야, 부품 두 개 가져와",
+  "action": "fetch_product", "tool": "", "slot": -1, "area": "", "count": 2,
   "source": "llm", "confidence": 1.0 }
 ```
 | 필드 | 값 |
 |---|---|
-| `module` | 호출어로 정한 로봇 `mobile` `assembly` `openarm` |
+| `module` | 호출어로 정한 로봇. 지금은 `mobile` 만 (`--module` 시험용으로 `assembly` `openarm`) |
 | `text` | 받아 적은 문장 전체 (호출어 포함, 기록용) |
-| `action` | `stop` `fetch` `store` `support` `done` `home` `come` `go` `assemble` `cancel` `unknown` |
+| `action` | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` `assemble` `cancel` `unknown` |
 | `tool` | `driver` `hammer` `axe` `wrench` / 없음 `""` |
 | `slot` | `1` `2` / 없음 `-1` (사람이 말한 경우만) |
 | `area` | 장소 이름 / 없음 `""` |
@@ -42,12 +42,12 @@ main_service ◀─────────────────────�
 로봇마다 받는 action (`rules.MODULE_ACTIONS`, 오픈암은 담당이 채움):
 | module | action |
 |---|---|
-| mobile | `stop` `fetch` `store` `support` `done` `home` `come` `go` |
+| mobile | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` |
 | assembly | `stop` `assemble` `cancel` |
 | openarm | `stop` (+ 오픈암 명령) |
 
 main_service(agent) 가 action 을 그 모듈의 `TaskCommand.type` 으로 바꿈 (`ros_ws/src/factory_interfaces/README.md`).
-예: `assembly/assemble` → `type:"assemble", count`, `mobile/fetch` → `type:"fetch_tool", tool, slot(DB)`.
+`fetch` 와 `fetch_product` 는 여러 모듈을 잇는 작업 (오픈암 적재·조립 셀 배송) → `ros_ws/src/main_service/README.md`.
 
 ## 환경 (5090, 학습 venv 와 따로)
 ```bash
@@ -67,7 +67,7 @@ pip install -r requirements.txt
 cd ai_service
 python tools/fake_main.py &                    # main_service 가 없을 때: 받은 걸 출력만
 python -m ai_service                           # 한 줄씩 입력 → 보냄
-python -m ai_service --text "찰리, 망치 가져와"
+python -m ai_service --text "핑키야, 망치 가져와"
 python -m ai_service --module assembly        # 호출어 없이 한 로봇으로 (시험용)
 python -m ai_service --dry-run                 # 보내지 않음
 python -m ai_service --no-llm                  # 규칙만
