@@ -1,0 +1,13 @@
+# main_service 설정 (5090, ROS_DOMAIN_ID=50)
+main_service:
+  ros__parameters:
+    http_host: 0.0.0.0              # 다른 PC 에서 http://<5090 IP>:8090 으로 접속 가능
+    http_port: 8090                 # ai_service config.yaml 의 main_url 과 같게
+    modules: [mobile, assembly, openarm]
+    assembly_area: assembly         # 모바일 go_area 의 area: 조립 셀 앞 도킹 (모바일 담당과 맞출 것)
+    openarm_area: openarm           # 모바일 go_area 의 area: 오픈암 앞 도킹
+    resend_s: 1.0                   # ACCEPTED 가 없으면 같은 task_id 로 다시 보내는 간격
+    resend_max: 5                   # 이만큼 보내도 ACCEPTED 가 없으면 작업 실패
+    slot_confirm_timeout_s: 0.0     # 오픈암 적재 뒤 /mobile/slots 확인 기다림 (s). 0 = 안 기다림 (모바일이 아직 안 보냄)
+    max_count: 10
+    mobile_slots: 2                 # 모바일 공구 칸 수 (/mobile/slots 를 받기 전 기본)

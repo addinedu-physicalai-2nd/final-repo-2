@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>main_service</name>
+  <version>0.0.1</version>
+  <description>메인 서버 (5090, 도메인 50): 음성 의도(VoiceIntent, HTTP) → 모듈 작업 순서 (factory_interfaces TaskCommand) → 결과·상태 모음</description>
+  <maintainer email="sm990627@gmail.com">nuntasha</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>factory_interfaces</depend>
+  <exec_depend>rclpy</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

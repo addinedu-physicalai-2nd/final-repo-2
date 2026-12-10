@@ -1,0 +1,278 @@
+// JobManager 시험 (ROS 없음): colcon test --packages-select main_service
+#include "main_service/job_manager.hpp"
+#include "main_service/json.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+using namespace main_service;
+
+namespace
+{
+struct Rig
+{
+  std::vector<Cmd> sent;
+  std::vector<std::string> logs;
+  JobManager jm;
+  explicit Rig(JobConfig cfg = {})
+  : jm(cfg, [this](const Cmd & c) {sent.push_back(c);}, [this](const std::string & s) {logs.push_back(s);})
+  {
+  }
+  const Cmd & last() const {return sent.back();}
+  void reply(int state, double t = 0.0, const std::string & msg = "")
+  {
+    Event e;
+    e.task_id = last().task_id;
+    e.module_id = last().module_id;
+    e.state = state;
+    e.message = msg;
+    jm.on_event(e, t);
+  }
+  void ok(double t = 0.0)    // 지금 단계: ACCEPTED → SUCCEEDED
+  {
+    reply(ACCEPTED, t);
+    reply(SUCCEEDED, t);
+  }
+};
+
+Intent say(const std::string & action, const std::string & tool = "", int count = 0)
+{
+  Intent in;
+  in.module = "mobile";
+  in.action = action;
+  in.tool = tool;
+  in.count = count;
+  in.text = action;
+  in.station_id = "ws1";
+  in.utterance_id = "u-1";
+  return in;
+}
+}  // namespace
+
+TEST(JobManager, ProductFlow)
+{
+  Rig r;
+  const std::string id = r.jm.submit(say("fetch_product", "", 2), 0);
+  ASSERT_FALSE(id.empty());
+  ASSERT_EQ(r.sent.size(), 1u);
+  EXPECT_EQ(r.last().module_id, "mobile");
+  EXPECT_EQ(r.last().type, "go_area");
+  EXPECT_EQ(r.last().area, "assembly");
+  EXPECT_EQ(r.last().station_id, "ws1");
+  EXPECT_EQ(r.last().utterance_id, "u-1");
+  r.ok();                                          // 도킹 완료
+  EXPECT_EQ(r.last().module_id, "assembly");
+  EXPECT_EQ(r.last().type, "deliver");
+  EXPECT_EQ(r.last().count, 2);
+  r.ok();                                          // 적재 완료
+  EXPECT_EQ(r.last().module_id, "mobile");
+  EXPECT_EQ(r.last().type, "come_to_person");
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.current(), nullptr);
+  EXPECT_EQ(r.sent.size(), 3u);
+}
+
+TEST(JobManager, CountDefaultsToOneAndClamps)
+{
+  Rig r;
+  r.jm.submit(say("fetch_product"), 0);
+  r.ok();
+  EXPECT_EQ(r.last().count, 1);
+  Rig r2;
+  r2.jm.submit(say("fetch_product", "", 99), 0);
+  r2.ok();
+  EXPECT_EQ(r2.last().count, 10);
+}
+
+TEST(JobManager, ToolNotLoadedGoesThroughOpenarm)
+{
+  Rig r;
+  const std::string id = r.jm.submit(say("fetch", "driver"), 0);
+  EXPECT_EQ(r.last().type, "go_area");
+  EXPECT_EQ(r.last().area, "openarm");
+  r.ok();
+  EXPECT_EQ(r.last().module_id, "openarm");
+  EXPECT_EQ(r.last().type, "load_tool");
+  EXPECT_EQ(r.last().tool, "driver");
+  EXPECT_EQ(r.last().slot, 1);                     // 빈 칸 중 첫 칸
+  r.ok();
+  EXPECT_EQ(r.last().module_id, "mobile");
+  EXPECT_EQ(r.last().type, "fetch_tool");
+  EXPECT_EQ(r.last().slot, 1);
+  EXPECT_EQ(r.jm.slots()[0], "driver");
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.slots()[0], "");                  // 사람에게 건넴
+}
+
+TEST(JobManager, ToolLoadedGoesStraightToPerson)
+{
+  Rig r;
+  r.jm.on_slots({"", "hammer"}, true, 0);
+  r.jm.submit(say("fetch", "hammer"), 0);
+  ASSERT_EQ(r.sent.size(), 1u);
+  EXPECT_EQ(r.last().type, "fetch_tool");
+  EXPECT_EQ(r.last().slot, 2);
+}
+
+TEST(JobManager, LoadUsesFreeSlot)
+{
+  Rig r;
+  r.jm.on_slots({"hammer", ""}, true, 0);
+  r.jm.submit(say("fetch", "driver"), 0);
+  r.ok();
+  EXPECT_EQ(r.last().type, "load_tool");
+  EXPECT_EQ(r.last().slot, 2);
+}
+
+TEST(JobManager, WaitsForSlotConfirmWhenConfigured)
+{
+  JobConfig cfg;
+  cfg.slot_confirm_timeout_s = 5.0;
+  Rig r(cfg);
+  r.jm.submit(say("fetch", "axe"), 0);
+  r.ok();
+  r.ok(1.0);                                       // 오픈암 적재 완료 → 칸 확인 기다림
+  EXPECT_EQ(r.last().type, "load_tool");
+  r.jm.tick(2.0);
+  r.jm.on_slots({"", "axe"}, true, 3.0);           // 모바일이 2번 칸에서 확인
+  EXPECT_EQ(r.last().type, "fetch_tool");
+  EXPECT_EQ(r.last().slot, 2);
+
+  Rig r2(cfg);
+  const std::string id = r2.jm.submit(say("fetch", "axe"), 0);
+  r2.ok();
+  r2.ok(1.0);
+  r2.jm.tick(7.0);
+  EXPECT_EQ(r2.jm.job(id)->status, JobStatus::Failed);
+}
+
+TEST(JobManager, QueueRunsOneAtATime)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("fetch_product", "", 1), 0);
+  const std::string b = r.jm.submit(say("come"), 0);
+  EXPECT_EQ(r.sent.size(), 1u);
+  EXPECT_EQ(r.jm.queued(), 1u);
+  r.ok();
+  r.ok();
+  r.ok();
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.job(b)->status, JobStatus::Running);
+  EXPECT_EQ(r.last().type, "come_to_person");
+}
+
+TEST(JobManager, FailureEndsJobAndStartsNext)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("fetch_product", "", 2), 0);
+  const std::string b = r.jm.submit(say("home"), 0);
+  r.ok();
+  r.reply(ACCEPTED);
+  r.reply(FAILED, 0, "완성품 없음");
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Failed);
+  EXPECT_NE(r.jm.job(a)->message.find("완성품 없음"), std::string::npos);
+  EXPECT_EQ(r.jm.job(b)->status, JobStatus::Running);
+  EXPECT_EQ(r.last().type, "arm_home");
+}
+
+TEST(JobManager, RejectedFails)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("fetch_product"), 0);
+  r.ok();
+  r.reply(REJECTED, 0, "모르는 type deliver");
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Failed);
+}
+
+TEST(JobManager, ResendSameTaskIdUntilAccepted)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("come"), 0);
+  const std::string tid = r.last().task_id;
+  r.jm.tick(0.5);
+  EXPECT_EQ(r.sent.size(), 1u);
+  r.jm.tick(1.1);
+  ASSERT_EQ(r.sent.size(), 2u);
+  EXPECT_EQ(r.last().task_id, tid);
+  r.reply(ACCEPTED, 1.2);
+  r.jm.tick(5.0);
+  EXPECT_EQ(r.sent.size(), 2u);                    // ACCEPTED 뒤로는 안 보냄
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Running);
+}
+
+TEST(JobManager, NoAnswerFails)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("come"), 0);
+  for (int k = 1; k <= 10; ++k) {
+    r.jm.tick(1.01 * k);
+  }
+  EXPECT_EQ(r.sent.size(), 5u);
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Failed);
+}
+
+TEST(JobManager, StopCancelsCurrentAndQueued)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("fetch_product", "", 1), 0);
+  const std::string b = r.jm.submit(say("come"), 0);
+  r.ok();                                          // 지금 assembly deliver
+  const std::string target = r.last().task_id;
+  r.jm.submit(say("stop"), 0);
+  EXPECT_EQ(r.last().type, "cancel");
+  EXPECT_EQ(r.last().module_id, "assembly");
+  EXPECT_EQ(r.last().target_task_id, target);
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Canceled);
+  EXPECT_EQ(r.jm.job(b)->status, JobStatus::Canceled);
+  EXPECT_EQ(r.jm.current(), nullptr);
+}
+
+TEST(JobManager, DoneSentRightAwayEvenWhileBusy)
+{
+  Rig r;
+  r.jm.submit(say("support"), 0);
+  EXPECT_EQ(r.last().type, "support_tray");
+  r.jm.submit(say("done"), 0);
+  EXPECT_EQ(r.last().type, "confirm");
+  EXPECT_EQ(r.sent.size(), 2u);
+}
+
+TEST(JobManager, IgnoresUnknownAndIncomplete)
+{
+  Rig r;
+  EXPECT_EQ(r.jm.submit(say("unknown"), 0), "");
+  EXPECT_EQ(r.jm.submit(say("fetch"), 0), "");      // 공구 없음
+  EXPECT_EQ(r.jm.submit(say("go"), 0), "");         // 장소 없음
+  Intent x = say("assemble", "", 2);               // 모바일은 조립 안 함
+  EXPECT_EQ(r.jm.submit(x, 0), "");
+  EXPECT_TRUE(r.sent.empty());
+}
+
+TEST(JobManager, StaleEventsIgnored)
+{
+  Rig r;
+  r.jm.submit(say("come"), 0);
+  Event e;
+  e.task_id = "other";
+  e.state = SUCCEEDED;
+  r.jm.on_event(e, 0);
+  EXPECT_NE(r.jm.current(), nullptr);
+}
+
+TEST(Json, ParsesPythonDumps)
+{
+  const std::string js =
+    "{\"utterance_id\": \"u-1\", \"text\": \"\\ud551\\ud0a4\\uc57c \\\"\\ubd80\\ud488\\\"\", \"slot\": -1, "
+    "\"count\": 2, \"tool\": \"\", \"area\": null}";
+  EXPECT_EQ(json_str(js, "utterance_id"), "u-1");
+  EXPECT_EQ(json_str(js, "text"), "핑키야 \"부품\"");
+  EXPECT_EQ(json_num(js, "slot", 0), -1);
+  EXPECT_EQ(json_num(js, "count", 0), 2);
+  EXPECT_EQ(json_str(js, "area", "x"), "x");
+  EXPECT_EQ(json_str(js, "missing", "d"), "d");
+  EXPECT_EQ(json_esc("a\"b\n"), "\"a\\\"b\\n\"");
+}

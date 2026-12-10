@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""가짜 모듈 3개 (mobile · assembly · openarm): main_service 를 로봇 없이 시험.
+
+받은 TaskCommand 마다 ACCEPTED → RUNNING → (delay 초 뒤) SUCCEEDED 를 보냄. 모르는 type 은 REJECTED.
+모바일 칸: 오픈암 load_tool 이 끝나면 그 칸에 공구가 실렸다고 /mobile/slots 로 알림 (위 카메라 확인 흉내),
+          fetch_tool 이 끝나면 그 칸을 비움.
+
+  ros2 run main_service fake_modules.py
+  ros2 run main_service fake_modules.py --ros-args -p delay:=0.5 -p fail:=deliver -p loaded:="['driver', '']"
+"""
+import rclpy
+from factory_interfaces.msg import MobileSlotState, ModuleState, TaskCommand, TaskEvent
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+
+TYPES = {
+    'mobile': {'go_area', 'come_to_person', 'fetch_tool', 'store_tool', 'support_tray', 'arm_home', 'confirm'},
+    'assembly': {'assemble', 'deliver'},
+    'openarm': {'load_tool'},
+}
+
+
+class FakeModules(Node):
+    def __init__(self):
+        super().__init__('fake_modules')
+        self.delay = float(self.declare_parameter('delay', 1.0).value)
+        self.fail = str(self.declare_parameter('fail', '').value)          # 이 type 은 FAILED
+        self.silent = str(self.declare_parameter('silent', '').value)      # 이 모듈은 응답 안 함 (꺼짐 흉내)
+        self.no_slots = bool(self.declare_parameter('no_slots', False).value)   # /mobile/slots 안 보냄
+        loaded = list(self.declare_parameter('loaded', ['', '']).value)
+        self.slots = [str(x) for x in loaded]
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.ev_pub, self.st_pub, self.seen, self.running = {}, {}, set(), {}
+        for m in TYPES:
+            self.ev_pub[m] = self.create_publisher(TaskEvent, f'/{m}/task/event', 50)
+            self.st_pub[m] = self.create_publisher(ModuleState, f'/{m}/state', latched)
+            self.create_subscription(TaskCommand, f'/{m}/task/command', lambda c, m=m: self.on_cmd(m, c), 20)
+            self.running[m] = None
+        self.slot_pub = self.create_publisher(MobileSlotState, '/mobile/slots', latched)
+        self.create_timer(1.0, self.publish_states)
+        self.publish_slots()
+        self.get_logger().info(f'가짜 모듈 켬 (delay {self.delay} s, fail "{self.fail}", 칸 {self.slots})')
+
+    def event(self, m, task_id, state, stage='', msg=''):
+        e = TaskEvent()
+        e.stamp = self.get_clock().now().to_msg()
+        e.task_id, e.module_id, e.state, e.stage, e.message = task_id, m, state, stage, msg
+        e.progress = -1.0
+        self.ev_pub[m].publish(e)
+
+    def publish_states(self):
+        for m in TYPES:
+            s = ModuleState()
+            s.stamp = self.get_clock().now().to_msg()
+            s.module_id = m
+            r = self.running[m]
+            s.state = ModuleState.RUNNING if r else ModuleState.IDLE
+            s.task_id = r[0] if r else ''
+            s.queue_len = 1 if r else 0
+            s.message = f'{r[1]} 중 (가짜)' if r else '대기 (가짜)'
+            self.st_pub[m].publish(s)
+
+    def publish_slots(self):
+        if self.no_slots:
+            return
+        s = MobileSlotState()
+        s.stamp = self.get_clock().now().to_msg()
+        s.slot_tool = list(self.slots)
+        s.known = True
+        s.product_count = -1
+        self.slot_pub.publish(s)
+
+    def on_cmd(self, m, c):
+        if m == self.silent:
+            return
+        if c.task_id in self.seen:                    # 다시 온 같은 명령은 무시 (팀 규칙)
+            return
+        self.seen.add(c.task_id)
+        if c.type == 'cancel':
+            self.event(m, c.task_id, TaskEvent.ACCEPTED)
+            r = self.running[m]
+            if r and r[0] == c.target_task_id:
+                r[2].cancel()
+                self.running[m] = None
+                self.event(m, r[0], TaskEvent.CANCELED, msg='cancel 받음')
+            self.event(m, c.task_id, TaskEvent.SUCCEEDED)
+            return
+        if c.type not in TYPES[m]:
+            self.event(m, c.task_id, TaskEvent.REJECTED, msg=f'모르는 type {c.type}')
+            return
+        self.get_logger().info(f'[{m}] {c.type} tool={c.tool!r} slot={c.slot} area={c.area!r} count={c.count} ({c.task_id})')
+        self.event(m, c.task_id, TaskEvent.ACCEPTED)
+        self.event(m, c.task_id, TaskEvent.RUNNING, stage=c.type, )
+
+        def done():
+            t.cancel()
+            self.running[m] = None
+            if c.type == self.fail:
+                self.event(m, c.task_id, TaskEvent.FAILED, msg='가짜 실패')
+                return
+            if c.type == 'load_tool':                  # 오픈암이 실음 → 모바일 위 카메라가 확인
+                k = c.slot - 1 if 0 < c.slot <= len(self.slots) else self.slots.index('') if '' in self.slots else -1
+                if k >= 0:
+                    self.slots[k] = c.tool
+                self.publish_slots()
+            if c.type == 'fetch_tool' and c.tool in self.slots:
+                self.slots[self.slots.index(c.tool)] = ''
+                self.publish_slots()
+            self.event(m, c.task_id, TaskEvent.SUCCEEDED)
+        t = self.create_timer(self.delay, done)
+        self.running[m] = (c.task_id, c.type, t)
+
+
+def main():
+    rclpy.init()
+    n = FakeModules()
+    try:
+        rclpy.spin(n)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        n.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()
