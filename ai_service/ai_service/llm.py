@@ -22,7 +22,7 @@ action:
 - store: 사람이 준 공구를 칸에 넣기. slot(1·2) 이나 tool 중 하나는 있어야 함. "놔·놓아·넣어" 가 있으면 store ("가져다 놔" = store, "가져다 줘" = fetch)
 - support: 트레이 받쳐 주기 ("받쳐줘")
 - done: 하던 일 끝/정리 ("됐어" "다 했어")
-- home: 팔 제자리로 ("제자리로" "원위치" "홈으로")
+- home: 팔 제자리로 ("제자리로 가" "원위치" "홈으로 가" "돌아가"). 제자리·홈·원위치는 장소가 아니라 home (go 아님)
 - come: 사람에게 오기 ("이리 와" "여기로 와줘"). 공구 이름이 있으면 come 이 아니라 fetch
 - go: 장소로 이동. area 에 장소 이름 ("A구역", "대기위치")
 - assemble: 조립 셀이 완성품 만들기 ("조립 시작" "하나 만들어" "세 개 조립해"). count = 말한 개수, 개수를 말하지 않았으면 null
@@ -49,6 +49,8 @@ EXAMPLES = [
     ('mobile', '좋아.', {'action': 'unknown'}),
     ('mobile', '이거 1번 칸에 넣어줘.', {'action': 'store', 'slot': 1}),
     ('mobile', '드라이버 넣어 줘', {'action': 'store', 'tool': 'driver'}),
+    ('mobile', '제자리로 가', {'action': 'home'}),
+    ('mobile', '홈으로 가', {'action': 'home'}),
     ('assembly', '세 개 만들어', {'action': 'assemble', 'count': 3}),
     ('assembly', '시작해', {'action': 'assemble'}),
     ('assembly', '드라이버 가져와', {'action': 'unknown'}),
@@ -88,7 +90,7 @@ class OllamaIntent:
         """호출어를 뗀 문장 + 대상 로봇 → (의도 dict, 걸린 초). 시간 초과·연결 실패·JSON 깨짐은 예외"""
         body = {'model': self.model, 'messages': build_messages(text, module), 'stream': False,
                 'format': INTENT_SCHEMA, 'keep_alive': self.keep_alive,
-                'options': {'temperature': 0, 'num_predict': 80}}
+                'options': {'temperature': 0, 'num_predict': 60}}
         if self.think is not None:
             body['think'] = self.think
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(),
@@ -100,9 +102,15 @@ class OllamaIntent:
         return json.loads(content), time.monotonic() - t0
 
     def warmup(self):
-        """모델을 GPU 에 올려 둠 (첫 호출은 몇 초 걸림). 시간 제한 넉넉히"""
+        """모델을 GPU 에 올려 둠 (첫 호출은 몇 초~1분). → (성공, 실패 이유)"""
         try:
-            self.parse('시작해', 'assembly', timeout=120)
-            return True
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-            return False
+            self.parse('시작해', 'assembly', timeout=300)
+            return True, ''
+        except urllib.error.HTTPError as e:          # Ollama 가 거절 (모델 이름·옵션·메모리 등): 본문에 이유
+            try:
+                why = e.read().decode()[:300]
+            except Exception:
+                why = ''
+            return False, f'HTTP {e.code} {why}'
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+            return False, f'{type(e).__name__}: {getattr(e, "reason", e)}'

@@ -68,15 +68,22 @@ class FakeLLM:
 def test_llm_used_when_valid():
     it = Interpreter(FakeLLM({'action': 'fetch', 'tool': 'hammer', 'slot': None, 'area': None, 'count': None}),
                      station_id='ws2', log=lambda *_: None)
-    m = it.interpret('찰리 망치 좀 갖다줄래')
+    m = it.interpret('찰리 쇠망치 하나 부탁해')          # 규칙이 모르는 말 → LLM
     assert (m['module'], m['action'], m['tool'], m['source'], m['station_id'], m['slot']) == \
         ('mobile', 'fetch', 'hammer', 'llm', 'ws2', -1)
+
+
+def test_rule_wins_when_it_knows():
+    it = Interpreter(FakeLLM({'action': 'go', 'tool': None, 'slot': None, 'area': '홈', 'count': None}),
+                     log=lambda *_: None)
+    m = it.interpret('찰리 홈으로 가')
+    assert (m['action'], m['source']) == ('home', 'rule')
 
 
 def test_llm_action_not_allowed_for_robot_becomes_unknown():
     it = Interpreter(FakeLLM({'action': 'fetch', 'tool': 'hammer', 'slot': None, 'area': None, 'count': None}),
                      log=lambda *_: None)
-    m = it.interpret('브라보 망치 가져와')
+    m = it.interpret('브라보 쇠망치 하나 부탁해')
     assert (m['module'], m['action']) == ('assembly', 'unknown')
 
 
@@ -85,9 +92,9 @@ def test_no_wake_word_not_sent():
 
 
 def test_timeout_falls_back_to_rule():
-    it = Interpreter(FakeLLM({'action': 'unknown'}, delay=0.5), timeout=0.1, log=lambda *_: None)
-    m = it.interpret('찰리 드라이버 가져와')
-    assert (m['action'], m['tool'], m['source']) == ('fetch', 'driver', 'rule')
+    it = Interpreter(FakeLLM({'action': 'fetch', 'tool': 'hammer'}, delay=0.5), timeout=0.1, log=lambda *_: None)
+    m = it.interpret('찰리 쇠망치 하나 부탁해')
+    assert (m['action'], m['source']) == ('unknown', 'rule')
     assert '넘음' in m['llm_error']
 
 
