@@ -1,0 +1,128 @@
+// 작업 관리 (ROS 없음 → gtest 로 시험). main_node 가 ROS·HTTP 와 이어 준다.
+//
+//   VoiceIntent ─submit()─▶ 작업 큐 (모바일이 한 대라 한 번에 하나) ─send()─▶ TaskCommand (모듈)
+//   TaskEvent   ─on_event()─▶ 지금 단계가 끝나면 다음 단계
+//   MobileSlotState ─on_slots()─▶ 모바일 칸 장부 (공구가 실려 있나)
+//
+// 작업 종류
+//   product (부품 N개): mobile go_area(assembly) → assembly deliver(N) → mobile come_to_person
+//   tool    (공구):     실려 있으면 mobile fetch_tool(tool, slot)
+//                      없으면 mobile go_area(openarm) → openarm load_tool(tool, 빈 칸) → mobile fetch_tool(tool, slot)
+//   simple  (한 단계): store_tool · support_tray · arm_home · come_to_person · go_area · (조립) assemble
+//   바로 보냄 (큐 안 거침): done → mobile confirm (받쳐 주기 같은 하던 일을 끝내는 말이라 기다리면 안 됨)
+//   stop: 지금 작업 취소 (그 단계 모듈에 cancel) + 기다리는 작업 모두 취소
+#pragma once
+
+#include <deque>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace main_service
+{
+
+// TaskEvent.state 와 같은 값
+enum EventState : int { ACCEPTED = 0, RUNNING = 1, SUCCEEDED = 2, FAILED = 3, CANCELED = 4, REJECTED = 5 };
+
+struct Intent
+{
+  std::string utterance_id, station_id, module, text, action, tool, area, source;
+  int slot = -1;
+  int count = 0;
+};
+
+struct Cmd
+{
+  std::string task_id, module_id, station_id, type, tool, area, target_task_id, utterance_id;
+  int slot = -1;
+  int count = 0;
+};
+
+struct Event
+{
+  std::string task_id, module_id, stage, message;
+  int state = ACCEPTED;
+  double progress = -1.0;
+};
+
+struct JobConfig
+{
+  std::string id_prefix = "j";              // 작업 id 앞부분. main_node 가 켤 때 시각으로 정함 (다시 켜도 task_id 가 안 겹치게)
+  std::string assembly_area = "assembly";   // 모바일 go_area 의 area: 조립 셀 앞 도킹
+  std::string openarm_area = "openarm";     // 모바일 go_area 의 area: 오픈암 앞 도킹
+  double resend_s = 1.0;                    // ACCEPTED 가 안 오면 같은 task_id 로 다시 보내는 간격
+  int resend_max = 5;                       // 이만큼 보내도 ACCEPTED 가 없으면 작업 실패 (모듈 꺼짐)
+  double slot_confirm_timeout_s = 0.0;      // 오픈암 적재 뒤 모바일 칸 확인(MobileSlotState) 기다림. 0 = 안 기다림
+  int max_count = 10;
+  int n_slots = 2;                          // 모바일 공구 칸 수 (MobileSlotState 를 받기 전 기본)
+};
+
+enum class JobStatus { Queued, Running, Succeeded, Failed, Canceled };
+
+struct Job
+{
+  std::string id, kind, title;              // kind: product / tool / simple
+  Intent in;
+  JobStatus status = JobStatus::Queued;
+  int phase = 0;
+  int step_no = 0;
+  std::string tool;
+  int slot = -1;
+  int count = 1;
+  Cmd cur;                                  // 지금 단계 명령 (task_id 가 "" 면 단계 없음)
+  bool accepted = false;
+  int tries = 0;
+  double last_sent = 0.0;
+  double wait_since = -1.0;                 // 칸 확인 기다림 시작
+  std::string stage, message;
+  std::vector<std::string> history;         // "mobile go_area(assembly) ✓" …
+  double created = 0.0, finished = 0.0;
+};
+
+class JobManager
+{
+public:
+  using Send = std::function<void (const Cmd &)>;
+  using Log = std::function<void (const std::string &)>;
+
+  JobManager(JobConfig cfg, Send send, Log log);
+
+  // 음성 의도 → 작업 id ("" = 받지 않음, 이유는 log). now: 초 (단조 시계)
+  std::string submit(const Intent & in, double now);
+  void on_event(const Event & ev, double now);
+  void on_slots(const std::vector<std::string> & slot_tool, bool known, double now);
+  void tick(double now);                    // 다시 보내기·기다림 시간 확인 (주기적으로)
+
+  std::string to_json() const;              // 관제·디버그용 상태
+  const Job * current() const { return cur_.empty() ? nullptr : &jobs_.at(cur_); }
+  const Job * job(const std::string & id) const;
+  size_t queued() const { return queue_.size(); }
+  const std::vector<std::string> & slots() const { return slot_tool_; }
+
+private:
+  void start_next(double now);
+  void advance(Job & j, double now);        // 지금 phase 에 맞는 다음 단계 보내기 (없으면 끝)
+  void send_step(Job & j, Cmd c, double now);
+  void finish(Job & j, JobStatus st, const std::string & msg, double now);
+  Cmd make(const Job & j, const std::string & module, const std::string & type) const;
+  int slot_of(const std::string & tool) const;
+  int empty_slot() const;
+  std::string new_id(double now);
+
+  JobConfig cfg_;
+  Send send_;
+  Log log_;
+  std::map<std::string, Job> jobs_;
+  std::vector<std::string> order_;          // 만든 순서 (상태 보여 주기)
+  std::deque<std::string> queue_;
+  std::string cur_;
+  std::map<std::string, std::string> side_; // 큐 밖 명령 task_id → 설명 (confirm, cancel)
+  std::vector<std::string> slot_tool_;
+  bool slots_known_ = false;
+  int seq_ = 0;
+};
+
+const char * status_name(JobStatus s);
+
+}  // namespace main_service

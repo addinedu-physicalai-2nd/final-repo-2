@@ -1,0 +1,445 @@
+#include "main_service/job_manager.hpp"
+
+#include "main_service/json.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <sstream>
+#include <utility>
+
+namespace main_service
+{
+
+const char * status_name(JobStatus s)
+{
+  switch (s) {
+    case JobStatus::Queued: return "queued";
+    case JobStatus::Running: return "running";
+    case JobStatus::Succeeded: return "succeeded";
+    case JobStatus::Failed: return "failed";
+    case JobStatus::Canceled: return "canceled";
+  }
+  return "?";
+}
+
+namespace
+{
+// 사람이 읽는 단계 이름 "mobile go_area(assembly)"
+std::string step_name(const Cmd & c)
+{
+  std::string s = c.module_id + " " + c.type;
+  std::string args;
+  if (!c.area.empty()) {
+    args += c.area;
+  }
+  if (!c.tool.empty()) {
+    args += (args.empty() ? "" : ", ") + c.tool;
+  }
+  if (c.slot > 0) {
+    args += (args.empty() ? "" : ", ") + std::string("칸 ") + std::to_string(c.slot);
+  }
+  if (c.count > 0) {
+    args += (args.empty() ? "" : ", ") + std::to_string(c.count) + "개";
+  }
+  return args.empty() ? s : s + "(" + args + ")";
+}
+
+const char * state_ko(int st)
+{
+  switch (st) {
+    case FAILED: return "실패";
+    case CANCELED: return "취소";
+    case REJECTED: return "거절";
+    default: return "?";
+  }
+}
+}  // namespace
+
+JobManager::JobManager(JobConfig cfg, Send send, Log log)
+: cfg_(std::move(cfg)), send_(std::move(send)), log_(std::move(log)),
+  slot_tool_(static_cast<size_t>(std::max(0, cfg_.n_slots)), "")
+{
+}
+
+std::string JobManager::new_id(double)
+{
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%03d", ++seq_);
+  return cfg_.id_prefix + buf;
+}
+
+Cmd JobManager::make(const Job & j, const std::string & module, const std::string & type) const
+{
+  Cmd c;
+  c.module_id = module;
+  c.type = type;
+  c.station_id = j.in.station_id;
+  c.utterance_id = j.in.utterance_id;
+  return c;
+}
+
+int JobManager::slot_of(const std::string & tool) const
+{
+  for (size_t i = 0; i < slot_tool_.size(); ++i) {
+    if (!tool.empty() && slot_tool_[i] == tool) {
+      return static_cast<int>(i) + 1;
+    }
+  }
+  return -1;
+}
+
+int JobManager::empty_slot() const
+{
+  for (size_t i = 0; i < slot_tool_.size(); ++i) {
+    if (slot_tool_[i].empty()) {
+      return static_cast<int>(i) + 1;
+    }
+  }
+  return -1;
+}
+
+const Job * JobManager::job(const std::string & id) const
+{
+  const auto it = jobs_.find(id);
+  return it == jobs_.end() ? nullptr : &it->second;
+}
+
+std::string JobManager::submit(const Intent & in, double now)
+{
+  const std::string module = in.module.empty() ? "mobile" : in.module;
+  const std::string & a = in.action;
+  if (a.empty() || a == "unknown") {
+    log_("알아듣지 못한 말이라 무시: \"" + in.text + "\"");
+    return "";
+  }
+  if (a == "stop") {                                 // 지금 작업 + 기다리는 작업 모두 취소
+    int n = 0;
+    while (!queue_.empty()) {
+      Job & q = jobs_.at(queue_.front());
+      queue_.pop_front();
+      q.status = JobStatus::Canceled;
+      q.message = "멈춰 (시작 전 취소)";
+      q.finished = now;
+      ++n;
+    }
+    if (!cur_.empty()) {
+      Job & j = jobs_.at(cur_);
+      if (!j.cur.task_id.empty()) {
+        Cmd c = make(j, j.cur.module_id, "cancel");
+        c.task_id = j.cur.task_id + "-x";
+        c.target_task_id = j.cur.task_id;
+        side_[c.task_id] = "cancel " + j.cur.task_id;
+        send_(c);
+      }
+      ++n;
+      finish(j, JobStatus::Canceled, "멈춰", now);
+    }
+    log_("멈춰: 작업 " + std::to_string(n) + "개 취소");
+    return "";
+  }
+
+  Job j;
+  j.id = new_id(now);
+  j.in = in;
+  j.in.module = module;
+  j.created = now;
+  if (module == "mobile") {
+    if (a == "done") {                               // 큐 밖: 하던 일(받쳐 주기 등)을 끝내는 말
+      Cmd c = make(j, "mobile", "confirm");
+      c.task_id = j.id + "-c";
+      side_[c.task_id] = "confirm";
+      log_("바로 보냄: " + step_name(c) + " [" + c.task_id + "]");
+      send_(c);
+      return c.task_id;
+    }
+    if (a == "fetch_product") {
+      j.kind = "product";
+      j.count = std::clamp(in.count > 0 ? in.count : 1, 1, cfg_.max_count);
+      j.title = "부품 " + std::to_string(j.count) + "개 가져오기";
+    } else if (a == "fetch") {
+      if (in.tool.empty()) {
+        log_("가져올 공구가 없어 무시: \"" + in.text + "\"");
+        return "";
+      }
+      j.kind = "tool";
+      j.tool = in.tool;
+      j.title = in.tool + " 가져오기";
+    } else {
+      static const std::map<std::string, std::string> simple = {
+        {"store", "store_tool"}, {"support", "support_tray"}, {"home", "arm_home"},
+        {"come", "come_to_person"}, {"go", "go_area"}};
+      const auto it = simple.find(a);
+      if (it == simple.end()) {
+        log_("모바일이 하지 않는 명령이라 무시: " + a);
+        return "";
+      }
+      if (a == "go" && in.area.empty()) {
+        log_("장소가 없어 무시: \"" + in.text + "\"");
+        return "";
+      }
+      if (a == "store" && in.tool.empty() && in.slot <= 0) {
+        log_("넣을 칸·공구가 없어 무시: \"" + in.text + "\"");
+        return "";
+      }
+      j.kind = "simple";
+      j.title = it->second;
+      j.tool = in.tool;
+      j.slot = in.slot;
+    }
+  } else if (module == "assembly" && a == "assemble") {   // 시험용 (음성 호출어는 모바일만)
+    j.kind = "simple";
+    j.title = "assemble";
+    j.count = std::clamp(in.count > 0 ? in.count : 1, 1, cfg_.max_count);
+  } else {
+    log_(module + " 의 " + a + " 은 main_service 가 다루지 않아 무시");
+    return "";
+  }
+
+  const std::string id = j.id;
+  log_("작업 받음 " + id + ": " + j.title + " (\"" + in.text + "\")");
+  jobs_[id] = std::move(j);
+  order_.push_back(id);
+  queue_.push_back(id);
+  if (cur_.empty()) {
+    start_next(now);
+  } else {
+    log_("  " + cur_ + " 이 끝나면 시작 (기다리는 작업 " + std::to_string(queue_.size()) + "개)");
+  }
+  return id;
+}
+
+void JobManager::start_next(double now)
+{
+  while (cur_.empty() && !queue_.empty()) {
+    cur_ = queue_.front();
+    queue_.pop_front();
+    Job & j = jobs_.at(cur_);
+    j.status = JobStatus::Running;
+    j.phase = 0;
+    advance(j, now);
+  }
+}
+
+void JobManager::send_step(Job & j, Cmd c, double now)
+{
+  c.task_id = j.id + "-" + std::to_string(++j.step_no);
+  j.cur = c;
+  j.accepted = false;
+  j.tries = 1;
+  j.last_sent = now;
+  j.stage.clear();
+  log_("  " + j.id + " → " + step_name(c) + " [" + c.task_id + "]");
+  send_(c);
+}
+
+void JobManager::advance(Job & j, double now)
+{
+  j.cur.task_id.clear();
+  if (j.kind == "product") {
+    switch (j.phase) {
+      case 0: {
+          Cmd c = make(j, "mobile", "go_area");
+          c.area = cfg_.assembly_area;
+          return send_step(j, c, now);
+        }
+      case 1: {
+          Cmd c = make(j, "assembly", "deliver");
+          c.count = j.count;
+          return send_step(j, c, now);
+        }
+      case 2:
+        return send_step(j, make(j, "mobile", "come_to_person"), now);
+      default:
+        return finish(j, JobStatus::Succeeded, "", now);
+    }
+  }
+  if (j.kind == "tool") {
+    switch (j.phase) {
+      case 0: {
+          const int s = slot_of(j.tool);
+          if (s > 0) {                                     // 이미 실려 있음 → 바로 사람에게
+            j.slot = s;
+            j.phase = 3;
+            log_("  " + j.tool + " 이 모바일 " + std::to_string(s) + "번 칸에 있음 → 오픈암 안 거침");
+            return advance(j, now);
+          }
+          j.slot = empty_slot();
+          Cmd c = make(j, "mobile", "go_area");
+          c.area = cfg_.openarm_area;
+          return send_step(j, c, now);
+        }
+      case 1: {
+          Cmd c = make(j, "openarm", "load_tool");
+          c.tool = j.tool;
+          c.slot = j.slot;
+          return send_step(j, c, now);
+        }
+      case 2: {                                            // 적재 완료
+          if (cfg_.slot_confirm_timeout_s > 0.0) {
+            const int s = slot_of(j.tool);
+            if (s <= 0) {                                  // 모바일 카메라 확인 기다림 (on_slots·tick)
+              j.wait_since = now;
+              j.stage = "칸 확인 기다림";
+              log_("  " + j.id + ": 모바일 칸 확인(/mobile/slots) 기다림");
+              return;
+            }
+            j.slot = s;
+          } else if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size())) {
+            slot_tool_[j.slot - 1] = j.tool;               // 확인을 안 기다리는 설정: 실었다고 봄
+          }
+          j.wait_since = -1.0;
+          j.phase = 3;
+          return advance(j, now);
+        }
+      case 3: {
+          Cmd c = make(j, "mobile", "fetch_tool");
+          c.tool = j.tool;
+          c.slot = j.slot;
+          return send_step(j, c, now);
+        }
+      default:
+        if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size()) && slot_tool_[j.slot - 1] == j.tool) {
+          slot_tool_[j.slot - 1].clear();                  // 사람에게 건넴
+        }
+        return finish(j, JobStatus::Succeeded, "", now);
+    }
+  }
+  // simple
+  if (j.phase == 0) {
+    const std::string module = j.title == "assemble" ? "assembly" : "mobile";
+    Cmd c = make(j, module, j.title);
+    c.tool = j.tool;
+    c.slot = j.slot;
+    c.area = j.in.area;
+    c.count = module == "assembly" ? j.count : 0;
+    return send_step(j, c, now);
+  }
+  finish(j, JobStatus::Succeeded, "", now);
+}
+
+void JobManager::finish(Job & j, JobStatus st, const std::string & msg, double now)
+{
+  j.status = st;
+  j.message = msg;
+  j.finished = now;
+  j.cur.task_id.clear();
+  j.wait_since = -1.0;
+  log_("작업 " + j.id + " " + status_name(st) + (msg.empty() ? "" : " — " + msg) +
+    " (" + std::to_string(static_cast<int>(now - j.created)) + " s)");
+  if (cur_ == j.id) {
+    cur_.clear();
+  }
+  start_next(now);
+}
+
+void JobManager::on_event(const Event & ev, double now)
+{
+  const auto side = side_.find(ev.task_id);
+  if (side != side_.end()) {
+    if (ev.state >= SUCCEEDED) {
+      log_("  " + side->second + " [" + ev.task_id + "] 끝 (state " + std::to_string(ev.state) +
+        (ev.message.empty() ? "" : ", " + ev.message) + ")");
+      side_.erase(side);
+    }
+    return;
+  }
+  if (cur_.empty()) {
+    return;
+  }
+  Job & j = jobs_.at(cur_);
+  if (j.cur.task_id.empty() || ev.task_id != j.cur.task_id) {
+    return;                                                // 지난 작업·다른 곳(HMI)에서 시킨 작업
+  }
+  switch (ev.state) {
+    case ACCEPTED:
+      j.accepted = true;
+      return;
+    case RUNNING:
+      j.accepted = true;
+      j.stage = ev.stage;
+      return;
+    case SUCCEEDED:
+      j.history.push_back(step_name(j.cur) + " ✓");
+      log_("  " + j.id + " ✓ " + step_name(j.cur));
+      ++j.phase;
+      return advance(j, now);
+    default: {
+        const std::string what = step_name(j.cur) + " " + state_ko(ev.state);
+        j.history.push_back(what);
+        finish(j, ev.state == CANCELED ? JobStatus::Canceled : JobStatus::Failed,
+          what + (ev.message.empty() ? "" : ": " + ev.message), now);
+      }
+  }
+}
+
+void JobManager::on_slots(const std::vector<std::string> & slot_tool, bool known, double now)
+{
+  slot_tool_ = slot_tool;
+  slots_known_ = known;
+  if (cur_.empty()) {
+    return;
+  }
+  Job & j = jobs_.at(cur_);
+  if (j.kind == "tool" && j.phase == 2 && j.wait_since >= 0.0) {
+    const int s = slot_of(j.tool);
+    if (s > 0) {
+      log_("  " + j.id + ": 모바일이 " + j.tool + " 을 " + std::to_string(s) + "번 칸에서 확인");
+      j.slot = s;
+      j.wait_since = -1.0;
+      j.phase = 3;
+      advance(j, now);
+    }
+  }
+}
+
+void JobManager::tick(double now)
+{
+  if (cur_.empty()) {
+    return;
+  }
+  Job & j = jobs_.at(cur_);
+  if (j.wait_since >= 0.0 && now - j.wait_since > cfg_.slot_confirm_timeout_s) {
+    return finish(j, JobStatus::Failed, "오픈암 적재 뒤 모바일 칸 확인이 안 옴", now);
+  }
+  if (j.cur.task_id.empty() || j.accepted || now - j.last_sent < cfg_.resend_s) {
+    return;
+  }
+  if (j.tries >= cfg_.resend_max) {
+    return finish(j, JobStatus::Failed, j.cur.module_id + " 응답 없음 (" + step_name(j.cur) + ")", now);
+  }
+  ++j.tries;
+  j.last_sent = now;
+  log_("  " + j.cur.task_id + " 다시 보냄 (" + std::to_string(j.tries) + "번째, ACCEPTED 없음)");
+  send_(j.cur);
+}
+
+std::string JobManager::to_json() const
+{
+  std::ostringstream o;
+  o << "{\"current\":" << (cur_.empty() ? "null" : json_esc(cur_)) << ",\"queue\":[";
+  for (size_t i = 0; i < queue_.size(); ++i) {
+    o << (i ? "," : "") << json_esc(queue_[i]);
+  }
+  o << "],\"slots_known\":" << (slots_known_ ? "true" : "false") << ",\"slots\":[";
+  for (size_t i = 0; i < slot_tool_.size(); ++i) {
+    o << (i ? "," : "") << json_esc(slot_tool_[i]);
+  }
+  o << "],\"jobs\":[";
+  const size_t from = order_.size() > 30 ? order_.size() - 30 : 0;
+  for (size_t k = from; k < order_.size(); ++k) {
+    const Job & j = jobs_.at(order_[k]);
+    o << (k > from ? "," : "") << "{\"id\":" << json_esc(j.id) << ",\"kind\":" << json_esc(j.kind) <<
+      ",\"title\":" << json_esc(j.title) << ",\"status\":\"" << status_name(j.status) << "\"" <<
+      ",\"text\":" << json_esc(j.in.text) << ",\"task_id\":" << json_esc(j.cur.task_id) <<
+      ",\"step\":" << json_esc(j.cur.task_id.empty() ? "" : step_name(j.cur)) <<
+      ",\"stage\":" << json_esc(j.stage) << ",\"message\":" << json_esc(j.message) << ",\"history\":[";
+    for (size_t i = 0; i < j.history.size(); ++i) {
+      o << (i ? "," : "") << json_esc(j.history[i]);
+    }
+    o << "]}";
+  }
+  o << "]}";
+  return o.str();
+}
+
+}  // namespace main_service
