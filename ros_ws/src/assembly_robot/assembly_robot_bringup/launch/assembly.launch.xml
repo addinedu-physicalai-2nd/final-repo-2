@@ -8,8 +8,7 @@
   <!-- 셀 실물 설정 (티칭·탑캠 칸 위치)은 레포 config/cell/ 에 같이 버전 관리. 다시 티칭하면 그 파일을 덮어쓰고 커밋
        다른 폴더 것을 잠깐 쓰려면 cell_dir:=/경로 -->
   <arg name="cell_dir" default="$(find-pkg-share assembly_robot_bringup)/config/cell"/>
-  <!-- 결합 기준 E 는 yaml insert_ref_E (녹화에서 한 번 구해 둔 값). 녹화 폴더로 다시 구하려면 insert_ref:=/경로 -->
-  <arg name="insert_ref" default="" description="결합 기준 E 녹화 폴더 (비우면 yaml insert_ref_E)"/>
+  <!-- 결합 기준 E 는 yaml insert_ref_E (허깅페이스 녹화에서 omx_insert_ref.py 로 한 번 구해 둔 값) -->
   <set_env name="ROS_DOMAIN_ID" value="$(var domain)"/>
 
   <node pkg="assembly_robot_link" exec="link_node" name="link_node">
@@ -31,6 +30,5 @@
     <param from="$(var params)"/>
     <param name="teach_left" value="$(var cell_dir)/teach_left.yaml"/>
     <param name="teach_right" value="$(var cell_dir)/teach_right.yaml"/>
-    <param name="insert_ref_from" value="$(var insert_ref)"/>
   </node>
 </launch>

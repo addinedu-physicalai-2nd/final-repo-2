@@ -11,6 +11,6 @@
 다시 티칭·보정했거나 트레이·카메라를 옮겼으면 여기 파일을 덮어쓰고 커밋 (무엇을 왜 바꿨는지 커밋 메시지에).
 
 레포에 없는 것
-- 결합 기준 녹화 `episodes_bi_v4` (큼): 여기서 구한 E 3개만 `assembly_robot.yaml` 의 `insert_ref_E` 에 적어 둠.
-  다시 녹화했으면 `launch ... insert_ref:=/녹화폴더` 로 한 번 띄워 policy_node 로그의 `결합 기준 E (yaml insert_ref_E 용, m)` 값을 옮겨 적기
+- 결합 녹화 원본: 허깅페이스 데이터셋 `nuntasha/omx_episodes_bi_v4` (yaml `insert_ref_dataset`).
+  여기서 구한 결합 기준 E 3개만 `assembly_robot.yaml` 의 `insert_ref_E` 에 적어 둠 (`assembly_robot_tools/scripts/omx_insert_ref.py --write`)
 - 정책 가중치: 허깅페이스 (`nuntasha/omx_act_bi_v4`, `nuntasha/omx_act_place_v4c`)

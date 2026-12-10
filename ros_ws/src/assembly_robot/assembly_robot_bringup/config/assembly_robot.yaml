@@ -54,7 +54,10 @@ policy_node:
     record_top: ''                       # 탑캠 녹화 폴더 (예: /home/<사용자>/omx/videos_top). 비우면 robot_cli record start 로만
     record_top_set: 5                    # 몇 사이클을 한 파일로
     # teach_left / teach_right 는 launch 가 config/cell/ 로 넣어줌
-    insert_ref_E: [0.0, 0.0, 0.0]        # 결합 기준 E (m) = episodes_bi_v4 녹화 성공분 중앙값 (오른팔 손끝 - 왼팔 손끝). 0,0,0 이면 티칭값 (결합 IK 넘기기 안 함)
+    # 결합 기준 E (m) = 결합 끝난 순간 (오른팔 손끝 - 왼팔 손끝), 녹화 성공분 중앙값. 0,0,0 이면 티칭값 (결합 IK 넘기기 안 함)
+    # 녹화 원본은 허깅페이스 insert_ref_dataset. 다시 구하기 (il_venv): python assembly_robot_tools/scripts/omx_insert_ref.py --write
+    insert_ref_dataset: nuntasha/omx_episodes_bi_v4
+    insert_ref_E: [0.0, 0.0, 0.0]
     release: auto                        # auto: 꽂힘 분류기 있으면 vision, 없으면 manual(robot_cli release)
     crop_top: [30, 0, 610, 296]          # bi 정책 탑캠 자르기 (학습 때와 같게)
     crop_place: [0, 0, 348, 320]
