@@ -5,13 +5,15 @@
 //     GET  /events       상태·로그 실시간 (Server-Sent Events)
 //     GET  /api/state    상태 JSON 한 번
 //     POST /api/command  본문 = 명령 한 줄 (assemble [id] / start / stop / resume / cancel / release)
-//   토픽: /link/command (std_msgs/String) → /mission/command  (서버 명령 연결 전 임시 입구)
-// TODO: factory_msgs 서버 명령 구독, DB 이벤트 기록 (assembly_cycle, robot_events)
+//   토픽: /link/command (std_msgs/String) → /mission/command  (robot_cli 등 현장 입구)
+//   서버: factory_interfaces /assembly/task/command → mission, mission → /assembly/{task/event,state,tray}
+//         (include/assembly_robot_link/server_agent.hpp)
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
+#include "assembly_robot_link/server_agent.hpp"
 #include "third_party/httplib.h"
 
 #include <atomic>
@@ -61,6 +63,14 @@ public:
 
     to_mission_ = create_publisher<std_msgs::msg::String>("/mission/command", 10);
     to_policy_ = create_publisher<std_msgs::msg::String>("/policy_node/command", 10);
+    agent_ = std::make_unique<assembly_robot_link::ServerAgent>(this,
+        [this](const std::string & c) {
+          std_msgs::msg::String m;
+          m.data = c;
+          to_mission_->publish(m);
+          push_log("cmd", c + " (server)");
+        },
+        [this](const std::string & t) {push_log("server", t);});
     link_cmd_ = create_subscription<std_msgs::msg::String>("/link/command", 10,
         [this](const std_msgs::msg::String & m) {command(m.data, "topic");});
     state_sub_ = create_subscription<std_msgs::msg::String>("/mission/state", rclcpp::QoS(10).transient_local(),
@@ -124,6 +134,7 @@ private:
   // ---------------------------------------------------------------- 이벤트 (SSE)
   void on_state(const std::string & js)
   {
+    agent_->on_state(js);
     // 단계 메시지가 바뀌면 로그에도
     const auto k = js.find("\"message\":\"");
     std::string msg;
@@ -289,6 +300,7 @@ private:
   std::deque<std::string> logs_;
   uint64_t ev_seq_ = 0;
   std::string state_, last_msg_, layout_;
+  std::unique_ptr<assembly_robot_link::ServerAgent> agent_;
 };
 
 int main(int argc, char ** argv)

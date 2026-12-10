@@ -12,6 +12,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(assembly_robot_interfaces REQUIRED)
+find_package(factory_interfaces REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(Threads REQUIRED)
@@ -26,7 +27,8 @@ ament_target_dependencies(link_node
   std_msgs
   sensor_msgs
   ament_index_cpp
-  assembly_robot_interfaces)
+  assembly_robot_interfaces
+  factory_interfaces)
 target_link_libraries(link_node Threads::Threads)
 # cpp-httplib (MIT, 헤더 하나) 경고는 끔
 set_source_files_properties(src/link_node.cpp PROPERTIES COMPILE_OPTIONS "-Wno-pedantic")

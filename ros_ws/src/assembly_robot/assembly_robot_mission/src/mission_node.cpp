@@ -78,6 +78,8 @@ public:
     pol_ = rclcpp_action::create_client<PolicyRun>(this, "policy_run");
     det_ = create_client<DetectSlots>("detect_slots");
     state_pub_ = create_publisher<std_msgs::msg::String>("/mission/state", rclcpp::QoS(10).transient_local());
+    // 작업(큐 항목)마다 시작·끝 이벤트 → link_node 가 서버용 TaskEvent 로 바꿈
+    event_pub_ = create_publisher<std_msgs::msg::String>("/mission/event", rclcpp::QoS(50).reliable());
     cmd_sub_ = create_subscription<std_msgs::msg::String>("/mission/command", 10,
         [this](const std_msgs::msg::String & m) {command(m.data);});
     // 실시간 칸 판정 (perception): 안 가려진 칸 값이 바뀌면 바로 반영 (겹치기 중 사람이 부품 옮겨도 다음 칸 고를 때 씀)
@@ -123,10 +125,23 @@ private:
     } else if (c == "stop") {
       stop_ = true;                      // 지금 단계(팔 동작) 끝나면 멈춤
       auto_ = false;
+      for (const auto & t : queue_) {
+        emit_event(t, "canceled", "stop");
+      }
       queue_.clear();
     } else if (c == "cancel") {
-      queue_.clear();
-      auto_ = false;
+      // cancel: 기다리는 작업 전부 / cancel <id>: 그 작업 (id 또는 id/번호). 지금 하는 작업은 끝까지
+      auto_ = arg.empty() ? false : auto_.load();
+      for (auto it = queue_.begin(); it != queue_.end(); ) {
+        const bool running = !running_.empty() && *it == running_;
+        const bool match = arg.empty() || *it == arg || it->rfind(arg + "/", 0) == 0;
+        if (match && !running) {
+          emit_event(*it, "canceled", "cancel");
+          it = queue_.erase(it);
+        } else {
+          ++it;
+        }
+      }
     } else if (c == "resume") {
       resume_ = true;
     } else {
@@ -509,6 +524,10 @@ private:
         {
           std::lock_guard<std::mutex> lk(m_);
           cur = queue_.empty() ? std::string("auto") : queue_.front();
+          running_ = queue_.empty() ? std::string() : cur;
+          if (!running_.empty()) {
+            emit_event(running_, "started", "");
+          }
         }
         {
           std::lock_guard<std::mutex> ls(s_m_);   // 잠금 순서: s_m_ → m_ (publish 와 같게), 동시에 둘 다 잡지 않음
@@ -677,9 +696,12 @@ private:
         try {reset_pipe();} catch (...) {}
         at_ready = arms_clear_ = false;
         if (std::string(e.what()) == "stop 명령") {
-          finish_task(false, false);
+          finish_task(false, false, "canceled");
           {
             std::lock_guard<std::mutex> lk(m_);
+            for (const auto & t : queue_) {
+              emit_event(t, "canceled", "stop");
+            }
             queue_.clear();
           }
           set_state("idle", 0, "멈춤 (stop)");
@@ -687,9 +709,12 @@ private:
       } catch (const std::exception & e) {
         try {reset_pipe();} catch (...) {}
         at_ready = arms_clear_ = false;
-        finish_task(false, false);
+        finish_task(false, false, "failed", e.what());
         {
           std::lock_guard<std::mutex> lk(m_);
+          for (const auto & t : queue_) {
+            emit_event(t, "canceled", std::string("셀 정지: ") + e.what());
+          }
           queue_.clear();
           auto_ = false;
         }
@@ -700,17 +725,28 @@ private:
     }
   }
 
-  // 지금 작업 끝 (성공/실패): 큐에서 빼고 셈
-  void finish_task(bool ok, bool count = true)
+  // 지금 작업 끝 (성공/실패): 큐에서 빼고 셈. ev 를 주면 그 이벤트로 (stop → canceled, 오류 → failed)
+  void finish_task(bool ok, bool count = true, const std::string & ev = "", const std::string & why = "")
   {
     std::lock_guard<std::mutex> lk(m_);
-    if (!queue_.empty()) {
+    if (!queue_.empty() && (running_.empty() || queue_.front() == running_)) {
       RCLCPP_INFO(get_logger(), "작업 %s %s", queue_.front().c_str(), ok ? "완료" : "실패");
+      emit_event(queue_.front(), ev.empty() ? (ok ? "done" : "failed") : ev, why);
       queue_.pop_front();
     }
+    running_.clear();
     if (count) {
       (ok ? done_ : failed_)++;
     }
+  }
+
+  // {"task":"t-17/1","event":"started|done|failed|canceled","message":"..."}  (m_ 잡은 채로 불러도 됨)
+  void emit_event(const std::string & task, const std::string & ev, const std::string & why)
+  {
+    std_msgs::msg::String m;
+    m.data = "{\"task\":\"" + json_escape(task) + "\",\"event\":\"" + ev + "\",\"message\":\"" + json_escape(why) +
+      "\"}";
+    event_pub_->publish(m);
   }
 
   bool pipeline_ = true;
@@ -719,7 +755,7 @@ private:
   rclcpp_action::Client<ArmMove>::SharedPtr arm_;
   rclcpp_action::Client<PolicyRun>::SharedPtr pol_;
   rclcpp::Client<DetectSlots>::SharedPtr det_;
-  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_, event_pub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr cmd_sub_, live_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 
@@ -728,6 +764,7 @@ private:
   std::mutex m_;                         // 큐·명령
   std::condition_variable cv_;
   std::deque<std::string> queue_;
+  std::string running_;                  // 지금 하는 큐 항목 (m_)
   bool resume_ = false;
   int task_seq_ = 0;
 
