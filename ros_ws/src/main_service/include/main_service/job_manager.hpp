@@ -57,6 +57,22 @@ struct JobConfig
   double slot_confirm_timeout_s = 0.0;      // 오픈암 적재 뒤 모바일 칸 확인(MobileSlotState) 기다림. 0 = 안 기다림
   int max_count = 10;
   int n_slots = 2;                          // 모바일 공구 칸 수 (MobileSlotState 를 받기 전 기본)
+  std::vector<std::string> slots_init;      // 켤 때 모바일 칸 (예: {"driver", ""}). 비면 n_slots 개 빈 칸
+
+  // 단계 시간 제한 (ACCEPTED 뒤). 모듈이 받고 나서 죽거나 끝없이 시도하면 큐 전체가 막히는 걸 막음
+  std::map<std::string, double> step_timeout_s = {   // type → 초. 0 = 제한 없음 (사람이 끝내는 일)
+    {"go_area", 180.0}, {"come_to_person", 120.0}, {"fetch_tool", 120.0}, {"store_tool", 120.0},
+    {"arm_home", 60.0}, {"deliver", 180.0}, {"load_tool", 180.0}, {"assemble", 0.0}, {"support_tray", 0.0}};
+  double default_step_timeout_s = 120.0;    // 표에 없는 type
+  double module_silence_s = 5.0;            // 지금 단계 모듈의 ModuleState 가 이만큼 안 오면 실패 (꺼짐·끊김). 0 = 안 봄
+};
+
+// 모듈 상태 (ModuleState 요약). JobManager 는 지금 단계 모듈만 본다
+struct ModuleView
+{
+  int state = -1;                           // ModuleState.state (IDLE 0 RUNNING 1 WAITING 2 ERROR 3 PAUSED 4), -1 = 못 받음
+  std::string task_id, message;
+  double seen = -1.0;                       // 마지막으로 받은 시각
 };
 
 enum class JobStatus { Queued, Running, Succeeded, Failed, Canceled };
@@ -75,6 +91,7 @@ struct Job
   bool accepted = false;
   int tries = 0;
   double last_sent = 0.0;
+  double step_started = 0.0;                // 지금 단계를 처음 보낸 시각 (모듈이 PAUSED 인 동안은 뒤로 밀림)
   double wait_since = -1.0;                 // 칸 확인 기다림 시작
   std::string stage, message;
   std::vector<std::string> history;         // "mobile go_area(assembly) ✓" …
@@ -94,6 +111,8 @@ public:
   std::string submit(const Intent & in, double now);
   void on_event(const Event & ev, double now);
   void on_slots(const std::vector<std::string> & slot_tool, bool known, double now);
+  void on_module_state(const std::string & module, int state, const std::string & task_id,
+    const std::string & message, double now);
   void tick(double now);                    // 다시 보내기·기다림 시간 확인 (주기적으로)
 
   void set_on_job(OnJob f) {on_job_ = std::move(f);}
@@ -110,6 +129,8 @@ private:
   void send_step(Job & j, Cmd c, double now);
   void finish(Job & j, JobStatus st, const std::string & msg, double now);
   Cmd make(const Job & j, const std::string & module, const std::string & type) const;
+  void cancel_step(Job & j);                // 지금 단계 모듈에 cancel(target_task_id) (큐 밖 명령)
+  double step_limit(const std::string & type) const;
   int slot_of(const std::string & tool) const;
   int empty_slot() const;
   std::string new_id(double now);
@@ -124,6 +145,8 @@ private:
   std::string cur_;
   std::map<std::string, std::string> side_; // 큐 밖 명령 task_id → 설명 (confirm, cancel)
   std::vector<std::string> slot_tool_;
+  std::map<std::string, ModuleView> modules_;
+  double last_tick_ = -1.0;
   bool slots_known_ = false;
   int seq_ = 0;
 };

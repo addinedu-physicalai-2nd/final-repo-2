@@ -25,7 +25,14 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 - 단계 하나 = TaskCommand 하나. 그 단계의 `SUCCEEDED` 가 오면 다음 단계 (`go_area` SUCCEEDED = 도킹 완료, `deliver`·`load_tool` SUCCEEDED = 적재 완료)
 - `FAILED`·`REJECTED`·`CANCELED` 가 오면 그 작업은 끝 (실패/취소), 다음 작업 시작
 - `ACCEPTED` 가 `resend_s` 안에 안 오면 **같은 task_id** 로 다시 보냄 (모듈은 중복 무시), `resend_max` 번 넘으면 실패 "응답 없음"
-- 공구가 실려 있나: `/mobile/slots` (MobileSlotState, 모바일 위 카메라 확인). 받기 전에는 빈 칸으로 봄 → 오픈암을 거침
+- **ACCEPTED 뒤 시간 제한** (`step_timeout`, type 별 초): 넘기면 그 모듈에 `cancel(target_task_id)` 를 보내고 작업 실패 → 다음 작업. `support_tray`·`assemble` 처럼 사람이 끝내는 일은 0(제한 없음)
+- **모듈 상태 감시** (ModuleState, 모듈은 1 s 주기로 보냄): 지금 단계 모듈이
+  - `module_silence_s`(5 s) 넘게 상태를 안 보내면 실패 (꺼짐·끊김). 상태를 한 번도 안 보낸 모듈은 시간 제한만 적용
+  - 단계를 보낸 뒤 ERROR 를 보내면 바로 실패
+  - PAUSED (사람 확인·정지) 인 동안은 시간 제한을 세지 않음
+- **모바일 칸 장부** (공구가 실려 있나): 시작값 `mobile_slots_init` → `/mobile/slots`(모바일 위 카메라 확인)가 오면 그 값으로 바뀜.
+  모바일이 보내기 전까지는 main 이 직접 맞춤: `store_tool` 성공 → 그 칸 = 공구 (공구 모르면 `"?"` = 차 있음), `load_tool` 성공 → 그 칸 = 공구, `fetch_tool` 성공 → 빈 칸
+- 칸이 다 차 있으면 공구 작업은 오픈암으로 가지 않고 바로 실패 (실을 자리 없음)
 - 오픈암 적재 뒤: `slot_confirm_timeout_s` > 0 이면 `/mobile/slots` 에 그 공구가 보일 때까지 기다림, 0(기본)이면 실었다고 보고 바로 다음
 - task_id: `m<월일-시분초>-<번호>-<단계>` (켤 때 시각을 넣어 다시 켜도 안 겹침)
 - 이름(`deliver`, `load_tool`, `go_area` 의 area 값)은 main_service 쪽 제안. 모듈 담당이 바꾸면 `config/main_service.yaml` 과 `factory_interfaces/README.md` 를 같이 바꿈

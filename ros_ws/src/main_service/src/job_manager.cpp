@@ -59,6 +59,9 @@ JobManager::JobManager(JobConfig cfg, Send send, Log log)
 : cfg_(std::move(cfg)), send_(std::move(send)), log_(std::move(log)),
   slot_tool_(static_cast<size_t>(std::max(0, cfg_.n_slots)), "")
 {
+  if (!cfg_.slots_init.empty()) {
+    slot_tool_ = cfg_.slots_init;
+  }
 }
 
 std::string JobManager::new_id(double)
@@ -127,13 +130,7 @@ std::string JobManager::submit(const Intent & in, double now)
     }
     if (!cur_.empty()) {
       Job & j = jobs_.at(cur_);
-      if (!j.cur.task_id.empty()) {
-        Cmd c = make(j, j.cur.module_id, "cancel");
-        c.task_id = j.cur.task_id + "-x";
-        c.target_task_id = j.cur.task_id;
-        side_[c.task_id] = "cancel " + j.cur.task_id;
-        send_(c);
-      }
+      cancel_step(j);
       ++n;
       finish(j, JobStatus::Canceled, "멈춰", now);
     }
@@ -233,6 +230,7 @@ void JobManager::send_step(Job & j, Cmd c, double now)
   j.accepted = false;
   j.tries = 1;
   j.last_sent = now;
+  j.step_started = now;
   j.stage.clear();
   log_("  " + j.id + " → " + step_name(c) + " [" + c.task_id + "]");
   send_(c);
@@ -270,6 +268,9 @@ void JobManager::advance(Job & j, double now)
             return advance(j, now);
           }
           j.slot = empty_slot();
+          if (j.slot <= 0) {                               // 실을 자리가 없으면 오픈암까지 가 봐야 소용없음
+            return finish(j, JobStatus::Failed, "모바일 칸이 다 차서 " + j.tool + " 을 실을 수 없음", now);
+          }
           Cmd c = make(j, "mobile", "go_area");
           c.area = cfg_.openarm_area;
           return send_step(j, c, now);
@@ -319,6 +320,14 @@ void JobManager::advance(Job & j, double now)
     c.area = j.in.area;
     c.count = module == "assembly" ? j.count : 0;
     return send_step(j, c, now);
+  }
+  if (j.title == "store_tool") {                           // 사람이 공구를 칸에 넣음 → 장부 갱신
+    if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size())) {
+      slot_tool_[j.slot - 1] = j.tool.empty() ? "?" : j.tool;   // "?" = 뭔가 있음 (공구 모름) → 빈 칸으로 안 씀
+      log_("  장부: " + std::to_string(j.slot) + "번 칸 = " + slot_tool_[j.slot - 1]);
+    } else if (!j.tool.empty()) {
+      log_("  장부: " + j.tool + " 을 넣은 칸을 모름 (/mobile/slots 로 맞춰짐)");
+    }
   }
   finish(j, JobStatus::Succeeded, "", now);
 }
@@ -401,8 +410,38 @@ void JobManager::on_slots(const std::vector<std::string> & slot_tool, bool known
   }
 }
 
+void JobManager::cancel_step(Job & j)
+{
+  if (j.cur.task_id.empty()) {
+    return;
+  }
+  Cmd c = make(j, j.cur.module_id, "cancel");
+  c.task_id = j.cur.task_id + "-x";
+  c.target_task_id = j.cur.task_id;
+  side_[c.task_id] = "cancel " + j.cur.task_id;
+  send_(c);
+}
+
+void JobManager::on_module_state(const std::string & module, int state, const std::string & task_id,
+  const std::string & message, double now)
+{
+  ModuleView & v = modules_[module];
+  v.state = state;
+  v.task_id = task_id;
+  v.message = message;
+  v.seen = now;
+}
+
+double JobManager::step_limit(const std::string & type) const
+{
+  const auto it = cfg_.step_timeout_s.find(type);
+  return it == cfg_.step_timeout_s.end() ? cfg_.default_step_timeout_s : it->second;
+}
+
 void JobManager::tick(double now)
 {
+  const double dt = last_tick_ < 0.0 ? 0.0 : now - last_tick_;
+  last_tick_ = now;
   if (cur_.empty()) {
     return;
   }
@@ -410,7 +449,39 @@ void JobManager::tick(double now)
   if (j.wait_since >= 0.0 && now - j.wait_since > cfg_.slot_confirm_timeout_s) {
     return finish(j, JobStatus::Failed, "오픈암 적재 뒤 모바일 칸 확인이 안 옴", now);
   }
-  if (j.cur.task_id.empty() || j.accepted || now - j.last_sent < cfg_.resend_s) {
+  if (j.cur.task_id.empty()) {
+    return;
+  }
+  // 지금 단계 모듈 상태 (ModuleState 를 한 번이라도 받은 모듈만 판단: 아직 안 보내는 모듈은 시간 제한만 적용)
+  const auto mv = modules_.find(j.cur.module_id);
+  if (mv != modules_.end() && mv->second.seen >= 0.0) {
+    const ModuleView & v = mv->second;
+    if (cfg_.module_silence_s > 0.0 && now - v.seen > cfg_.module_silence_s) {
+      cancel_step(j);                                      // 혹시 살아 있으면 멈추게
+      return finish(j, JobStatus::Failed, j.cur.module_id + " 상태가 " +
+               std::to_string(static_cast<int>(now - v.seen)) + " s 동안 안 옴 (꺼짐·끊김)", now);
+    }
+    if (v.state == 3 && v.seen >= j.step_started) {        // ERROR (단계를 보낸 뒤에 받은 값만)
+      return finish(j, JobStatus::Failed, j.cur.module_id + " 오류" + (v.message.empty() ? "" : ": " + v.message), now);
+    }
+    if (v.state == 4) {                                    // PAUSED: 사람 확인·정지 중 → 시간 제한을 세지 않음
+      j.step_started += dt;
+      if (j.stage != "모듈 멈춤 (PAUSED)") {
+        j.stage = "모듈 멈춤 (PAUSED)";
+        log_("  " + j.cur.task_id + ": " + j.cur.module_id + " PAUSED → 시간 제한 멈춤");
+      }
+    }
+  }
+  if (j.accepted) {
+    const double limit = step_limit(j.cur.type);
+    if (limit > 0.0 && now - j.step_started > limit) {
+      cancel_step(j);
+      return finish(j, JobStatus::Failed, step_name(j.cur) + " 시간 초과 (" +
+               std::to_string(static_cast<int>(limit)) + " s)", now);
+    }
+    return;
+  }
+  if (now - j.last_sent < cfg_.resend_s) {
     return;
   }
   if (j.tries >= cfg_.resend_max) {

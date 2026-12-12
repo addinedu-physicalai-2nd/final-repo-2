@@ -30,8 +30,9 @@ const char * module_state_name(uint8_t s)
 }  // namespace
 
 FleetLinkManager::FleetLinkManager(rclcpp::Node & node, const std::vector<std::string> & modules,
-  OnEvent on_event, OnSlots on_slots, Log log, Clock clock)
-: node_(node), on_event_(std::move(on_event)), on_slots_(std::move(on_slots)), log_(std::move(log)),
+  OnEvent on_event, OnState on_state, OnSlots on_slots, Log log, Clock clock)
+: node_(node), on_event_(std::move(on_event)), on_state_(std::move(on_state)), on_slots_(std::move(on_slots)),
+  log_(std::move(log)),
   clock_(std::move(clock))
 {
   const auto latched = rclcpp::QoS(1).reliable().transient_local();
@@ -52,6 +53,7 @@ FleetLinkManager::FleetLinkManager(rclcpp::Node & node, const std::vector<std::s
         [this, m](const ModuleState & s) {
           mod_state_[m] = s;
           mod_seen_[m] = clock_();
+          on_state_(m, s.state, s.task_id, s.message);
         }));
   }
   subs_.push_back(node_.create_subscription<MobileSlotState>("/mobile/slots", latched,

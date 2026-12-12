@@ -65,6 +65,12 @@ public:
     cfg.slot_confirm_timeout_s = declare_parameter<double>("slot_confirm_timeout_s", cfg.slot_confirm_timeout_s);
     cfg.max_count = static_cast<int>(declare_parameter<int>("max_count", cfg.max_count));
     cfg.n_slots = static_cast<int>(declare_parameter<int>("mobile_slots", cfg.n_slots));
+    cfg.slots_init = declare_parameter<std::vector<std::string>>("mobile_slots_init", std::vector<std::string>{});
+    for (auto & [type, sec] : cfg.step_timeout_s) {            // yaml: step_timeout: {go_area: 180, ...}
+      sec = declare_parameter<double>("step_timeout." + type, sec);
+    }
+    cfg.default_step_timeout_s = declare_parameter<double>("step_timeout.default", cfg.default_step_timeout_s);
+    cfg.module_silence_s = declare_parameter<double>("module_silence_s", cfg.module_silence_s);
     cfg.id_prefix = "m" + clock_str("%m%d-%H%M%S") + "-";   // 다시 켜도 task_id 가 겹치지 않게 (모듈은 같은 id 를 무시)
     DBConfig dbc;
     dbc.enabled = declare_parameter<bool>("db_enabled", dbc.enabled);
@@ -88,6 +94,9 @@ public:
         [this](const Event & e) {
           db_->record_event(e);
           jm_->on_event(e, mono());
+        },
+        [this](const std::string & m, int st, const std::string & tid, const std::string & msg) {
+          jm_->on_module_state(m, st, tid, msg, mono());
         },
         [this](const std::vector<std::string> & slot_tool, bool known, int) {
           db_->record_slots(slot_tool, known);

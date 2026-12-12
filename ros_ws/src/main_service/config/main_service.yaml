@@ -11,6 +11,21 @@ main_service:
     slot_confirm_timeout_s: 0.0     # 오픈암 적재 뒤 /mobile/slots 확인 기다림 (s). 0 = 안 기다림 (모바일이 아직 안 보냄)
     max_count: 10
     mobile_slots: 2                 # 모바일 공구 칸 수 (/mobile/slots 를 받기 전 기본)
+    mobile_slots_init: ["", ""]     # 켤 때 모바일 칸 (예: ["driver", ""]). 모바일 yaml 과 같게. /mobile/slots 가 오면 그걸로 바뀜
+    # 단계 시간 제한 (모듈이 ACCEPTED 한 뒤 끝 이벤트까지, 초). 0 = 제한 없음 (사람이 '됐어'로 끝내는 일)
+    # 넘기면 그 모듈에 cancel 을 보내고 작업 실패 → 다음 작업. 모듈이 PAUSED 인 동안은 세지 않음
+    step_timeout:
+      go_area: 180.0
+      come_to_person: 120.0
+      fetch_tool: 120.0
+      store_tool: 120.0
+      arm_home: 60.0
+      deliver: 180.0
+      load_tool: 180.0
+      assemble: 0.0
+      support_tray: 0.0
+      default: 120.0
+    module_silence_s: 5.0           # 지금 단계 모듈의 ModuleState(1 s 주기)가 이만큼 안 오면 실패. 0 = 안 봄
     # 기록 (DBManager). 지금은 연결 코드가 없어 켜도 기록 없이 계속. 비밀번호는 환경변수 MAIN_DB_PASSWORD
     db_enabled: false
     db_host: 127.0.0.1

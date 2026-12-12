@@ -263,6 +263,145 @@ TEST(JobManager, StaleEventsIgnored)
   EXPECT_NE(r.jm.current(), nullptr);
 }
 
+TEST(JobManager, TimeoutAfterAccepted)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("come"), 0);
+  const std::string tid = r.last().task_id;
+  r.reply(ACCEPTED, 0.1);
+  r.jm.tick(60);
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Running);
+  r.jm.tick(121);                                  // come_to_person 제한 120 s
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Failed);
+  EXPECT_NE(r.jm.job(a)->message.find("시간 초과"), std::string::npos);
+  EXPECT_EQ(r.last().type, "cancel");              // 모듈에도 그만하라고 보냄
+  EXPECT_EQ(r.last().target_task_id, tid);
+}
+
+TEST(JobManager, TimeoutFreesQueue)
+{
+  Rig r;
+  r.jm.submit(say("come"), 0);
+  const std::string b = r.jm.submit(say("home"), 0);
+  r.reply(ACCEPTED, 0);
+  r.jm.tick(121);
+  EXPECT_EQ(r.jm.job(b)->status, JobStatus::Running);   // 막혀 있던 다음 작업이 시작됨
+  EXPECT_EQ(r.last().type, "arm_home");
+}
+
+TEST(JobManager, NoTimeoutForHumanEndedSteps)
+{
+  Rig r;
+  const std::string a = r.jm.submit(say("support"), 0);
+  r.reply(ACCEPTED, 0);
+  r.jm.tick(10000);
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Running);
+}
+
+TEST(JobManager, ModuleSilenceFails)
+{
+  Rig r;
+  r.jm.on_module_state("mobile", 1, "", "", 0);
+  const std::string a = r.jm.submit(say("come"), 0);
+  r.reply(ACCEPTED, 0);
+  r.jm.on_module_state("mobile", 1, r.last().task_id, "", 1);
+  r.jm.tick(4);
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Running);
+  r.jm.tick(6.5);                                  // 마지막 상태 1 s → 5 s 넘게 안 옴
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Failed);
+  EXPECT_NE(r.jm.job(a)->message.find("안 옴"), std::string::npos);
+}
+
+TEST(JobManager, ModuleNeverSeenUsesTimeoutOnly)
+{
+  Rig r;                                           // 상태를 아직 안 보내는 모듈 → 끊김 판단 안 함
+  const std::string a = r.jm.submit(say("come"), 0);
+  r.reply(ACCEPTED, 0);
+  r.jm.tick(30);
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Running);
+}
+
+TEST(JobManager, ModuleErrorFails)
+{
+  Rig r;
+  r.jm.on_module_state("assembly", 3, "", "옛날 오류", 0);
+  r.jm.submit(say("fetch_product", "", 1), 1);
+  r.ok(1);
+  const std::string id = r.jm.current()->id;
+  r.reply(ACCEPTED, 2);
+  r.jm.tick(2.5);                                  // 보내기 전에 받은 오류는 안 봄
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Running);
+  r.jm.on_module_state("assembly", 3, "", "그리퍼 오류", 3);
+  r.jm.tick(3.1);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
+  EXPECT_NE(r.jm.job(id)->message.find("그리퍼 오류"), std::string::npos);
+}
+
+TEST(JobManager, PausedStopsTheClock)
+{
+  Rig r;
+  r.jm.submit(say("fetch_product", "", 1), 0);
+  r.ok(0);                                         // assembly deliver (제한 180 s)
+  const std::string id = r.jm.current()->id;
+  r.reply(ACCEPTED, 0);
+  for (int t = 0; t <= 300; ++t) {                 // 300 s 동안 사람 확인 대기 (PAUSED)
+    r.jm.on_module_state("assembly", 4, r.last().task_id, "사람 확인", t);
+    r.jm.tick(t);
+  }
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Running);
+  for (int t = 301; t <= 400; ++t) {
+    r.jm.on_module_state("assembly", 1, r.last().task_id, "", t);
+    r.jm.tick(t);
+  }
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Running);   // 다시 센 시간 100 s < 180 s
+  for (int t = 401; t <= 500; ++t) {
+    r.jm.on_module_state("assembly", 1, r.last().task_id, "", t);
+    r.jm.tick(t);
+  }
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
+}
+
+TEST(JobManager, StoreUpdatesLedger)
+{
+  Rig r;
+  Intent in = say("store", "driver");
+  in.slot = 2;
+  r.jm.submit(in, 0);
+  EXPECT_EQ(r.last().type, "store_tool");
+  r.ok();
+  EXPECT_EQ(r.jm.slots()[1], "driver");
+  r.jm.submit(say("fetch", "driver"), 1);          // 넣어 둔 걸 다시 달라 → 오픈암 안 거침
+  EXPECT_EQ(r.last().type, "fetch_tool");
+  EXPECT_EQ(r.last().slot, 2);
+}
+
+TEST(JobManager, StoreSlotOnlyMarksOccupied)
+{
+  Rig r;
+  Intent in = say("store");
+  in.slot = 1;
+  r.jm.submit(in, 0);
+  r.ok();
+  EXPECT_EQ(r.jm.slots()[0], "?");
+  r.jm.submit(say("fetch", "axe"), 1);
+  r.ok(1);                                         // go_area(openarm)
+  EXPECT_EQ(r.last().type, "load_tool");
+  EXPECT_EQ(r.last().slot, 2);                     // "?" 칸은 빈 칸으로 안 씀
+}
+
+TEST(JobManager, FullSlotsRejectToolJob)
+{
+  JobConfig cfg;
+  cfg.slots_init = {"hammer", "axe"};
+  Rig r(cfg);
+  const std::string a = r.jm.submit(say("fetch", "driver"), 0);
+  EXPECT_TRUE(r.sent.empty());                     // 오픈암까지 안 감
+  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Failed);
+  r.jm.submit(say("fetch", "axe"), 0);             // 실린 공구는 그대로 됨
+  EXPECT_EQ(r.last().type, "fetch_tool");
+  EXPECT_EQ(r.last().slot, 2);
+}
+
 TEST(Json, ParsesPythonDumps)
 {
   const std::string js =

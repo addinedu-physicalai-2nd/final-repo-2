@@ -29,11 +29,13 @@ class FleetLinkManager
 public:
   using OnEvent = std::function<void (const Event &)>;
   using OnSlots = std::function<void (const std::vector<std::string> &, bool known, int product_count)>;
+  using OnState = std::function<void (const std::string & module, int state, const std::string & task_id,
+      const std::string & message)>;
   using Log = std::function<void (const std::string &)>;
   using Clock = std::function<double ()>;        // 단조 시계 (초)
 
   FleetLinkManager(rclcpp::Node & node, const std::vector<std::string> & modules,
-    OnEvent on_event, OnSlots on_slots, Log log, Clock clock);
+    OnEvent on_event, OnState on_state, OnSlots on_slots, Log log, Clock clock);
 
   void send(const Cmd & c);                       // JobManager 의 send 콜백
   std::string modules_json(double now) const;     // {"mobile":{state,task_id,...}|null, ...}
@@ -43,6 +45,7 @@ public:
 private:
   rclcpp::Node & node_;
   OnEvent on_event_;
+  OnState on_state_;
   OnSlots on_slots_;
   Log log_;
   Clock clock_;

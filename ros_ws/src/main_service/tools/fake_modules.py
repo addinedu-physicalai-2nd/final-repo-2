@@ -103,6 +103,9 @@ class FakeModules(Node):
                 if k >= 0:
                     self.slots[k] = c.tool
                 self.publish_slots()
+            if c.type == 'store_tool' and 0 < c.slot <= len(self.slots):   # 사람이 넣음 → 카메라 확인
+                self.slots[c.slot - 1] = c.tool or '?'
+                self.publish_slots()
             if c.type == 'fetch_tool' and c.tool in self.slots:
                 self.slots[self.slots.index(c.tool)] = ''
                 self.publish_slots()
