@@ -120,6 +120,9 @@ std::string JobManager::submit(const Intent & in, double now)
       q.status = JobStatus::Canceled;
       q.message = "멈춰 (시작 전 취소)";
       q.finished = now;
+      if (on_job_) {
+        on_job_(q);
+      }
       ++n;
     }
     if (!cur_.empty()) {
@@ -216,6 +219,9 @@ void JobManager::start_next(double now)
     Job & j = jobs_.at(cur_);
     j.status = JobStatus::Running;
     j.phase = 0;
+    if (on_job_) {
+      on_job_(j);
+    }
     advance(j, now);
   }
 }
@@ -326,6 +332,9 @@ void JobManager::finish(Job & j, JobStatus st, const std::string & msg, double n
   j.wait_since = -1.0;
   log_("작업 " + j.id + " " + status_name(st) + (msg.empty() ? "" : " — " + msg) +
     " (" + std::to_string(static_cast<int>(now - j.created)) + " s)");
+  if (on_job_) {
+    on_job_(j);
+  }
   if (cur_ == j.id) {
     cur_.clear();
   }
