@@ -30,15 +30,28 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 - task_id: `m<월일-시분초>-<번호>-<단계>` (켤 때 시각을 넣어 다시 켜도 안 겹침)
 - 이름(`deliver`, `load_tool`, `go_area` 의 area 값)은 main_service 쪽 제안. 모듈 담당이 바꾸면 `config/main_service.yaml` 과 `factory_interfaces/README.md` 를 같이 바꿈
 
+## 구조 (클래스)
+```
+main_node (MainNode: 네 객체를 만들고 콜백으로 잇기만 함, 50 ms 타이머)
+ ├─ ClientLinkManager  HTTP (사람·AI 쪽): POST /voice_intent 받기, GET /api/state 내보내기 (관제 UI 자리)
+ ├─ FleetLinkManager   ROS (로봇 쪽): 모듈별 TaskCommand 송신, TaskEvent·ModuleState·/mobile/slots·/assembly/tray 수신
+ ├─ JobManager         작업 큐·단계 진행 (ROS·HTTP 모름 → gtest)
+ └─ DBManager          기록 자리 (record_intent/command/event/job/slots). 지금은 꺼짐, MySQL 붙일 곳
+```
+ROS 를 아는 건 FleetLinkManager 와 MainNode(파라미터·타이머·로그)뿐이고, 판단(JobManager)·기록(DBManager)·HTTP(ClientLinkManager)는 ROS 를 모른다.
+
 ## 파일
 | 파일 | 하는 일 |
 |---|---|
-| `src/main_node.cpp` | ROS 연결 (모듈별 pub/sub), HTTP (`/voice_intent`, `/api/state`) |
-| `include/main_service/job_manager.hpp`, `src/job_manager.cpp` | 작업 큐·단계 진행 (ROS 없음 → gtest) |
-| `include/main_service/json.hpp` | VoiceIntent JSON 읽기 |
+| `src/main_node.cpp` | MainNode: 파라미터, 객체 연결, 타이머(의도 꺼내기 → submit, tick, 상태 JSON) |
+| `client_link_manager.hpp/.cpp` | HTTP 서버 (자기 스레드, 받은 의도는 줄에만 넣음), VoiceIntent JSON 읽기 |
+| `fleet_link_manager.hpp/.cpp` | 모듈별 pub/sub, 모듈 상태·조립 트레이 보관 |
+| `job_manager.hpp/.cpp` | 작업 큐·단계 진행, 다시 보내기, 멈춰 |
+| `db_manager.hpp/.cpp` | 기록 자리 (`db_enabled`, 비밀번호는 환경변수 `MAIN_DB_PASSWORD`) |
+| `include/main_service/json.hpp` | 작은 JSON 도우미 |
 | `test/test_job_manager.cpp` | 흐름·실패·다시 보내기·멈춰 시험 |
 | `tools/fake_modules.py` | 가짜 mobile·assembly·openarm (로봇 없이 시험) |
-| `config/main_service.yaml` | 포트, 도킹 장소 이름, 다시 보내기, 칸 확인 기다림 |
+| `config/main_service.yaml` | 포트, 도킹 장소 이름, 다시 보내기, 칸 확인 기다림, DB |
 
 ## 빌드·시험
 ```bash

@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace main_service
@@ -85,6 +86,7 @@ class JobManager
 public:
   using Send = std::function<void (const Cmd &)>;
   using Log = std::function<void (const std::string &)>;
+  using OnJob = std::function<void (const Job &)>;   // 작업이 시작·끝날 때 (DBManager 기록용)
 
   JobManager(JobConfig cfg, Send send, Log log);
 
@@ -93,6 +95,8 @@ public:
   void on_event(const Event & ev, double now);
   void on_slots(const std::vector<std::string> & slot_tool, bool known, double now);
   void tick(double now);                    // 다시 보내기·기다림 시간 확인 (주기적으로)
+
+  void set_on_job(OnJob f) {on_job_ = std::move(f);}
 
   std::string to_json() const;              // 관제·디버그용 상태
   const Job * current() const { return cur_.empty() ? nullptr : &jobs_.at(cur_); }
@@ -113,6 +117,7 @@ private:
   JobConfig cfg_;
   Send send_;
   Log log_;
+  OnJob on_job_;
   std::map<std::string, Job> jobs_;
   std::vector<std::string> order_;          // 만든 순서 (상태 보여 주기)
   std::deque<std::string> queue_;

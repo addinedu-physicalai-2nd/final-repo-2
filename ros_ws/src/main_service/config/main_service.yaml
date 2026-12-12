@@ -11,3 +11,9 @@ main_service:
     slot_confirm_timeout_s: 0.0     # 오픈암 적재 뒤 /mobile/slots 확인 기다림 (s). 0 = 안 기다림 (모바일이 아직 안 보냄)
     max_count: 10
     mobile_slots: 2                 # 모바일 공구 칸 수 (/mobile/slots 를 받기 전 기본)
+    # 기록 (DBManager). 지금은 연결 코드가 없어 켜도 기록 없이 계속. 비밀번호는 환경변수 MAIN_DB_PASSWORD
+    db_enabled: false
+    db_host: 127.0.0.1
+    db_port: 3306
+    db_name: factory
+    db_user: ""

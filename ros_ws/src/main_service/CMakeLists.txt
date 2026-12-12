@@ -12,18 +12,21 @@ find_package(rclcpp REQUIRED)
 find_package(factory_interfaces REQUIRED)
 find_package(Threads REQUIRED)
 
-# 작업 순서 로직 (ROS 없음 → gtest)
-add_library(job_manager STATIC src/job_manager.cpp)
+# ROS 없는 부분: 작업 순서(JobManager) + 기록 자리(DBManager) → gtest
+add_library(job_manager STATIC src/job_manager.cpp src/db_manager.cpp)
 target_include_directories(job_manager PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 set_target_properties(job_manager PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-add_executable(main_node src/main_node.cpp)
+add_executable(main_node
+  src/main_node.cpp
+  src/client_link_manager.cpp
+  src/fleet_link_manager.cpp)
 target_link_libraries(main_node job_manager Threads::Threads)
 ament_target_dependencies(main_node rclcpp factory_interfaces)
 # cpp-httplib (MIT, 헤더 하나) 경고는 끔
-set_source_files_properties(src/main_node.cpp PROPERTIES COMPILE_OPTIONS "-Wno-pedantic")
+set_source_files_properties(src/client_link_manager.cpp PROPERTIES COMPILE_OPTIONS "-Wno-pedantic")
 
 install(TARGETS main_node DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS tools/fake_modules.py DESTINATION lib/${PROJECT_NAME})
