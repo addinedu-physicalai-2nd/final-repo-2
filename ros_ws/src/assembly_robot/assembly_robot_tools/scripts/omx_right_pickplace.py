@@ -17,6 +17,11 @@
       플러그 1 집기 → M 위 → [Enter: 왼팔이 소켓 들고 M 에 있음] → 꽂기 → 깊이 확인
       → [r+Enter: 왼팔이 놓고 빠졌음] → 완성품 들기 → 완성품 5번 칸에 꽂기 → 놓기 → 홈
       완성품은 5 → 1 순서로 채움 (1축 가까이 돌아서 가는 길이 앞 번호 칸 위를 지나감)
+  python3 omx_right_pickplace.py --mode deliver --plan-only        # 배달 시험 경로만 검사
+  python3 omx_right_pickplace.py --mode deliver --step             # 완성품 1→5 차례로 집어서 deliver_drop 에서 놓기
+  python3 omx_right_pickplace.py --mode deliver --products 3       # 3번 칸만
+      티칭 product1~5_grip, deliver_drop 필요 (omx_teach_leader.py). 칸에서는 수직으로 쥐고 뽑은 뒤 드롭 자세까지 직선,
+      놓고 나서 다음 칸 위까지 직선. 완성품 들고 갈 때는 매달린 완성품 바닥까지 트레이(남은 칸은 차 있음) 충돌 검사
 칸 사이 이동: 칸 위로 수직 상승(공구를 수직으로 세움) → 1축에서 r_in(120 mm) 원으로 돌아서 → 목표 칸 위 → 수직 하강
 """
 import argparse
@@ -76,6 +81,21 @@ def load_teach(path):
     prods = [get(f'product{i}_place') for i in range(1, 6)]
     m = get('M_insert')
     return plugs, m, prods
+
+
+def load_deliver(path):
+    """배달 시험용 자세: product1~5_grip (완성품 트레이에서 쥔 자세), deliver_drop (빅핑키 트레이 위 놓는 자세)"""
+    import yaml
+    with open(path) as f:
+        data = yaml.safe_load(f)
+
+    def get(name):
+        e = data.get(name)
+        if e is None:
+            sys.exit(f'{path} 에 {name} 이 없음 (omx_teach_leader.py 로 티칭)')
+        return Pose(name, to_model([e['joints_rad'][j] for j in ARM]), e.get('gripper_rad'))
+
+    return [get(f'product{i}_grip') for i in range(1, 6)], get('deliver_drop')
 
 
 def unit(v):
@@ -315,6 +335,83 @@ def plan(args, verbose=True):
     return P, bad
 
 
+def straight_points(q_from, p_from, p_to, d0, d1, roll0, roll1, speed, step_t=0.1):
+    """직선 경로 (min-jerk). 공구 방향 d0 → d1, 손목 회전 roll0 → roll1 을 같이 바꿈. 반환 [(q, dt)], 검사용 점 목록"""
+    dist = float(np.linalg.norm(p_to - p_from))
+    T = max(0.6, 1.875 * dist / speed)
+    n = max(3, int(round(T / step_t)))
+    pts, cart, q = [], [], np.asarray(q_from, float)
+    for i in range(1, n + 1):
+        u = minjerk(i / n)
+        p = p_from + (p_to - p_from) * u
+        q, e, ang = ik(p, d_mix(d0, d1, u), q, roll0 + (roll1 - roll0) * u)
+        if e > 1e-3 or ang > 2.0:
+            raise RuntimeError(f'직선 경로 IK 실패 (r {polar(p)[0] * 1000:.0f}, z {p[2] * 1000:.0f} mm, '
+                               f'오차 {e * 1000:.1f} mm, {ang:.1f}°)')
+        pts.append((q, T / n)); cart.append(p)
+    return pts, cart
+
+
+def plan_deliver(args, P):
+    """배달 시험 경로 검사: 완성품 칸 위 → 수직으로 쥐고 들기 → (완성품 들고) 드롭 자세까지 직선 → 놓기 → 다음 칸 위까지 직선.
+    완성품은 args.products 순서로 꺼냄. 아직 안 꺼낸 칸은 차 있다고 보고, 플러그 트레이도 꽉 찼다고 봄"""
+    grips, drop = load_deliver(args.teach)
+    zp, zd = P['zones']
+    bad, issues = 0, set()
+    for p in grips + [drop]:
+        if not args.teach_tilt:
+            q, e, ang = ik(p.G, DOWN, p.q, p.roll)
+            if e < 1e-3 and ang < 2.0:
+                p.gd = DOWN
+            else:
+                print(f'  (참고) {p.name}: 수직으로 못 쥠 → 티칭 기울기 {p.tilt():.0f}° 그대로')
+    D = {'grips': grips, 'drop': drop, 'grip_up': []}
+    print(f'배달 시험: 완성품 {args.products} 순서, 완성품 들고 바닥까지 {args.product_below * 1000:.0f} mm')
+    for k, p in enumerate(grips):
+        try:
+            up, q = solve_up(p, args.transit_z, args.min_up)
+            D['grip_up'].append((up, q))
+            print(f'  {p.name:15s} r {polar(p.G)[0] * 1000:5.1f}  z {p.G[2] * 1000:5.1f} → 위 {up[2] * 1000:5.1f} mm  '
+                  f'티칭 기울기 {p.tilt():4.1f}°')
+        except RuntimeError as e:
+            D['grip_up'].append(None); bad += 1; issues.add(f'grip{k + 1}'); print(f'  !! {e}')
+    print(f'  deliver_drop    r {polar(drop.G)[0] * 1000:5.1f}  z {drop.G[2] * 1000:5.1f}  티칭 기울기 {drop.tilt():4.1f}° '
+          f'(칸 위에서 직선으로 감)')
+    zp.occ = [True] * 5
+    zd.occ = [True] * 5
+    q_prev = None                                            # None: 홈에서 출발
+    for n in args.products:
+        k = n - 1
+        gu = D['grip_up'][k]
+        if gu is None:
+            continue
+        try:
+            if q_prev is None:                               # 홈 → 칸 위 (빈손, 관절 이동)
+                ok, zn, pt = joint_path_ok(P['home'], gu[1], 0, [zp, zd], {zd.name: (k,)})
+            else:                                            # 드롭 → 칸 위 (빈손, 직선)
+                _, cart = straight_points(q_prev, drop.G, gu[0], drop.gd, DOWN, drop.roll, grips[k].roll, args.deliver_speed)
+                ok, zn, pt = cart_path_ok(cart, 0, [zp, zd], {zd.name: (k,)})
+            if not ok:
+                bad += 1; issues.add(f'grip{n}'); print(f'  !! → {grips[k].name} 위 (빈손): {zn} 지남 {np.round(pt * 1000)} mm')
+            zd.occ[k] = False                                # 꺼냄
+            pts, cart = straight_points(gu[1], gu[0], drop.G, DOWN, drop.gd, grips[k].roll, drop.roll, args.deliver_speed)
+            ok, zn, pt = cart_path_ok(cart, args.product_below, [zp, zd])
+            if not ok:
+                bad += 1; issues.add(f'grip{n}'); print(f'  !! {grips[k].name} 위 → 드롭 (완성품 들고): {zn} 지남 {np.round(pt * 1000)} mm')
+            q_prev = pts[-1][0]
+        except RuntimeError as e:
+            bad += 1; issues.add(f'grip{n}'); print(f'  !! {grips[k].name}: {e}')
+            q_prev = drop.q
+    if q_prev is not None:
+        ok, zn, pt = joint_path_ok(q_prev, P['home'], 0, [zp, zd])
+        if not ok:
+            bad += 1; issues.add('drop'); print(f'  !! 드롭 → 홈: {zn} 지남 {np.round(pt * 1000)} mm')
+    print('배달 경로 검사 ' + ('OK' if bad == 0 else f'문제 {bad}건'))
+    P['deliver'] = D
+    P.setdefault('issues', set()).update(issues)
+    return bad
+
+
 # ---------------------------------------------------------------- 실행
 def run(args, P):
     import rclpy
@@ -491,6 +588,39 @@ def run(args, P):
                 time.sleep(args.hold)
                 place_back(n - 1)
             node.joint_move(P['home'], '홈으로', 0)
+        elif args.mode == 'deliver':
+            D = P['deliver']
+            drop = D['drop']
+            g_miss_p = min(g.grip for g in D['grips']) - args.miss_margin
+            zones[1].occ = [True] * 5                 # 완성품 트레이: 아직 안 꺼낸 칸은 차 있음
+            at_drop = False                            # False: 홈에서 출발
+            for n in args.products:
+                k = n - 1
+                gp, (up, q_up) = D['grips'][k], D['grip_up'][k]
+                print(f'\n=== {gp.name} → 드롭 ===')
+                if not at_drop:
+                    node.joint_move(q_up, f'{gp.name} 위로', 0)
+                else:
+                    pts, _ = straight_points(node.arm_cmd, drop.G, up, drop.gd, DOWN, float(node.arm_cmd[4]), gp.roll,
+                                             args.deliver_speed)
+                    node.send([(q, None, dt) for q, dt in pts], f'{gp.name} 위로 (직선)')
+                node.gripper(g_open, '그리퍼 열기')
+                zones[1].occ[k] = False
+                node.line(gp, up, gp.G, args.slow_speed, f'{gp.name} 내려가기', settle=True, d0=DOWN, d1=gp.gd)
+                node.gripper(args.g_close, '쥐기', dt=1.0)
+                _, g = node.q_now()
+                if g < g_miss_p:
+                    node.gripper(g_open, '열기')
+                    node.line(gp, gp.G, up, args.slow_speed, '위로', d1=DOWN)
+                    raise RuntimeError(f'{gp.name}: 못 잡음 (그리퍼 {g:.3f} < {g_miss_p:.3f}). 칸이 비었거나 위치가 어긋남')
+                node.line(gp, gp.G, up, args.slow_speed, f'{gp.name} 들어올리기 (수직)', d1=DOWN)
+                pts, _ = straight_points(node.arm_cmd, up, drop.G, DOWN, drop.gd, float(node.arm_cmd[4]), drop.roll,
+                                         args.deliver_speed)
+                node.send([(q, None, dt) for q, dt in pts], '드롭 자세로 (완성품 들고, 직선)', settle=True)
+                node.gripper(g_open, '떨어뜨리기')
+                time.sleep(args.hold)
+                at_drop = True
+            node.joint_move(P['home'], '홈으로', 0)
         else:
             i, k = args.plug - 1, args.product - 1
             print(f'\n=== {plugs[i].name} → M 꽂기 → product{k + 1} ===')
@@ -543,7 +673,11 @@ def run(args, P):
 def build_parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('--teach', default='teach_right.yaml')
-    ap.add_argument('--mode', choices=['lift', 'cell'], default='lift')
+    ap.add_argument('--mode', choices=['lift', 'cell', 'deliver'], default='lift')
+    ap.add_argument('--products', type=int, nargs='*', default=[1, 2, 3, 4, 5],
+                    help='deliver: 꺼낼 완성품 칸 순서 (product*_grip → deliver_drop)')
+    ap.add_argument('--deliver-speed', type=float, default=0.25,
+                    help='deliver: 칸 위 ↔ 드롭 직선 최고 속도 (m/s, 배율 안 곱함, arm_node deliver_speed 와 같게)')
     ap.add_argument('--plan-only', action='store_true')
     ap.add_argument('--step', action='store_true', help='동작마다 Enter')
     ap.add_argument('--plugs', type=int, nargs='*', default=[1, 2, 3, 4, 5], help='lift: 집어볼 플러그 칸')
@@ -615,18 +749,25 @@ def main():
     if not args.plan_only and not args.no_domain_check and dom != str(args.domain):
         sys.exit(f'정지: ROS_DOMAIN_ID={dom} (오른팔은 {args.domain}). export ROS_DOMAIN_ID={args.domain} 후 다시 실행')
     print(f'완성품: 쥔 점 아래로 {args.product_below * 1000:.0f} mm (M_insert 높이 기준)')
-    P, bad = plan(args)
+    P, bad = plan(args, verbose=(args.mode != 'deliver'))
+    if args.mode == 'deliver':
+        bad += plan_deliver(args, P)
     if args.plan_only:
         return
     if bad:                                          # 이번 실행에 쓰는 칸에 문제가 있을 때만 멈춤
-        use = {'general'} | ({f'plug{args.plug}', f'product{args.product}'} if args.mode == 'cell'
-                             else {f'plug{n}' for n in args.plugs})
+        if args.mode == 'deliver':
+            use = {'general', 'drop'} | {f'grip{n}' for n in args.products}
+        elif args.mode == 'cell':
+            use = {'general', f'plug{args.plug}', f'product{args.product}'}
+        else:
+            use = {'general'} | {f'plug{n}' for n in args.plugs}
         hit = sorted(P['issues'] & use)
         if hit:
             print(f'정지: 이번에 쓰는 항목에 경로 문제 {hit}')
             return
         print(f'(참고) 문제는 {sorted(P["issues"])} 에만 있음 → 이번 실행(' +
-              (f'plug{args.plug} → product{args.product}' if args.mode == 'cell' else f'plugs {args.plugs}') + ') 은 진행')
+              (f'plug{args.plug} → product{args.product}' if args.mode == 'cell'
+               else f'products {args.products}' if args.mode == 'deliver' else f'plugs {args.plugs}') + ') 은 진행')
     run(args, P)
 
 

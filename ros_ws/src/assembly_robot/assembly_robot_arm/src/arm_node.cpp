@@ -77,6 +77,7 @@ public:
     c.r_transit_z = declare_parameter("r_transit_z", c.r_transit_z);
     c.r_in = declare_parameter("r_in", c.r_in);
     c.left_socket_bottom = declare_parameter("left_socket_bottom", c.left_socket_bottom);
+    c.deliver_speed = declare_parameter("deliver_speed", c.deliver_speed);
     const double gml = declare_parameter("g_min_l", -1.0);       // 음수 = 없음
     c.g_min_l = gml < -0.5 ? std::nullopt : std::optional<double>(gml);
     c.g_min_r = declare_parameter("g_min_r", 0.0);
@@ -276,6 +277,24 @@ private:
         throw std::runtime_error("place_near 는 오른팔");
       }
       place_near(idx(g.slot) + 1, g.filled, g.slot2 >= 1 ? std::optional<int>(idx(g.slot2)) : std::nullopt);
+    } else if (g.pose == "deliver_pick" || g.pose == "deliver_drop") {
+      if (!R || L) {
+        throw std::runtime_error(g.pose + " 는 오른팔");
+      }
+      std::array<bool, 5> filled{{true, true, true, true, true}};
+      for (size_t i = 0; i < 5 && i < g.filled.size(); ++i) {
+        filled[i] = g.filled[i];
+      }
+      sag_r_->begin();
+      if (g.pose == "deliver_pick") {
+        filled[idx(g.slot)] = true;               // 꺼낼 칸은 차 있음
+        skills_->deliver_pick(idx(g.slot), *sag_r_, filled, left_->cmd_or_js());
+      } else {
+        if (g.slot >= 1) {
+          filled[idx(g.slot)] = false;            // 방금 꺼낸 칸
+        }
+        skills_->deliver_drop(*sag_r_, filled, g.slot2 >= 1 ? idx(g.slot2) : -1, left_->cmd_or_js());
+      }
     } else if (g.pose == "join_left") {
       res.held_slot = join_left();
     } else if (g.pose == "left_prepick") {   // 왼팔만 다음 소켓 미리 집기 시작 (백그라운드). 결과는 join_left

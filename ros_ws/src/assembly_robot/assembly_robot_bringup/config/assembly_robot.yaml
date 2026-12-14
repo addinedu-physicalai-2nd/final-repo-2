@@ -26,6 +26,7 @@ arm_node:
     pull_lift: 0.020                     # 소켓 쥔 뒤 수직으로 드는 높이 m (원본 0.012, 트레이 턱 걸림 줄이기)
     ik_fast: 2.2                         # 공중 이동 속도 배율
     ik_speed: 1.5                        # 닿는 구간 속도 배율
+    deliver_speed: 0.25                  # 배달: 완성품 칸 위 ↔ 드롭 직선 최고 속도 (m/s, 배율 안 곱함)
     g_open_l: 0.28
     g_open_r: 0.88
     g_miss_l: 0.06

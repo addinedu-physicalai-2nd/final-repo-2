@@ -67,6 +67,8 @@ struct CellConfig
   double plug_below = 0.015, plug_top = 0.012, product_top = 0.012, zone_r = 0.025;
   double left_socket_bottom = 0.0675;
   bool teach_tilt = false;
+  // 배달: 완성품 칸 위 ↔ deliver_drop 직선 최고 속도 (m/s, 배율 안 곱함). 칸에서 수직 집기는 slow_speed
+  double deliver_speed = 0.25;
 };
 
 // ---------------------------------------------------------------- 티칭
@@ -143,6 +145,10 @@ struct CellPlan
   RightParams ra_place;                // 완성품 들고 갈 때 (이동 높이·원 반지름을 녹화와 같게)
   std::vector<TrayZone> zones_place;   // 완성품 트레이 +place_zone_margin
   Vec3 insert_E;       // 결합 기준: 오른팔 손끝 - 왼팔 손끝 (티칭)
+  // 배달 (티칭에 product1~5_grip, deliver_drop 이 있을 때만)
+  std::vector<RightPose> pgrips;                 // 완성품 트레이에서 쥔 자세
+  std::vector<std::optional<UpPose>> pgrip_up;   // 그 칸 위 (수직으로 뽑아 올린 점)
+  std::optional<RightPose> drop;                 // 빅핑키 트레이 위 놓는 자세
 
   Vec5 to_model(const Vec5 & raw) const {return raw + off;}
   Vec5 to_raw(const Vec5 & model) const {return model - off;}
@@ -230,6 +236,13 @@ public:
     const std::vector<TrayZone> & zones, const RightParams * ra = nullptr);
   // 완성품: 목표 칸(1~5) 위까지 오른팔 경로. filled = 지금 차 있는 칸 (목표 칸은 false)
   PlaceNearPlan plan_place_near(int target, const std::array<bool, 5> & filled, const Vec5 & cur_right_raw);
+  // 배달: 완성품 칸 k(0~4) 위로 가서 수직으로 쥐고 뽑아 올림 (칸 위에서 끝). filled = 지금 차 있는 칸 (k 포함)
+  void deliver_pick(int k, ArmIface & arm, const std::array<bool, 5> & filled,
+    const std::optional<Vec5> & other_q = std::nullopt);
+  // 배달: 완성품 든 채 드롭 자세까지 직선 → 놓기 → next(0~4) 칸 위까지 직선 (-1 이면 ready_R).
+  // filled = 지금 차 있는 칸 (방금 꺼낸 칸은 false)
+  void deliver_drop(ArmIface & arm, const std::array<bool, 5> & filled, int next,
+    const std::optional<Vec5> & other_q = std::nullopt);
   // 왼팔 경로가 오른팔 자세들과 떨어진 최소 거리
   double min_distance(const std::vector<Vec5> & left_q, const std::vector<Vec5> & right_raw) const;
   // 왼팔 당겨오기 (pull_route)

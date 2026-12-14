@@ -5,6 +5,7 @@
   robot_cli state                                 # mission 상태 한 번
   robot_cli slots                                 # 탑캠 칸 판정
   robot_cli arm <left|right|both> <pose> [slot] [slot2]   # 예: arm both pick 1 1 / arm right grip open
+                                                  #     arm right deliver_pick 5 / arm right deliver_drop 5 4 (5 놓고 4 위로, -1 이면 ready_R)
   robot_cli policy <combine|place> [target]       # 정책 한 단계
   robot_cli release                               # 결합 중 왼팔 놓기 강제 (o 키)
   robot_cli open right|left                       # 그리퍼 열기 (끼인 부품 빼기, 멈춘 상태에서만)
