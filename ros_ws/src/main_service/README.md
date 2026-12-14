@@ -17,7 +17,7 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 | 부품 두 개 가져와 | `fetch_product` (count) | mobile `go_area(area=assembly)` → assembly `deliver(count)` → mobile `come_to_person` |
 | 드라이버 가져와 | `fetch` (tool) | 모바일 칸에 실려 있으면 mobile `fetch_tool(tool, slot)` |
 | | | 없으면 mobile `go_area(area=openarm)` → openarm `load_tool(tool, 빈 칸)` → mobile `fetch_tool(tool, slot)` |
-| 1번 칸에 넣어줘 · 받쳐줘 · 제자리로 · 이리 와 · A구역으로 가 | `store` `support` `home` `come` `go` | mobile `store_tool` `support_tray` `arm_home` `come_to_person` `go_area` 한 단계 |
+| 1번 칸에 넣어줘 · 드라이버 받아줘 · 받쳐줘 · 제자리로 · 이리 와 · 작업장으로 와 | `store` `support` `home` `come` `go` | mobile `store_tool` `support_tray` `arm_home` `come_to_person` `go_area(workspace)` 한 단계 (말로 가는 구역은 작업장뿐) |
 | 됐어 | `done` | mobile `confirm` **바로** (큐 안 거침: 받쳐 주기 같은 하던 일을 끝내는 말) |
 | 멈춰 | `stop` | 지금 단계 모듈에 `cancel(target_task_id)` + 기다리는 작업 모두 취소 |
 | (모르는 말) | `unknown` | 무시 (로그만) |

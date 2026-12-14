@@ -190,8 +190,8 @@ std::string JobManager::submit(const Intent & in, double now)
         log_("모바일이 하지 않는 명령이라 무시: " + a);
         return "";
       }
-      if (a == "go" && in.area.empty()) {
-        log_("장소가 없어 무시: \"" + in.text + "\"");
+      if (a == "go" && std::find(cfg_.go_areas.begin(), cfg_.go_areas.end(), in.area) == cfg_.go_areas.end()) {
+        log_("말로 갈 수 있는 구역이 아니라 무시 (area \"" + in.area + "\"): \"" + in.text + "\"");
         return "";
       }
       if (a == "store" && in.tool.empty() && in.slot <= 0) {

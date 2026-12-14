@@ -52,6 +52,7 @@ struct JobConfig
   std::string id_prefix = "c";              // task_id 앞부분. main_node 가 켤 때 시각으로 정함 (다시 켜도 task_id 가 안 겹치게)
   std::string assembly_area = "assembly";   // 모바일 go_area 의 area: 조립 셀 앞 도킹
   std::string openarm_area = "openarm";     // 모바일 go_area 의 area: 오픈암 앞 도킹
+  std::vector<std::string> go_areas = {"workspace"};   // 사람이 말로 부르는 구역 ("작업장으로 와"). assembly·openarm 은 main 이 작업 순서로만
   double resend_s = 1.0;                    // ACCEPTED 가 안 오면 같은 task_id 로 다시 보내는 간격
   int resend_max = 5;                       // 이만큼 보내도 ACCEPTED 가 없으면 작업 실패 (모듈 꺼짐)
   double slot_confirm_timeout_s = 0.0;      // 오픈암 적재 뒤 모바일 칸 확인(MobileSlotState) 기다림. 0 = 안 기다림

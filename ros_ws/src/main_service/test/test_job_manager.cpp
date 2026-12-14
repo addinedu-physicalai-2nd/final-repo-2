@@ -494,3 +494,17 @@ TEST(JobManager, HoldWhileModulePaused)           // 멈춰 뒤 모바일 PAUSED
   r.ok(32.0);
   EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
 }
+
+TEST(JobManager, GoOnlyToWorkspace)               // 말로 부르는 구역은 작업장(workspace) 뿐
+{
+  Rig r;
+  Intent g = say("go");
+  g.area = "workspace";
+  EXPECT_EQ(r.jm.submit(g, 0), "G1");
+  EXPECT_EQ(r.last().type, "go_area");
+  EXPECT_EQ(r.last().area, "workspace");
+  g.area = "assembly";                                     // 작업 순서용 구역은 말로 못 보냄
+  EXPECT_EQ(r.jm.submit(g, 0), "");
+  g.area = "";
+  EXPECT_EQ(r.jm.submit(g, 0), "");
+}
