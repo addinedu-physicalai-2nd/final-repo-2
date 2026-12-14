@@ -466,3 +466,31 @@ TEST(JobManager, StoreToolPicksEmptySlot)         // 칸을 안 말한 넣어줘
   EXPECT_EQ(r.last().type, "fetch_tool");
   EXPECT_EQ(r.last().slot, 2);
 }
+
+TEST(JobManager, HoldWhileModulePaused)           // 멈춰 뒤 모바일 PAUSED: 새 작업은 보내지 않고 기다림, 제자리로는 바로, 풀리면 보냄
+{
+  JobConfig cfg;
+  cfg.slots_init = {"driver", ""};
+  Rig r(cfg);
+  r.jm.on_module_state("mobile", 4, "", "멈춘 작업: confirm 또는 arm_home", 0);
+  const size_t n0 = r.sent.size();
+  const std::string id = r.jm.submit(say("store", "spanner"), 0);
+  EXPECT_EQ(r.sent.size(), n0);                            // 안 보냄
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Running);
+  for (double t = 0.5; t < 30.0; t += 0.5) {
+    r.jm.on_module_state("mobile", 4, "", "", t);
+    r.jm.tick(t);                                          // 기다리는 동안 실패·다시 보내기 없음
+  }
+  EXPECT_EQ(r.sent.size(), n0);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Running);
+  r.jm.submit(say("home"), 30.0);                          // 제자리로 = 정리: 큐 안 거치고 바로
+  ASSERT_EQ(r.sent.size(), n0 + 1);
+  EXPECT_EQ(r.last().type, "arm_home");
+  r.jm.on_module_state("mobile", 0, "", "", 31.0);         // 정리 끝 → IDLE
+  r.jm.tick(31.0);
+  ASSERT_EQ(r.sent.size(), n0 + 2);
+  EXPECT_EQ(r.last().type, "store_tool");
+  EXPECT_EQ(r.last().slot, 2);
+  r.ok(32.0);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+}

@@ -159,6 +159,14 @@ std::string JobManager::submit(const Intent & in, double now)
       send_(c);
       return c.task_id;
     }
+    if (a == "home" && module_paused("mobile")) {    // 멈춘 뒤 '제자리로' = 정리: 큐(멈춤으로 막혀 있음)를 안 거치고 바로
+      j.id = !cur_.empty() ? cur_ : !order_.empty() ? order_.back() : std::string();
+      Cmd c = make(j, "mobile", "arm_home");
+      side_[c.task_id] = "arm_home (멈춤 정리)";
+      log_("바로 보냄: " + step_name(c) + " [" + c.task_id + "] (모바일 PAUSED)");
+      send_(c);
+      return c.task_id;
+    }
     if (a == "fetch_product") {
       j.kind = "product";
       kind = "D";
@@ -241,6 +249,14 @@ void JobManager::send_step(Job & j, Cmd c, double now)
 {
   ++j.step_no;                                       // task_id 는 make 에서 (명령마다 새 번호)
   j.cur = c;
+  if (module_paused(c.module_id)) {                  // 멈춰 뒤 모듈이 PAUSED: 보내면 거절됨 → 됐어·제자리로 정리될 때까지 기다림
+    j.held = true;
+    j.accepted = false;
+    j.stage = c.module_id + " 멈춤 정리 기다림 (됐어 / 제자리로)";
+    log_("  " + j.id + " → " + step_name(c) + ": " + c.module_id + " PAUSED → 풀리면 보냄");
+    return;
+  }
+  j.held = false;
   j.accepted = false;
   j.tries = 1;
   j.last_sent = now;
@@ -432,6 +448,10 @@ void JobManager::on_slots(const std::vector<std::string> & slot_tool, bool known
 
 void JobManager::cancel_step(Job & j)
 {
+  if (j.held) {                                            // 아직 안 보낸 단계: 모듈에 보낼 취소 없음
+    j.held = false;
+    return;
+  }
   if (j.cur.task_id.empty()) {
     return;
   }
@@ -449,6 +469,12 @@ void JobManager::on_module_state(const std::string & module, int state, const st
   v.task_id = task_id;
   v.message = message;
   v.seen = now;
+}
+
+bool JobManager::module_paused(const std::string & module) const
+{
+  const auto it = modules_.find(module);
+  return it != modules_.end() && it->second.seen >= 0.0 && it->second.state == 4;   // ModuleState.PAUSED
 }
 
 double JobManager::step_limit(const std::string & type) const
@@ -469,6 +495,14 @@ void JobManager::tick(double now)
     return finish(j, JobStatus::Failed, "오픈암 적재 뒤 모바일 칸 확인이 안 옴", now);
   }
   if (j.cur.task_id.empty()) {
+    return;
+  }
+  if (j.held) {                                            // PAUSED 로 미뤄 둔 단계: 풀리면 그때 보냄
+    if (!module_paused(j.cur.module_id)) {
+      log_("  " + j.cur.module_id + " PAUSED 풀림 → " + j.id + " 보냄");
+      --j.step_no;
+      return send_step(j, j.cur, now);
+    }
     return;
   }
   // 지금 단계 모듈 상태 (ModuleState 를 한 번이라도 받은 모듈만 판단: 아직 안 보내는 모듈은 시간 제한만 적용)

@@ -89,6 +89,7 @@ struct Job
   int count = 1;
   Cmd cur;                                  // 지금 단계 명령 (task_id 가 "" 면 단계 없음)
   bool accepted = false;
+  bool held = false;                        // 모듈이 PAUSED 라 아직 안 보낸 단계 (풀리면 보냄)
   int tries = 0;
   double last_sent = 0.0;
   double step_started = 0.0;                // 지금 단계를 처음 보낸 시각 (모듈이 PAUSED 인 동안은 뒤로 밀림)
@@ -133,6 +134,7 @@ private:
   Cmd make(const Job & j, const std::string & module, const std::string & type);
   void cancel_step(Job & j);                // 지금 단계 모듈에 cancel(target_task_id) (큐 밖 명령)
   double step_limit(const std::string & type) const;
+  bool module_paused(const std::string & module) const;
   int slot_of(const std::string & tool) const;
   int empty_slot() const;
   std::string new_task_id();               // 모듈 명령 이름: <id_prefix><번호>. 명령마다 하나 (단계·됐어·취소 모두)
