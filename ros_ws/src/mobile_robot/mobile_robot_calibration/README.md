@@ -5,7 +5,7 @@
 
 | 명령 | 하는 일 | 결과 |
 |---|---|---|
-| `ros2 run mobile_robot_calibration give_setup` | 팔 높이 위·아래 한계 (키보드 w/x 꾹, Enter). **예전 팔 서버에서만** (`robot arm_backend:=lerobot`, 그 전에 `pan_front.py --undo`) | `~/tray_seq.json` |
+| `ros2 run mobile_robot_calibration give_setup` | 팔 높이 위·아래 한계. 팔 노드(기본): w/x 한 번 = 한 칸(5%, 팔꿈치 약 3°), Enter 로 위·아래 저장, 처음 한계(`give_limits_outer`) 바깥 금지, 걸려 멈추면 한 칸 되돌아옴 (12-14). 예전 팔 서버: w/x 꾹 | `~/tray_seq.json` |
 | `ros2 run mobile_robot_calibration give_sweep` | 손 높이 ↔ 팔 자세 매핑 + 건넴 거리 D (정면, 음성 안내, 키보드 없음) | `~/give_grid.json` |
 | `ros2 run mobile_robot_calibration reach_measure` | 건넴 자리에서 몸이 화면에 보이는지·흔들림 측정 | `~/handover_logs/` |
 | `ros2 run mobile_robot_calibration pull_probe` | 당김 감지용 위치·전류 기록 | `~/handover_logs/` |

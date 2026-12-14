@@ -1,7 +1,15 @@
 """건네기 1단계: 팔이 손을 따라갈 위·아래 끝(로봇 한계)을 정한다. 손은 필요 없음 → 노트북 앞에서 키보드로.
 2단계(손 높이 매핑)는 give_sweep (정면에 서서, 키보드 없이).
 
-  ros2 run mobile_robot_calibration give_setup          # robot hand_give:=true 가 켜져 있고, 팔은 home, 공구는 빼 둠
+  ros2 run mobile_robot_calibration give_setup          # robot 이 켜져 있고, 팔은 home, 공구는 빼 둠
+
+팔 노드(ros2_control, 기본) — 한 칸씩 (12-14)
+  w = 한 칸 위   x = 한 칸 아래   Enter = 지금 높이 저장 (1번째 위 끝, 2번째 아래 끝)   q = 그만
+  한 칸 = 기존 위·아래 사이의 5% (팔꿈치 약 3°). 팔꿈치·손목을 같이 움직여 그리퍼 각도 유지 (give_sweep 과 같은 선).
+  **처음 정한 위·아래(give_limits_outer) 바깥으로는 안 감.** 움직이다 걸려 멈추면(카메라 선이 당김 등) 한 칸 되돌아옴.
+  12-14: 그리퍼 카메라 선이 맨 위에서 팽팽해져 팔 제어기가 멈춤 → 선이 당기기 전 높이를 위 끝으로.
+
+예전 팔 서버(robot arm_backend:=lerobot) — 꾹 눌러 연속 (아래 설명)
 
 조작 (팔이 건넴 자세로 간 뒤)
   w 꾹  위로      x 꾹  아래로      떼면  멈춤      Enter  저장      r  위아래 반대      q  그만
@@ -118,10 +126,174 @@ def save_limits(d, top_q, bottom_q):
     return d
 
 
+STEP_F = 0.05           # 한 칸 (팔 노드 모드)
+
+
+def outer_limits(d):
+    """한 칸씩 움직일 선의 양 끝 = 처음 정한 위·아래 (한 번 좁혀도 다시 넓힐 수 있게 따로 둠)."""
+    lim = d.get('give_limits_outer') or d.get('give_limits')
+    if not lim or len(lim) != 2:
+        raise ValueError('give_limits 가 없습니다 (예전 팔 서버로 처음 한계를 정해야 함)')
+    return lim[0]['q'], lim[1]['q']
+
+
+def f_of(q, top, bottom):
+    """지금 자세 → 선 위 위치 f (0 = 위 끝, 1 = 아래 끝, 팔꿈치 기준, 범위 안으로)."""
+    span = bottom[JOINT] - top[JOINT]
+    if abs(span) < 1e-6:
+        return 0.0
+    return min(1.0, max(0.0, (q[JOINT] - top[JOINT]) / span))
+
+
+def next_f(f, key, step=STEP_F):
+    """w = 위로 한 칸, x = 아래로 한 칸. 끝에서 더는 안 감 (None)."""
+    n = round(f - step, 3) if key == 'w' else round(f + step, 3) if key == 'x' else f
+    n = min(1.0, max(0.0, n))
+    return None if abs(n - f) < 1e-9 else n
+
+
+def save_step_limits(d, f_top, f_bot):
+    """저장한 두 f → 새 give_limits (처음 한계는 give_limits_outer 로 남김). 문제가 있으면 ValueError."""
+    from mobile_robot_calibration.give_sweep import lerp_pose
+    top, bottom = outer_limits(d)
+    if f_bot - f_top < 2 * STEP_F - 1e-9:
+        raise ValueError(f'위({f_top:.0%})가 아래({f_bot:.0%})보다 두 칸 이상 위여야 합니다')
+    d2 = dict(d)
+    d2['give_limits_outer'] = d.get('give_limits_outer') or d['give_limits']
+    d2['give_limits'] = [{'q': {**lerp_pose(top, bottom, f), 'gripper': 47.0}, 'slow': True} for f in (f_top, f_bot)]
+    return d2
+
+
 def status_line(elbow, dr, up, hv):
     arrow = '▲위' if dr and dr == up else '▼아래' if dr else '■'
     e = '  -  ' if elbow is None or (isinstance(elbow, float) and math.isnan(elbow)) else f'{elbow:6.1f}'
     return f'  팔꿈치 {e}  {arrow}  ' + ('손 없음' if hv is None else f'손 y={hv:.0f}')
+
+
+# ---------- 실행: 팔 노드(한 칸씩) ----------
+def run_steps(send, log):
+    """팔 노드용: w/x 한 번 = 한 칸 (팔이 서고 나서 다음 키). 걸려 멈추면 한 칸 되돌아옴. 끝나면 찍어 둔 길로 home."""
+    from mobile_robot_calibration.give_sweep import lerp_pose
+
+    def call(cmd, **kw):
+        try:
+            r = send(cmd, **kw)
+        except Exception as e:
+            r = {'ok': False, 'msg': f'팔 연결 안 됨: {e}'}
+        if cmd not in ('status', 'sense'):
+            log('send', cmd, kw, '→', r)
+        return r
+
+    def settle(timeout=25.0):
+        """움직임이 끝날 때까지 → 끝난 상태 (holding = 잘 섬, stopped/error = 걸려 멈춤 등)."""
+        t_end = time.time() + timeout
+        st = None
+        while time.time() < t_end:
+            st = call('status').get('state')
+            if st not in ('moving_run', None):
+                return st
+            time.sleep(0.1)
+        return st
+
+    def go(q):
+        r = call('run', seq='', qs=[{'q': q, 'slow': True}], after='holding', setup=True)
+        if not r.get('ok'):
+            print(f'  팔 거절: {r.get("msg")}')
+            return False
+        return settle() == 'holding'
+
+    d, moved = None, False
+    kb = None
+    try:
+        with open(SEQ_FILE) as f:
+            d = json.load(f)
+        if not d.get('give') or not d.get('release'):
+            raise SystemExit('give·release 경로가 필요합니다')
+        try:
+            top, bottom = outer_limits(d)
+        except ValueError as e:
+            raise SystemExit(str(e))
+        if call('status').get('state') != 'idle':
+            raise SystemExit('팔이 home(idle)이 아닙니다. "핑키야, 제자리로 가" 뒤 다시')
+        kb = Keys()
+        kb.wait_enter('공구를 빼고 팔 주변을 비워 주세요. 시작하려면 Enter (건넴 자세로 갑니다) ')
+        moved = True
+        r = call('run', seq='release', reverse=True, after='holding')   # home → 건넴 자세 (찍어 둔 길)
+        if not r.get('ok'):
+            raise SystemExit(f'팔 거절: {r.get("msg")}')
+        st = settle()
+        if st != 'holding':
+            raise SystemExit(f'건넴 자세로 못 갔습니다 ({st}). 카메라 선이 당기는지 확인')
+        cur = call('sense').get('q') or {}
+        f = round(f_of(cur, top, bottom) / STEP_F) * STEP_F if JOINT in cur else 0.5
+        if not go(lerp_pose(top, bottom, f)):
+            raise SystemExit('선 위로 못 옮겼습니다')
+        print('\n  w = 한 칸 위   x = 한 칸 아래   Enter = 저장   q = 그만   (한 칸 ≈ 팔꿈치 3°)')
+        print('  카메라 선을 보면서 올리세요. 당기기 시작하면 한 칸 내리고 Enter')
+        print('  [1/2] 위 끝을 정하고 Enter')
+        saved = []
+        print(f'  지금 {f:.0%} (0% = 처음 위 끝, 100% = 처음 아래 끝)')
+        while len(saved) < 2:
+            c = kb.get()
+            if c is None:
+                time.sleep(0.05)                           # Ctrl+C 가 바로 먹게 (막히는 get 대신)
+                continue
+            if c == 'q':
+                raise SystemExit('그만')
+            if c == '\n':
+                saved.append(f)
+                log('save', len(saved), f)
+                print(f'  저장 {len(saved)}/2: {f:.0%}')
+                if len(saved) == 1:
+                    print('  [2/2] 아래 끝을 정하고 Enter')
+                continue
+            if c not in ('w', 'x'):
+                continue
+            n = next_f(f, c)
+            if n is None:
+                print('  처음 정한 끝입니다. 더는 안 갑니다')
+                continue
+            ok = go(lerp_pose(top, bottom, n))
+            while kb.get() is not None:                    # 움직이는 동안 쌓인 키는 버림 (한 번 = 한 칸)
+                pass
+            if ok:
+                f = n
+                print(f'  {"▲" if c == "w" else "▼"} {f:.0%}  (팔꿈치 {lerp_pose(top, bottom, f)[JOINT]:.1f})')
+                continue
+            print(f'  ⚠️ {n:.0%} 에서 걸려 멈춤 → {f:.0%} 로 되돌아감 (여기가 끝)')
+            log('blocked', n)
+            if not go(lerp_pose(top, bottom, f)):
+                raise SystemExit('되돌아가지 못했습니다')
+        f_top, f_bot = min(saved), max(saved)
+        try:
+            d2 = save_step_limits(d, f_top, f_bot)
+        except ValueError as e:
+            raise SystemExit(f'저장 안 함: {e}')
+        with open(SEQ_FILE + '.bak-setup', 'w') as fo:
+            json.dump(d, fo, indent=1)
+        with open(SEQ_FILE, 'w') as fo:
+            json.dump(d2, fo, indent=1)
+        lim = d2['give_limits']
+        print(f'저장 → {f_top:.0%} ~ {f_bot:.0%} (팔꿈치 {lim[0]["q"][JOINT]:.1f} ~ {lim[1]["q"][JOINT]:.1f}), 원본 {SEQ_FILE}.bak-setup')
+        log('saved', lim)
+    except KeyboardInterrupt:
+        print('\n멈춤')
+    except SystemExit as e:
+        if str(e):
+            print(e)
+    finally:
+        if kb:
+            kb.restore()
+        try:
+            if moved and d:                                # 어디서 끝나든: 건넴 자세 → 찍어 둔 길로 home
+                print('home 으로 돌아갑니다')
+                call('run', seq='', qs=[{'q': {m: d['give'][0]['q'][m] for m in ARM}, 'slow': True}],
+                     after='holding', setup=True)
+                settle()
+                call('run', seq='release', after='idle')
+                settle()
+        except Exception as e:
+            print('home 으로 못 감:', e, '→ "핑키야, 제자리로 가"')
 
 
 # ---------- 실행 ----------
@@ -175,13 +347,18 @@ def main():
     spin_t.start()
     from mobile_robot_arm.arm_link import make_call
     send, backend = make_call(node)
-    if backend != 'lerobot':                         # 손으로 미세 조정(jog)은 예전 팔 서버에만 있음
-        ex.shutdown()
-        spin_t.join(2.0)
-        node.destroy_node()
-        rclpy.shutdown()
-        logf.close()
-        raise SystemExit('give_setup 은 예전 팔 서버에서만 됩니다: robot arm_backend:=lerobot 로 켠 뒤 (높이 보정은 give_sweep 이 기본)')
+    if backend != 'lerobot':                         # 팔 노드(ros2_control): jog 가 없음 → 한 칸씩 (12-14)
+        try:
+            run_steps(send, log)
+        finally:
+            ex.shutdown(timeout_sec=1.0)
+            spin_t.join(timeout=2.0)
+            node.destroy_node()
+            if rclpy.ok():
+                rclpy.shutdown()
+            print(f'기록: {log_dir}')
+            logf.close()
+        return
     kb = Keys()
 
     def call(cmd, **kw):

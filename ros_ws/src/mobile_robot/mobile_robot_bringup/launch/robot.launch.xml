@@ -33,7 +33,9 @@
   <!-- 이리 와 (손 든 사람 인식 + 다가가기). 2026-12-02 부터 기본 켬: 건넴 거리 D 까지 오는 게 가져와줘의 앞 단계.
        바퀴 명령은 언제나 twist_mux(멈춤 잠금·팔 잠금)를 거침. 바퀴 없이 시험: dry_run:=true -->
   <arg name="follow" default="true"/>
-  <!-- 손 따라 건네기: 카메라로 손을 보고 몸(바퀴)을 돌리고 팔 높이를 맞춤. 바퀴를 쓰려면 브링업 필요 -->
+  <!-- 손 따라 건네기: 아래 카메라로 손을 보고 몸(바퀴)을 돌리고 팔 높이를 맞춤. 바퀴를 쓰려면 브링업 필요.
+       12-14 D92 에서 잠깐 끔 → D93 (카메라 쉬기 고침·보정 다시) 뒤 실기에서 건네기·받기 모두 손 높이로 잘 됨 → D94 다시 기본 켬.
+       고정 높이로 하려면 hand_give:=false -->
   <arg name="hand_give" default="true"/>
   <arg name="dry_run" default="false"/>
   <arg name="wheel_guard" default="wheel_guard"/>   <!-- C++ (12-10). 예전 파이썬: wheel_guard_py -->
@@ -140,6 +142,8 @@
       <param name="model" value="yolo11n-pose.pt"/>
       <param name="diag_name" value="perception"/>
       <param name="active_topic" value="/mission/state"/>
+      <!-- 보정 도구·녹화가 "start" 를 보내면 임무가 아니어도 전부 인식 (12-14: 초당 1장이라 give_sweep 이 손을 하나도 못 잼) -->
+      <param name="wake_topic" value="/handover/record"/>
       <!-- 집는 동안 정책 노드가 위·손목 카메라를 쓰면 손 카메라는 장치를 놓음 (USB 허브 하나에 영상 2대까지, D41) -->
       <param name="release_topic" value="/policy/camera_on"/>
       <remap from="/person/target" to="/hand_cam/person/target"/>

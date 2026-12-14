@@ -205,10 +205,17 @@ Out LinkCore::on_mission_state(const std::string & s)
 Out LinkCore::on_arm_state(const std::string & s)
 {
   Out o;
+  const std::string prev = arm_;
   arm_ = s;
-  if (active_ && !active_->finished && active_->type == "support_tray") {
+  // 받쳐 주기는 사람이 끝내는 일: 받치는 동안은 작업 중(RUNNING), "됐어"(confirm → /arm/done)로 정리가 끝나 idle 이 되면 SUCCEEDED
+  // (받치기 시작에 끝내면 서버가 다음 작업을 보내 팔이 트레이를 든 채 다른 일을 받음)
+  if (active_ && !active_->finished && active_->type == "support_tray" && s != prev) {
     if (s == "supporting") {
-      finish(o, ev::SUCCEEDED, "받치는 중");
+      o.events.push_back(make(active_->id, ev::RUNNING, "받치는 중", -1.0f, "됐어로 끝"));
+    } else if (s == "moving_done") {
+      o.events.push_back(make(active_->id, ev::RUNNING, "트레이 정리", -1.0f, ""));
+    } else if (s == "idle" && (prev == "moving_done" || prev == "supporting")) {
+      finish(o, ev::SUCCEEDED, "트레이 정리 끝");
     } else if (s == "stopped" || s == "error" || s == "offline") {
       finish(o, ev::FAILED, "팔 " + s);
     } else if (s == "moving_support") {
@@ -273,7 +280,8 @@ State LinkCore::state() const
     s.state = mission_ == "WAIT_TAKE" ? ms::WAITING : ms::RUNNING;
     s.task_id = active_->id;
     s.queue_len = 1;
-    s.message = mission_ == "WAIT_TAKE" ? "사람이 공구를 가져가길 기다림" : stage_name(mission_);
+    s.message = mission_ == "WAIT_TAKE" ? "사람이 공구를 가져가길 기다림" :
+      active_->type == "support_tray" && arm_ == "supporting" ? "트레이 받치는 중 (됐어로 끝)" : stage_name(mission_);
   } else if (arm_ == "error") {
     s.state = ms::ERROR;
     s.message = "팔 오류 (팔 주변 확인 후 제자리로)";

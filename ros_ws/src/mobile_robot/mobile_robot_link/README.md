@@ -8,7 +8,7 @@
 | `fetch_tool` (tool, slot) | 잠금 풀기 → `/mission/request {"cmd":"fetch",…,"task_id"}` | `/mission/event` done → SUCCEEDED / failed → FAILED / stopped → CANCELED |
 | `store_tool` (slot 또는 tool) | `/mission/request {"cmd":"store",…,"task_id"}` | 같음 |
 | `arm_home` | `/mission/request {"cmd":"home","task_id"}` (멈춘 상태면 정리 후 home) | 같음 |
-| `support_tray` | `/arm/support` | `/arm/state` supporting → SUCCEEDED |
+| `support_tray` | `/arm/support` | 받치는 동안 RUNNING ("됐어로 끝") → confirm(됐어)·음성 "됐어"로 정리 → `/arm/state` idle 이면 SUCCEEDED (12-14 팀 연동 시험) |
 | `come_to_person` | `/person/select` → `/follow/enable true` | `/follow/state` DONE → SUCCEEDED / NOT_FOUND·LOST·ARM_BUSY → FAILED |
 | `confirm` ("됐어", 바로) | 기다리는 중·멈춤이면 `/mission/request confirm`, 아니면 `/arm/done` | 바로 SUCCEEDED |
 | `cancel` (target_task_id) | "멈춰"와 같음: 바퀴 잠금, 다가가기 끔, `/arm/stop`, 임무 취소 | 취소 명령 = SUCCEEDED, 대상 = CANCELED |

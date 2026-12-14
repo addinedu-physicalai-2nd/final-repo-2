@@ -147,7 +147,18 @@ TEST(LinkCore, SupportTrayUsesArmState)
   EXPECT_TRUE(has_action(a, lk::Action::ARM, "support"));
   EXPECT_TRUE(c.on_service("support", true, "moving_support 시작").events.empty());
   EXPECT_EQ(last_state(c.on_arm_state("moving_support")), lk::ev::RUNNING);
-  EXPECT_EQ(last_state(c.on_arm_state("supporting")), lk::ev::SUCCEEDED);
+  EXPECT_EQ(last_state(c.on_arm_state("supporting")), lk::ev::RUNNING);       // 받치는 동안은 작업 중 (사람이 끝냄)
+  EXPECT_EQ(c.state().state, lk::ms::RUNNING);
+  EXPECT_EQ(last_state(c.on_command(cmd("t-2", "fetch_tool", "driver", 1))), lk::ev::REJECTED);   // 트레이 든 채 다른 일 안 받음
+  auto d = c.on_command(cmd("t-3", "confirm"));                                // 됐어 → 트레이 정리
+  EXPECT_TRUE(has_action(d, lk::Action::ARM, "done"));
+  EXPECT_EQ(last_state(d), lk::ev::SUCCEEDED);                                  // confirm 명령 자체는 바로 끝
+  EXPECT_EQ(last_state(c.on_arm_state("moving_done")), lk::ev::RUNNING);
+  auto f = c.on_arm_state("idle");
+  ASSERT_FALSE(f.events.empty());
+  EXPECT_EQ(f.events.back().task_id, "t-1");
+  EXPECT_EQ(f.events.back().state, lk::ev::SUCCEEDED);                          // 정리 끝 = 받쳐 주기 끝
+  EXPECT_EQ(last_state(c.on_command(cmd("t-4", "fetch_tool", "driver", 1))), lk::ev::ACCEPTED);
   lk::LinkCore r;
   r.on_command(cmd("t-1", "support_tray"));
   EXPECT_EQ(last_state(r.on_service("support", false, "holding 지금은 받쳐줘를 할 수 없음")), lk::ev::FAILED);
