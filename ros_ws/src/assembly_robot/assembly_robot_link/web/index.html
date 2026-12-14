@@ -46,6 +46,13 @@
   .traysvg .num { fill: var(--dim); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
   .traysvg .glab { fill: var(--dim); font-size: 13px; font-weight: 600; }
   .traysvg .arm { fill: #3a4554; font-size: 12px; text-anchor: middle; }
+  .traysvg .pinky { fill: none; stroke: #2a3340; stroke-width: 2.5; stroke-dasharray: 6 4; transition: stroke .3s; }
+  .traysvg .pinky.on { stroke: #2b5a37; stroke-dasharray: none; }
+  .traysvg .pinky.busy { stroke: var(--act); }
+  .traysvg .pdot { fill: transparent; stroke: #3a4554; stroke-width: 2; transition: fill .3s, stroke .3s; }
+  .traysvg .pdot.full { fill: #2c7a3f; stroke: var(--ok); }
+  .traysvg .arrow { fill: #2a3340; font-size: 14px; text-anchor: middle; dominant-baseline: central; }
+  .traysvg .arrow.on { fill: var(--act); }
   .trays { display: grid; grid-template-columns: 64px repeat(5, 1fr); gap: 8px 10px; align-items: center; font-size: 12px; }
   .trays .lab { color: var(--dim); }
   .slot { height: 30px; border-radius: 50%; aspect-ratio: 1; margin: 0 auto; border: 2px solid var(--line); background: transparent; position: relative; transition: all .3s; }
@@ -124,6 +131,7 @@
     <h1>OMX 양팔 조립 셀</h1><span class="sub">Local HMI</span>
     <span id="statePill" class="pill" style="color:var(--idle)">연결 중</span>
     <span id="modePill" class="pill" style="color:var(--dim)">명령 모드</span>
+    <span id="dPill" class="pill" style="color:var(--ok);display:none"></span>
     <div class="spacer"></div>
     <div class="kpi">
       <span>완료<b id="kDone">0</b></span><span>실패<b id="kFail">0</b></span>
@@ -151,7 +159,7 @@
       <div class="card flow">
         <h2>작업 사이클 <span class="legend"><i class="lg ik"></i>IK 이동</span><span class="legend"><i class="lg act"></i>학습 정책</span></h2>
         <div id="banner" class="banner"></div>
-        <svg id="flow" viewBox="0 36 860 318" aria-label="작업 사이클 상태 다이어그램">
+        <svg id="flow" viewBox="0 36 1090 318" aria-label="작업 사이클 상태 다이어그램">
           <defs>
             <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
               <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
@@ -203,7 +211,8 @@ function J(s, id) {
   const k = id.lastIndexOf('/');
   return k > 0 ? `${j} ${id.slice(k + 1)}` : j;
 }
-// 단계 번호는 mission_node 와 같음: 0 대기, 1 판정, 2 집기, 3 결합, 4 칸 위로, 5 놓기, 6 준비/다음, 7 부품 대기, 8 멈춤, 9 배달(다음/복귀 박스에 표시)
+// 단계 번호는 mission_node 와 같음: 0 대기, 1 판정, 2 집기, 3 결합, 4 칸 위로, 5 놓기, 6 준비/다음, 7 부품 대기, 8 멈춤, 9 배달
+// 배달은 사이클 옆 가지: 결합 끝·칸 위에서 바로 실을 때는 선으로 들어오고, 트레이에서 꺼낼 때는 박스만 켜짐
 const BOX = {
   0: { x: 10,  y: 50,  t: '명령 대기', tag: '', kind: 'plain' },
   1: { x: 235, y: 50,  t: '탑캠 판정', tag: '', kind: 'plain' },
@@ -212,6 +221,7 @@ const BOX = {
   4: { x: 685, y: 250, t: '칸 위로', tag: 'IK', kind: 'ik' },
   5: { x: 460, y: 250, t: '놓기', tag: 'ACT', kind: 'act' },
   6: { x: 235, y: 250, t: '다음 / 복귀', tag: 'IK', kind: 'ik' },
+  9: { x: 910, y: 150, t: '배달', tag: 'IK', kind: 'ik' },
 };
 const W = 165, H = 92;
 const cx = s => BOX[s].x + W / 2, cy = s => BOX[s].y + H / 2;
@@ -226,6 +236,8 @@ const EDGES = [
   [6, 2, () => `M${BOX[6].x + W - 30},${BOX[6].y} C${BOX[6].x + W - 30},${BOX[6].y - 60} ${BOX[2].x + 30},${BOX[2].y + H + 60} ${BOX[2].x + 30},${BOX[2].y + H + 4}`, '다음 작업 (겹치기)'],
   [6, 1, () => `M${BOX[6].x + 40},${BOX[6].y} L${BOX[1].x + 40},${BOX[1].y + H + 4}`, '다시 판정'],
   [6, 0, () => `M${BOX[6].x},${cy(6)} C${cx(0)},${cy(6)} ${cx(0)},${BOX[0].y + H + 60} ${cx(0)},${BOX[0].y + H + 4}`, '할 일 없음'],
+  [3, 9, () => `M${BOX[3].x + W},${cy(3)} L${BOX[9].x - 4},${cy(9) - 18}`, ''],
+  [4, 9, () => `M${BOX[4].x + W},${cy(4)} L${BOX[9].x - 4},${cy(9) + 18}`, '바로 실음'],
 ];
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
@@ -238,8 +250,9 @@ function buildFlow() {
     el('path', { d: d(), class: 'f' }, g);
     if (lbl) {
       const p = g.querySelector('path'); const L = p.getTotalLength(); const m = p.getPointAtLength(L / 2);
-      const vert = a === 3, curve = a === 6;
-      el('text', { x: m.x + (vert ? 10 : curve ? 8 : 0), y: m.y + (vert ? 4 : -9), class: 'lbl', 'text-anchor': vert || curve ? 'start' : 'middle' }, g).textContent = lbl;
+      const vert = a === 3, curve = a === 6, dlv = b === 9;   // 배달로 가는 선: 라벨은 선 오른쪽 아래 (배달 박스 밑)
+      el('text', { x: m.x + (dlv ? 12 : vert ? 10 : curve ? 8 : 0), y: m.y + (dlv ? 18 : vert ? 4 : -9), class: 'lbl',
+        'text-anchor': dlv || vert || curve ? 'start' : 'middle' }, g).textContent = lbl;
     }
   }
   for (const s in BOX) {
@@ -269,7 +282,7 @@ function buildFlow() {
 let prevStep = null, visited = new Set(), lastState = null;
 // 선 채우기: 지금 단계에서 다음 단계로 가는 선이 빠르게 반복해서 차오름 (진행 중 느낌)
 // EXPECT: 단계별 평균 시간 (실물 기준으로 시작, 실제 걸린 시간으로 고침) — 화면 표시용
-const EXPECT = { 0: 1.0, 1: 1.5, 2: 8.0, 3: 6.0, 4: 4.0, 5: 6.5, 6: 1.5 };
+const EXPECT = { 0: 1.0, 1: 1.5, 2: 8.0, 3: 6.0, 4: 4.0, 5: 6.5, 6: 1.5, 9: 6.0 };
 const filled = new Set();                    // 이번 사이클에 지나간 화살표 (다 채운 채로)
 let cur = { edge: null, step: null, base: 0, recv: 0, recv0: 0, running: false };
 function edgeFor(a, b) {
@@ -336,7 +349,7 @@ function render(s) {
   document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + ' s' : '-';
 
   // 부품 대기(7)는 판정 박스, 실패로 멈춤(8)은 멈춘 단계 박스, 정지는 지금 박스 그대로 (화살표 안 바뀜)
-  const shown = step === 9 ? 6 : step === 7 ? 1 : step === 8 ? (stopped ? (prevStep ?? 1) : (s.hold_step > 0 ? s.hold_step : 1)) : step;
+  const shown = step === 9 ? 9 : step === 7 ? 1 : step === 8 ? (stopped ? (prevStep ?? 1) : (s.hold_step > 0 ? s.hold_step : 1)) : step;
   if (shown !== prevStep) {          // 보이는 박스가 바뀔 때만 (멈춤·대기로 같은 박스면 화살표 그대로)
     // 지나온 화살표는 끝까지 채워 둠, 걸린 시간으로 예상 시간 고침
     const eid = edgeFor(prevStep, shown);
@@ -378,7 +391,8 @@ function render(s) {
     else if (shown === 5) sub.textContent = s.phase || `칸 ${s.product}`;
     else if (shown === 1) sub.textContent = step === 7 ? '부품·빈칸 대기' : step === 8 && !stopped ? '사람 확인 필요' : '칸 판정';
     else if (shown === 0) sub.textContent = s.queue.length ? `대기 ${s.queue.length}` : '';
-    else if (shown === 6) sub.textContent = step === 9 ? `배달 ${s.d_done}/${s.d_n}` : s.message.includes('준비') ? '준비 자세로' : '다음 작업으로';
+    else if (shown === 6) sub.textContent = s.message.includes('준비') ? '준비 자세로' : '다음 작업으로';
+    else if (shown === 9) sub.textContent = `${s.d_done}/${s.d_n}개` + (s.d_slot > 0 ? ` · 칸 ${s.d_slot}` : s.message.includes('결합한') ? ' · 결합한 것' : '');
     if (s.state !== 'idle') tim.textContent = `${s.step_s.toFixed(1)} s`;
   }
   if (step === 8 && !stopped && sub) sub.textContent = '사람 확인 필요';
@@ -390,6 +404,9 @@ function render(s) {
   bn.className = 'banner' + (stopped || step === 7 || step === 9 ? ' show waiting' : step === 8 || s.state === 'error' ? ' show paused' : '');
   bn.textContent = (step === 7 || step === 8 || step === 9 || s.state === 'error') ? s.message : '';
 
+  const dp = document.getElementById('dPill');   // 배달 중이면 헤더에 작업 번호·실은 개수
+  dp.style.display = s.d_id ? '' : 'none';
+  if (s.d_id) dp.textContent = `배달 ${J(s, s.d_id)} ${s.d_done}/${s.d_n}`;
   document.getElementById('iTask').textContent = s.task ? J(s, s.task) : '-';
   document.getElementById('iStep').textContent = s.state === 'idle' ? '-' : `${s.step_s.toFixed(1)} s`;
   document.getElementById('iPhase').textContent = (step === 3 || step === 5) ? (s.phase || '실행 중') + (s.insert_p >= 0 ? ` (${(s.insert_p * 100).toFixed(0)}%)` : '') : '-';
@@ -411,7 +428,8 @@ function buildTrays() {
   const S = document.getElementById('trays'); S.innerHTML = '';
   const all = Object.values(LAYOUT.groups).flatMap(g => g.centers);
   const m = 26, xs = all.map(p => p[0]), ys = all.map(p => p[1]);
-  const x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m - 18, y1 = Math.max(...ys) + m + 10;
+  const PW = 66, PH = 92;                     // 빅핑키 트레이 (10×14 cm) 그림: 완성품 트레이 왼쪽에
+  const x0 = Math.min(...xs) - m - PW - 34, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m - 18, y1 = Math.max(...ys) + m + 10;
   S.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
   // 팔 위치 표시 (탑캠 기준: 오른팔이 화면 왼쪽 위, 왼팔이 오른쪽 위)
   el('text', { x: x0 + (x1 - x0) * 0.33, y: y0 + 14, class: 'arm' }, S).textContent = '▲ 오른팔';
@@ -430,6 +448,17 @@ function buildTrays() {
       el('text', { x: p[0], y: p[1], class: 'num', id: `num_${key}_${i}` }, S).textContent = i + 1;
     });
   }
+  const pg = LAYOUT.groups.product, pr = (pg && pg.radius) || 12;
+  const pys = pg ? pg.centers.map(p => p[1]) : [y0 + 40];
+  const px = (pg ? Math.min(...pg.centers.map(p => p[0])) : x0 + 120) - pr - 26 - PW, py = (Math.min(...pys) + Math.max(...pys)) / 2 - PH / 2;
+  el('rect', { x: px, y: py, width: PW, height: PH, rx: 8, class: 'pinky', id: 'pinkyTray' }, S);
+  el('text', { x: px + PW / 2, y: py - 8, class: 'glab', 'text-anchor': 'middle' }, S).textContent = '빅핑키';
+  el('text', { x: px + PW + 13, y: py + PH / 2, class: 'arrow', id: 'pinkyArrow' }, S).textContent = '◀';
+  const dg = el('g', { id: 'pinkyDots' }, S);
+  for (let i = 0; i < 5; i++) {                // 실은 개수 (최대 5): 위에서부터 채움
+    el('circle', { cx: px + PW / 2, cy: py + 14 + i * 16, r: 6, class: 'pdot', id: `pdot_${i}` }, dg);
+  }
+  el('text', { x: px + PW / 2, y: py + PH + 16, class: 'num', id: 'pinkyCnt' }, S).textContent = '';
   if (lastState) renderTrays(lastState);
 }
 // 지금 쓰는 칸 (주황): 트레이마다 쓰는 단계가 다름
@@ -441,6 +470,7 @@ function usingSlot(key, s) {
   const st = s.step;
   if (key === 'socket') return st >= 1 && st <= 3 ? s.socket : st >= 4 && st <= 6 && s.pre_socket > 0 ? s.pre_socket : -1;
   if (key === 'plug') return st >= 1 && st <= 3 ? s.plug : -1;
+  if (st === 9) return s.d_slot > 0 ? s.d_slot : -1;   // 배달: 지금 꺼내는 칸
   return st >= 4 && st <= 5 ? s.product : -1;
 }
 function renderTrays(s) {
@@ -456,6 +486,18 @@ function renderTrays(s) {
       ring.setAttribute('stroke', cur === i + 1 ? 'var(--act)' : 'transparent');
     }
   }
+  // 빅핑키 트레이: 배달 중이면 실을 개수만큼 칸, 실은 만큼 채움
+  const on = !!s.d_id, n = on ? Math.min(5, s.d_n || 0) : 0, d = on ? s.d_done || 0 : 0;
+  const tray = document.getElementById('pinkyTray'); if (!tray) return;
+  tray.classList.toggle('on', on);
+  tray.classList.toggle('busy', on && s.step === 9 && s.state === 'running');
+  document.getElementById('pinkyArrow').classList.toggle('on', on && s.step === 9);
+  for (let i = 0; i < 5; i++) {
+    const c = document.getElementById(`pdot_${i}`);
+    c.style.display = i < n ? '' : 'none';
+    c.classList.toggle('full', i < d);
+  }
+  document.getElementById('pinkyCnt').textContent = on ? `${d}/${n}` : '';
 }
 
 // ---------------------------------------------------------------- 로그

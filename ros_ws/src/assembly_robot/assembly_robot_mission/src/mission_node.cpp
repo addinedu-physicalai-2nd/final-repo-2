@@ -258,7 +258,7 @@ private:
       << ",\"last_cycle_s\":" << std::round(last_cycle_s_ * 10) / 10
       << ",\"phase\":\"" << json_escape(phase_) << "\",\"insert_p\":" << insert_p_
       << ",\"d_id\":\"" << json_escape(did) << "\",\"d_n\":" << d_n_
-      << ",\"d_done\":" << d_done_
+      << ",\"d_done\":" << d_done_ << ",\"d_slot\":" << d_slot_
       << ",\"hold_step\":" << hold_step_ << ",\"stopped\":" << (paused_ ? "true" : "false")   // 멈춤(8): 어느 단계, 정지 버튼으로인지
       << ",\"occ\":{\"socket\":";
     arr(occ_.socket);
@@ -558,6 +558,7 @@ private:
         }
         const int k = take[i];
         const std::string cnt = std::to_string(d_done_ + 1) + "/" + std::to_string(d_n_.load());
+        d_slot_ = k;
         set_state("running", 9, "배달 " + cnt + ": 완성품 칸 " + std::to_string(k) + " 꺼내기");
         arm("right", "deliver_pick", k, -1, "", vb(prod));
         prod[k - 1] = false;
@@ -568,6 +569,7 @@ private:
         const int next = i + 1 < take.size() && !d_cancel_ ? take[i + 1] : -1;
         set_state("running", 9, "배달 " + cnt + ": 빅핑키 트레이에 놓기");
         arm("right", "deliver_drop", k, next, "", vb(prod));
+        d_slot_ = 0;
         ++d_done_;
         publish();
       }
@@ -582,6 +584,7 @@ private:
         set_state("running", 9, "배달: 트레이에 " + std::to_string(d_need()) + "개 모자람 → 조립해서 채움");
       }
     } catch (const std::exception & e) {
+      d_slot_ = 0;
       finish_deliver("failed", e.what());
       try {
         arm("right", "grip", -1, -1, "open");
@@ -1147,6 +1150,7 @@ private:
   std::string d_id_;
   std::atomic<int> d_n_{0}, d_done_{0};
   std::atomic<bool> d_active_{false}, d_cancel_{false}, d_wake_{false};
+  std::atomic<int> d_slot_{0};           // 지금 꺼내는 완성품 칸 (HMI), 0 = 없음
   std::vector<int> direct_take_;         // 바로 실은 뒤 이어서 꺼낼 칸 (일하는 스레드만)
 
   std::mutex s_m_;                       // 화면 상태
