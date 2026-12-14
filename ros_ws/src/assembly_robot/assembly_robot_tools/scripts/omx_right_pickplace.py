@@ -95,7 +95,14 @@ def load_deliver(path):
             sys.exit(f'{path} 에 {name} 이 없음 (omx_teach_leader.py 로 티칭)')
         return Pose(name, to_model([e['joints_rad'][j] for j in ARM]), e.get('gripper_rad'))
 
-    return [get(f'product{i}_grip') for i in range(1, 6)], get('deliver_drop')
+    grips = [get(f'product{i}_grip') for i in range(1, 6)]
+    # 쥐는 높이: 티칭마다 깊이가 달라서(1·2번이 얕음) 가장 깊게 잡은 칸 높이로 맞춤
+    zmin = min(float(p.G[2]) for p in grips)
+    for p in grips:
+        if p.G[2] - zmin > 0.0005:
+            print(f'  (참고) {p.name}: 쥐는 높이 {p.G[2] * 1000:.1f} → {zmin * 1000:.1f} mm (가장 깊은 칸에 맞춤)')
+        p.G = np.array([p.G[0], p.G[1], zmin])
+    return grips, get('deliver_drop')
 
 
 def unit(v):

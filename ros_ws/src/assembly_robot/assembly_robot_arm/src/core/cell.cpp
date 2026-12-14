@@ -195,6 +195,18 @@ CellPlan make_plan(const CellConfig & cfg, std::vector<std::string> * log)
       for (int i = 1; i <= 5; ++i) {
         P.pgrips.push_back(pose("product" + std::to_string(i) + "_grip"));
       }
+      // 쥐는 높이: 티칭마다 깊이가 달라서(1·2번이 얕음) 가장 깊게 잡은 칸 높이로 맞춤
+      double zmin = 1e9;
+      for (const auto & p : P.pgrips) {
+        zmin = std::min(zmin, p.G(2));
+      }
+      for (auto & p : P.pgrips) {
+        if (p.G(2) - zmin > 0.0005) {
+          say(fmt("(참고) %s: 쥐는 높이 %.1f → %.1f mm (가장 깊은 칸에 맞춤)", p.name.c_str(),
+            p.G(2) * 1000, zmin * 1000));
+        }
+        p.G(2) = zmin;
+      }
       P.drop = pose("deliver_drop");
     } else {
       say("(참고) 티칭에 product1~5_grip / deliver_drop 이 다 있지 않음 → 배달 기술 없음");
