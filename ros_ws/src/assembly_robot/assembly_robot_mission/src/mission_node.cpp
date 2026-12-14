@@ -496,6 +496,18 @@ private:
     return static_cast<int>(std::count(p.begin(), p.end(), true));
   }
 
+  // 트레이에서 꺼낼 칸 (드롭 쪽부터, 최대 n 개)
+  std::vector<int> plan_take(const Occ & prod, int n) const
+  {
+    std::vector<int> take;
+    for (auto k : deliver_order_) {
+      if (k >= 1 && k <= 5 && prod[k - 1] && static_cast<int>(take.size()) < n) {
+        take.push_back(static_cast<int>(k));
+      }
+    }
+    return take;
+  }
+
   // 지금 쥔 완성품까지 치면 다 실을 수 있나 (마지막 하나를 바로 실을 때)
   bool direct_ready()
   {
@@ -505,7 +517,8 @@ private:
 
   // 오른팔 빈손일 때: 완성품 트레이에서 꺼내 실음 (모자라면 그만큼만, 나머지는 조립해서 serve_direct 로)
   // right_away: 오른팔이 준비 자세가 아님 → 탑캠 시야 확보로 먼저 ready_R. 끝나면 오른팔은 ready_R
-  void serve_tray(bool & right_away)
+  // after_direct: 바로 실은 직후 (오른팔이 이미 첫 칸 위). 준비 자세·탑캠 확인 없이 serve_direct 가 정한 칸 그대로
+  void serve_tray(bool & right_away, bool after_direct = false)
   {
     if (!d_active_) {
       return;
@@ -520,21 +533,24 @@ private:
     stop_pre_watch(false);               // 왼팔이 새로 출발하지 않게 (이미 집는 중이면 그대로)
     DeliverTask dt(this);
     try {
-      if (right_away) {
-        arm("right", "ready");
-        right_away = false;
-      }
-      set_state("running", 9, "배달: 완성품 트레이 확인");
-      Occ prod = check_groups({"product"}).product;
-      if (static_cast<int>(std::count(prod.begin(), prod.end(), true)) < d_need()) {
-        set_state("running", 9, "배달: 트레이에 모자람 → 조립해서 채움");
-        return;
-      }
+      Occ prod;
       std::vector<int> take;
-      for (auto k : deliver_order_) {
-        if (k >= 1 && k <= 5 && prod[k - 1] && static_cast<int>(take.size()) < d_need()) {
-          take.push_back(static_cast<int>(k));
+      if (after_direct) {                // 드롭에서 바로 첫 칸 위로 왔음: 알고 있는 칸 상태로
+        prod = snap().product;
+        take = direct_take_;
+        direct_take_.clear();
+      } else {
+        if (right_away) {
+          arm("right", "ready");
+          right_away = false;
         }
+        set_state("running", 9, "배달: 완성품 트레이 확인");
+        prod = check_groups({"product"}).product;
+        if (static_cast<int>(std::count(prod.begin(), prod.end(), true)) < d_need()) {
+          set_state("running", 9, "배달: 트레이에 모자람 → 조립해서 채움");
+          return;
+        }
+        take = plan_take(prod, d_need());
       }
       for (size_t i = 0; i < take.size(); ++i) {
         if (d_cancel_) {
@@ -588,7 +604,10 @@ private:
     try {
       const std::string cnt = std::to_string(d_done_ + 1) + "/" + std::to_string(d_n_.load());
       set_state("running", 9, "배달 " + cnt + ": 결합한 완성품 바로 빅핑키 트레이에");
-      arm("right", "deliver_drop", -1, -1, "", vb(snap().product));
+      // 남은 건 트레이에서: 놓은 뒤 준비 자세 거치지 않고 첫 칸 위로 바로 (serve_tray(…, true) 가 이어서)
+      const Occ prod = snap().product;
+      direct_take_ = plan_take(prod, d_need() - 1);
+      arm("right", "deliver_drop", -1, direct_take_.empty() ? -1 : direct_take_.front(), "", vb(prod));
       ++d_done_;
       publish();
       if (d_done_ >= d_n_) {
@@ -919,7 +938,7 @@ private:
         if (serve_direct()) {
           arm("left", "ready");
           bool away = false;
-          serve_tray(away);              // 남은 건 트레이에서
+          serve_tray(away, true);        // 남은 건 트레이에서 (오른팔은 이미 첫 칸 위)
           Slots t = snap();
           t.socket[si_ - 1] = false;
           t.plug[pi_ - 1] = false;
@@ -976,7 +995,7 @@ private:
         // 칸 위로 가는 동안 배달 요청: 꽂지 않고 바로 실음 (왼팔 미리 집기는 그대로)
         if (place_ok && serve_direct()) {
           bool away = false;
-          serve_tray(away);              // 남은 건 트레이에서
+          serve_tray(away, true);        // 남은 건 트레이에서 (오른팔은 이미 첫 칸 위)
           Slots t = snap();
           t.socket[si_ - 1] = false;
           t.plug[pi_ - 1] = false;
@@ -1128,6 +1147,7 @@ private:
   std::string d_id_;
   std::atomic<int> d_n_{0}, d_done_{0};
   std::atomic<bool> d_active_{false}, d_cancel_{false}, d_wake_{false};
+  std::vector<int> direct_take_;         // 바로 실은 뒤 이어서 꺼낼 칸 (일하는 스레드만)
 
   std::mutex s_m_;                       // 화면 상태
   std::string state_ = "idle", msg_, task_, phase_;
