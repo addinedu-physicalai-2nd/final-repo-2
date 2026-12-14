@@ -754,6 +754,42 @@ void CellSkills::right_to_ready(ArmIface & right)
   }
 }
 
+// ---------------------------------------------------------------- 플러그 도로 내려놓기 (omx_right_pickplace place_back)
+void CellSkills::right_place_back(int i, ArmIface & arm, const std::optional<Vec5> & other_q)
+{
+  const RightPose & p = P_.plugs.at(i);
+  const RightParams & ra = P_.ra;
+  const CellConfig & c = P_.cfg;
+  if (!P_.plug_up.at(i)) {
+    throw PathError(p.name + ": 위 자세 IK 없음");
+  }
+  const UpPose & up = *P_.plug_up[i];
+  auto chk = [&](const Traj & pts) {if (other_q) {far_from(*other_q, pts, false);}};
+  auto raw = [&](const Traj & t) {
+      Traj o;
+      for (const auto & x : t) {
+        o.push_back({P_.to_raw(x.q), x.dt});
+      }
+      return o;
+    };
+  std::vector<TrayZone> zones = P_.zones;
+  for (auto & z : zones) {
+    if (z.name == "플러그 트레이") {
+      z.occ.assign(z.pts.size(), true);
+      z.occ[i] = false;                     // 내려놓을 칸만 비어 있음
+    }
+  }
+  const Traj r = right_route_to(arm.cmd_or_js(), P_.to_raw(up.q), ra.plug_below, zones);
+  chk(r);
+  arm.send_points(r, p.name + " 위로 (플러그 들고)");
+  const Vec3 rel = p.G + Vec3(0, 0, 0.002);
+  arm.send_points(raw(rline(P_.to_model(arm.cmd_or_js()), up.p, rel, down(), p.roll, ra.slow_speed, p.gd)),
+    p.name + " 내려놓기", true);
+  arm.grip(c.g_open_r, "놓기");
+  arm.send_points(raw(rline(P_.to_model(arm.cmd_or_js()), rel, up.p, p.gd, p.roll, ra.slow_speed, down())),
+    "위로 빠지기");
+}
+
 // ---------------------------------------------------------------- 배달 (omx_right_pickplace --mode deliver)
 void CellSkills::deliver_pick(int k, ArmIface & arm, const std::array<bool, 5> & filled,
   const std::optional<Vec5> & other_q)
@@ -845,14 +881,44 @@ void CellSkills::deliver_drop(ArmIface & arm, const std::array<bool, 5> & filled
   const Vec5 qm = P_.to_model(arm.cmd_or_js());
   const Fk f0 = fk(qm);
   std::vector<Vec3> cart;
-  const Traj go = sline(qm, f0.tip, d.G, f0.x / f0.x.norm(), d.gd, qm(4), d.roll, c.deliver_speed, &cart);
-  const ZoneHit h = tray_cart_path_ok(cart, ra.product_below, zones);
-  if (!h.ok) {
-    throw PathError(fmt("드롭으로 가는 직선이 %s 를 지남 (%.0f, %.0f, %.0f mm) → 번호 큰 칸부터 꺼내기",
-      h.zone.c_str(), h.p(0) * 1000, h.p(1) * 1000, h.p(2) * 1000));
+  std::optional<Traj> go;
+  std::string why;
+  try {
+    go = raw(sline(qm, f0.tip, d.G, f0.x / f0.x.norm(), d.gd, qm(4), d.roll, c.deliver_speed, &cart));
+    const ZoneHit h = tray_cart_path_ok(cart, ra.product_below, zones);
+    if (!h.ok) {
+      why = fmt("%s 를 지남 (%.0f, %.0f, %.0f mm)", h.zone.c_str(), h.p(0) * 1000, h.p(1) * 1000, h.p(2) * 1000);
+      go.reset();
+    }
+  } catch (const PathError & e) {
+    why = e.what();
   }
-  chk(raw(go));
-  arm.send_points(raw(go), "드롭 자세로 (완성품 들고, 직선)", true);
+  if (go) {
+    chk(*go);
+    arm.send_points(*go, "드롭 자세로 (완성품 들고, 직선)", true);
+  } else {
+    // 직선이 안 될 때 (결합 끝 자리는 1축 반대편이라 바로 못 감): ready_R 거쳐서 → 드롭 (직선, 안 되면 돌아서)
+    say("(드롭으로 직선 안 됨: " + why + " → ready_R 거쳐서)");
+    const Traj r1 = right_route_to(arm.cmd_or_js(), P_.qR_raw, ra.product_below, zones);
+    const Vec5 qr = r1.back().q;
+    std::optional<Traj> r2;
+    cart.clear();
+    try {
+      const Vec5 qrm = P_.to_model(qr);
+      r2 = raw(sline(qrm, fk(qrm).tip, d.G, down(), d.gd, qrm(4), d.roll, c.deliver_speed, &cart));
+      if (!tray_cart_path_ok(cart, ra.product_below, zones).ok) {
+        r2.reset();
+      }
+    } catch (const PathError &) {
+    }
+    if (!r2) {
+      r2 = right_route_to(qr, P_.to_raw(d.q), ra.product_below, zones);
+    }
+    chk(r1);
+    chk(*r2);
+    arm.send_points(r1, "ready_R 로 (완성품 들고)");
+    arm.send_points(*r2, "드롭 자세로 (완성품 들고)", true);
+  }
   arm.grip(c.g_open_r, "떨어뜨리기");
   // 빈손으로: 다음 칸 위 또는 ready_R 까지 직선 (안 되면 돌아서)
   const Vec5 q1 = P_.to_model(arm.cmd_or_js());

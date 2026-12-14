@@ -8,6 +8,7 @@
 #   grip        : gripper = open / close(쥐고 힘 줄이기) / value(grip_value)
 #   insert_ik   : 결합 마지막을 IK 로 (정책이 부름). values = 결합 기준 E (오른팔 손끝 - 왼팔 손끝, m, 3개)
 #   sync        : 정책·텔레옵 뒤 명령 기준을 측정값으로 (보통 자동)
+#   place_back  : right = 쥔 플러그를 플러그 칸 slot 에 도로 내려놓고 칸 위로 (배달이 결합 전에 끼어들 때)
 #   deliver_pick: right = 완성품 칸 slot 위로 → 수직으로 쥐고 뽑아 올림 (filled: 지금 차 있는 칸)
 #   deliver_drop: right = 완성품 든 채 deliver_drop 까지 직선 → 놓기 → slot2 칸 위까지 직선 (-1 이면 ready_R).
 #                 slot = 방금 꺼낸 칸 (filled 에서 빼고 검사). 번호 큰 칸(드롭 쪽)부터 꺼내야 옆 칸 위를 안 지남

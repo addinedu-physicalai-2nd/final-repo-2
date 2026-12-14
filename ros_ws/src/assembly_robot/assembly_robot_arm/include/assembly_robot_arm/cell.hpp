@@ -236,6 +236,8 @@ public:
     const std::vector<TrayZone> & zones, const RightParams * ra = nullptr);
   // 완성품: 목표 칸(1~5) 위까지 오른팔 경로. filled = 지금 차 있는 칸 (목표 칸은 false)
   PlaceNearPlan plan_place_near(int target, const std::array<bool, 5> & filled, const Vec5 & cur_right_raw);
+  // 오른팔: 쥔 플러그를 플러그 칸 i(0~4) 에 도로 내려놓고 칸 위로 (배달이 결합 전에 끼어들 때)
+  void right_place_back(int i, ArmIface & arm, const std::optional<Vec5> & other_q = std::nullopt);
   // 배달: 완성품 칸 k(0~4) 위로 가서 수직으로 쥐고 뽑아 올림 (칸 위에서 끝). filled = 지금 차 있는 칸 (k 포함)
   void deliver_pick(int k, ArmIface & arm, const std::array<bool, 5> & filled,
     const std::optional<Vec5> & other_q = std::nullopt);

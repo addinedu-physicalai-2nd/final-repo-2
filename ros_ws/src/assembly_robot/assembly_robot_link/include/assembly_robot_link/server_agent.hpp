@@ -5,7 +5,8 @@
 //   main_service ◀ /assembly/state        (ModuleState)  ── 여기 ◀ /mission/state (JSON, 1 s + 바뀔 때)
 //   main_service ◀ /assembly/tray         (AssemblyTrayState)
 //
-// type: assemble (count 개 → 큐 항목 <task_id>/1.. ), cancel (target_task_id). 모르는 type → REJECTED
+// type: assemble (count 개 → 큐 항목 <task_id>/1.. ), deliver (count 개 빅핑키에 싣기 → "deliver <id> <n>", 한 번에 하나),
+//       cancel (target_task_id). 모르는 type → REJECTED
 // 같은 task_id 가 다시 오면 무시. HMI·robot_cli 로 들어온 작업도 서버에 알림 (작업 생성 보고)
 // 호출은 전부 노드 executor 스레드에서 (구독·타이머) → 잠금 없음
 #pragma once
@@ -137,8 +138,10 @@ public:
     const int step = static_cast<int>(jnum(js, "step", -1));
     const std::string sub = jstr(js, "task");
     const auto p = parent_.find(sub);
-    // 6(준비 자세·다음)은 끝 이벤트로. 8(멈춤, 사람 확인 필요)은 이유를 message 로
-    if (p != parent_.end() && step != last_step_ && ((step >= 1 && step <= 5) || step == 8)) {
+    // 6(준비 자세·다음)은 끝 이벤트로. 8(멈춤, 사람 확인 필요)은 이유를 message 로. 배달은 따로 (아래)
+    if (p != parent_.end() && step != last_step_ && ((step >= 1 && step <= 5) || step == 8) &&
+      tasks_[p->second].kind != "deliver")
+    {
       Task & t = tasks_[p->second];
       if (!t.finished) {
         const double prog = (t.done + t.failed + t.canceled + (step == 8 ? 0.0 : (step - 1) / 5.0)) /
@@ -148,6 +151,16 @@ public:
       }
     }
     last_step_ = step;
+    // 배달: 실은 개수가 바뀔 때마다 RUNNING
+    const std::string did = jstr(js, "d_id");
+    const int dd = static_cast<int>(jnum(js, "d_done", 0));
+    const auto dt = tasks_.find(did);
+    if (!did.empty() && dt != tasks_.end() && !dt->second.finished && dd != last_d_done_) {
+      const int n = std::max(1, dt->second.count);
+      event(did, TaskEvent::RUNNING, "배달", static_cast<float>(std::min(0.99, static_cast<double>(dd) / n)),
+        std::to_string(dd) + "/" + std::to_string(n) + "개 실음");
+    }
+    last_d_done_ = did.empty() ? -1 : dd;
   }
 
   // HMI·robot_cli 에서 "assemble <id> <n>" (n ≥ 2): 작업 하나로 묶어 서버에 알림 → 큐에 넣을 항목들. 같은 id 면 빈 목록
@@ -172,15 +185,17 @@ private:
   struct Task
   {
     std::string id;
+    std::string kind = "assemble";       // assemble / deliver
     int total = 1, done = 0, failed = 0, canceled = 0;
+    int count = 1;                         // 배달 개수
     bool started = false, finished = false;
     std::vector<std::string> subs;
   };
 
   static std::string step_name(int s)
   {
-    static const char * n[] = {"대기", "판정", "집기", "결합", "칸 위로", "놓기", "다음", "부품 대기", "멈춤"};
-    return s >= 0 && s <= 8 ? n[s] : "";
+    static const char * n[] = {"대기", "판정", "집기", "결합", "칸 위로", "놓기", "다음", "부품 대기", "멈춤", "배달"};
+    return s >= 0 && s <= 9 ? n[s] : "";
   }
 
   static std::string sub_text(const Task & t, const std::string & sub)
@@ -244,6 +259,28 @@ private:
         to_mission_("assemble " + s);
       }
       log_("서버 명령 " + c.task_id + ": 조립 " + std::to_string(n) + "개");
+    } else if (c.type == "deliver") {
+      const int n = c.count <= 0 ? 1 : c.count;
+      if (n > max_count_) {
+        reject(c, "count " + std::to_string(n) + " > 최대 " + std::to_string(max_count_));
+        return;
+      }
+      for (const auto & kv : tasks_) {
+        if (kv.second.kind == "deliver" && !kv.second.finished) {
+          reject(c, "배달 하는 중: " + kv.first);
+          return;
+        }
+      }
+      Task t;
+      t.id = c.task_id;
+      t.kind = "deliver";
+      t.count = n;
+      t.subs = {c.task_id};
+      parent_[c.task_id] = c.task_id;
+      tasks_[t.id] = t;
+      event(t.id, TaskEvent::ACCEPTED, "", 0.0f, "배달 " + std::to_string(n) + "개");
+      to_mission_("deliver " + c.task_id + " " + std::to_string(n));
+      log_("서버 명령 " + c.task_id + ": 배달 " + std::to_string(n) + "개");
     } else if (c.type == "cancel") {
       const auto it = tasks_.find(c.target_task_id);
       if (it == tasks_.end()) {
@@ -257,7 +294,7 @@ private:
       to_mission_("cancel " + c.target_task_id);
       event(c.task_id, TaskEvent::SUCCEEDED, "", 1.0f, "취소 요청: " + c.target_task_id + " (하던 조립은 끝까지)");
     } else {
-      reject(c, "모르는 type: " + c.type + " (assemble / cancel)");
+      reject(c, "모르는 type: " + c.type + " (assemble / deliver / cancel)");
     }
   }
 
@@ -280,6 +317,22 @@ private:
     }
     Task & t = tasks_[p->second];
     if (t.finished) {
+      return;
+    }
+    if (t.kind == "deliver") {           // 배달: 끝 이벤트 하나 (message = 실은 개수)
+      if (ev == "started") {
+        t.started = true;
+        event(t.id, TaskEvent::RUNNING, "배달", 0.0f, why);
+        return;
+      }
+      const uint8_t fin = ev == "done" ? TaskEvent::SUCCEEDED : ev == "failed" ? TaskEvent::FAILED :
+        ev == "canceled" ? TaskEvent::CANCELED : 255;
+      if (fin == 255) {
+        return;
+      }
+      t.finished = true;
+      event(t.id, fin, "", 1.0f, why);
+      log_("배달 " + t.id + " 끝: " + why);
       return;
     }
     if (ev == "started") {
@@ -393,7 +446,7 @@ private:
   std::map<std::string, std::string> parent_;   // 큐 항목 → 서버 task_id
   std::set<std::string> seen_;
   std::string js_, last_state_key_, last_tray_key_;
-  int last_step_ = -1;
+  int last_step_ = -1, last_d_done_ = -1;
 };
 
 }  // namespace assembly_robot_link

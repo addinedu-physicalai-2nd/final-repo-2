@@ -5,6 +5,14 @@
 //   assemble [task_id]  조립 1개 요청 (큐에 쌓임)       start  자동 반복 (부품 있는 만큼)
 //   stop                지금 단계 끝나면 멈춤 + 큐 비움   resume 멈춤(8) 뒤 다시 진행
 //   cancel              큐만 비움 (지금 것은 끝까지)      once   조립 1개 (assemble 과 같음)
+//   deliver <id> <n>    완성품 n 개를 빅핑키 트레이에 실음 (서버가 도킹 끝난 뒤 보냄, 한 번에 하나). 9 배달
+//     - 판정·집기 전 / 부품 대기 중: 바로 트레이에서 꺼내 실음 (드롭 쪽 칸부터: deliver_order)
+//     - 집기 끝(결합 전): 오른팔은 플러그 도로 내려놓고, 왼팔은 소켓 쥔 채 대기 → 실은 뒤 플러그 다시 집어 이어서
+//       (트레이에 완성품이 없으면 끊지 않고 결합까지 해서 바로 실음)
+//     - 결합 중 ~ 칸 위로(IK): 결합한 완성품을 트레이에 꽂지 않고 바로 실음
+//     - 놓기(정책 place) 중: 꽂은 뒤 트레이에서 다시 집어 실음
+//     - 트레이에 모자라면 조립해서 결합 끝나는 대로 바로 실음. 다 실으면 하던 조립 이어서
+//     - 실패하면 바로 failed (실은 개수 message). cancel <id> 면 지금 하나 끝나고 canceled
 // 상태: /mission/state (std_msgs/String, JSON 한 줄, 바뀔 때 + 1 s 마다)
 #include <assembly_robot_interfaces/action/arm_move.hpp>
 #include <assembly_robot_interfaces/action/policy_run.hpp>
@@ -13,6 +21,7 @@
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <std_msgs/msg/string.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -74,6 +83,7 @@ public:
     pre_poll_ = declare_parameter("pre_poll_sec", 0.5);     // 다음 소켓 감시 주기
     combine_timeout_ = declare_parameter("combine_timeout", 25.0);
     place_timeout_ = declare_parameter("place_timeout", 25.0);
+    deliver_order_ = declare_parameter("deliver_order", std::vector<int64_t>{5, 4, 3, 2, 1});   // 드롭 쪽 칸부터
     arm_ = rclcpp_action::create_client<ArmMove>(this, "arm_move");
     pol_ = rclcpp_action::create_client<PolicyRun>(this, "policy_run");
     det_ = create_client<DetectSlots>("detect_slots");
@@ -119,6 +129,26 @@ private:
       queue_.push_back(arg);
       stop_ = false;
       RCLCPP_INFO(get_logger(), "조립 요청 %s (대기 %zu)", arg.c_str(), queue_.size());
+    } else if (c == "deliver") {         // deliver <id> <n>
+      int n = 1;
+      is >> n;
+      if (arg.empty()) {
+        arg = "D" + std::to_string(++task_seq_);
+      }
+      if (d_active_) {
+        RCLCPP_WARN(get_logger(), "배달 %s 거절: %s 하는 중", arg.c_str(), d_id_.c_str());
+        emit_event(arg, "failed", "배달 하는 중 (" + d_id_ + ")");
+        return;
+      }
+      d_id_ = arg;
+      d_n_ = std::max(1, n);
+      d_done_ = 0;
+      d_cancel_ = false;
+      d_active_ = true;
+      d_wake_ = true;
+      stop_ = false;
+      emit_event(arg, "started", "배달 " + std::to_string(d_n_.load()) + "개");
+      RCLCPP_INFO(get_logger(), "배달 요청 %s: %d개", arg.c_str(), d_n_.load());
     } else if (c == "start") {
       auto_ = true;
       stop_ = false;
@@ -151,6 +181,10 @@ private:
     } else if (c == "cancel") {
       if (paused_ && (arg.empty() || (!running_.empty() && (running_ == arg || running_.rfind(arg + "/", 0) == 0)))) {
         abort_ = true;                   // 정지 중인 지금 작업도 취소: 그리퍼 열고 준비 자세로
+      }
+      if (d_active_ && (arg.empty() || arg == d_id_)) {
+        d_cancel_ = true;                // 배달: 지금 싣는 것 하나 끝나면 canceled
+        d_wake_ = true;
       }
       // cancel: 기다리는 작업 전부 / cancel <id>: 그 작업 (id 또는 id/번호). 지금 하는 작업은 끝까지
       auto_ = arg.empty() ? false : auto_.load();
@@ -205,9 +239,11 @@ private:
       };
     std::lock_guard<std::mutex> lk(s_m_);
     std::vector<std::string> q;
+    std::string did;
     {
       std::lock_guard<std::mutex> lq(m_);
       q.assign(queue_.begin(), queue_.end());
+      did = d_active_ ? d_id_ : std::string();
     }
     const double step_s = std::chrono::duration<double>(Clock::now() - step_t0_).count();
     o << "{\"state\":\"" << state_ << "\",\"step\":" << step_ << ",\"step_s\":" << std::round(step_s * 10) / 10
@@ -220,6 +256,8 @@ private:
       << ",\"socket\":" << si_ << ",\"plug\":" << pi_ << ",\"product\":" << tgt_ << ",\"pre_socket\":" << pre_si_
       << ",\"last_cycle_s\":" << std::round(last_cycle_s_ * 10) / 10
       << ",\"phase\":\"" << json_escape(phase_) << "\",\"insert_p\":" << insert_p_
+      << ",\"d_id\":\"" << json_escape(did) << "\",\"d_n\":" << d_n_
+      << ",\"d_done\":" << d_done_
       << ",\"hold_step\":" << hold_step_ << ",\"stopped\":" << (paused_ ? "true" : "false")   // 멈춤(8): 어느 단계, 정지 버튼으로인지
       << ",\"occ\":{\"socket\":";
     arr(occ_.socket);
@@ -402,7 +440,142 @@ private:
   bool has_work()
   {
     std::lock_guard<std::mutex> lk(m_);
-    return auto_ || !queue_.empty();
+    return auto_ || !queue_.empty() || d_active_;
+  }
+
+  // 배달에 아직 실어야 할 개수 (취소 요청이면 0)
+  int d_need() const
+  {
+    return d_active_ && !d_cancel_ ? std::max(0, d_n_ - d_done_) : 0;
+  }
+
+  // ---------------------------------------------------------------- 배달
+  void finish_deliver(const std::string & ev, const std::string & why)
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    if (!d_active_) {
+      return;
+    }
+    const std::string cnt = std::to_string(d_done_.load()) + "/" + std::to_string(d_n_.load()) + "개 실음";
+    emit_event(d_id_, ev, why.empty() ? cnt : why + " (" + cnt + ")");
+    RCLCPP_INFO(get_logger(), "배달 %s %s: %s", d_id_.c_str(), ev.c_str(), cnt.c_str());
+    d_active_ = false;
+    d_cancel_ = false;
+  }
+
+  // 배달 중에는 화면·서버 진행을 배달 작업으로 (끝나면 하던 작업으로 되돌림)
+  struct DeliverTask
+  {
+    MissionNode * n;
+    std::string keep;
+    explicit DeliverTask(MissionNode * node) : n(node)
+    {
+      std::string id;
+      {
+        std::lock_guard<std::mutex> lk(n->m_);
+        id = n->d_id_;
+      }
+      std::lock_guard<std::mutex> ls(n->s_m_);
+      keep = n->task_;
+      n->task_ = id;
+    }
+    ~DeliverTask()
+    {
+      std::lock_guard<std::mutex> ls(n->s_m_);
+      n->task_ = keep;
+    }
+  };
+
+  static std::vector<bool> vb(const Occ & o) {return std::vector<bool>(o.begin(), o.end());}
+
+  // 오른팔 빈손일 때: 완성품 트레이에서 꺼내 실음 (모자라면 그만큼만, 나머지는 조립해서 serve_direct 로)
+  // right_away: 오른팔이 준비 자세가 아님 → 탑캠 시야 확보로 먼저 ready_R. 끝나면 오른팔은 ready_R
+  void serve_tray(bool & right_away)
+  {
+    if (!d_active_) {
+      return;
+    }
+    if (d_cancel_) {
+      finish_deliver("canceled", "취소");
+      return;
+    }
+    stop_pre_watch(false);               // 왼팔이 새로 출발하지 않게 (이미 집는 중이면 그대로)
+    DeliverTask dt(this);
+    try {
+      if (right_away) {
+        arm("right", "ready");
+        right_away = false;
+      }
+      set_state("running", 9, "배달: 완성품 트레이 확인");
+      Occ prod = check_groups({"product"}).product;
+      std::vector<int> take;
+      for (auto k : deliver_order_) {
+        if (k >= 1 && k <= 5 && prod[k - 1] && static_cast<int>(take.size()) < d_need()) {
+          take.push_back(static_cast<int>(k));
+        }
+      }
+      for (size_t i = 0; i < take.size(); ++i) {
+        if (d_cancel_) {
+          break;
+        }
+        const int k = take[i];
+        const std::string cnt = std::to_string(d_done_ + 1) + "/" + std::to_string(d_n_.load());
+        set_state("running", 9, "배달 " + cnt + ": 완성품 칸 " + std::to_string(k) + " 꺼내기");
+        arm("right", "deliver_pick", k, -1, "", vb(prod));
+        prod[k - 1] = false;
+        {
+          std::lock_guard<std::mutex> lk(s_m_);
+          occ_.product[k - 1] = false;
+        }
+        const int next = i + 1 < take.size() && !d_cancel_ ? take[i + 1] : -1;
+        set_state("running", 9, "배달 " + cnt + ": 빅핑키 트레이에 놓기");
+        arm("right", "deliver_drop", k, next, "", vb(prod));
+        ++d_done_;
+        publish();
+      }
+      if (d_cancel_) {
+        if (!take.empty() && d_done_ > 0) {
+          arm("right", "ready");         // 마지막이 다음 칸 위였을 수 있음
+        }
+        finish_deliver("canceled", "취소");
+      } else if (d_done_ >= d_n_) {
+        finish_deliver("done", "");
+      } else {
+        set_state("running", 9, "배달: 트레이에 " + std::to_string(d_need()) + "개 모자람 → 조립해서 바로 실음");
+      }
+    } catch (const std::exception & e) {
+      finish_deliver("failed", e.what());
+      try {
+        arm("right", "grip", -1, -1, "open");
+        arm("right", "ready");
+      } catch (const std::exception & e2) {
+        RCLCPP_ERROR(get_logger(), "배달 실패 뒤 준비 자세 실패: %s", e2.what());
+      }
+    }
+  }
+
+  // 완성품을 쥔 오른팔 (결합 끝 / 칸 위): 실어야 하면 트레이에 꽂지 않고 바로 실음. true = 실었음 (오른팔 ready_R)
+  // 실패하면 배달 failed 뒤 예외를 올림 (완성품을 쥐고 있을 수 있어서 셀 정지)
+  bool serve_direct()
+  {
+    if (d_need() <= 0) {
+      return false;
+    }
+    DeliverTask dt(this);
+    try {
+      const std::string cnt = std::to_string(d_done_ + 1) + "/" + std::to_string(d_n_.load());
+      set_state("running", 9, "배달 " + cnt + ": 결합한 완성품 바로 빅핑키 트레이에");
+      arm("right", "deliver_drop", -1, -1, "", vb(snap().product));
+      ++d_done_;
+      publish();
+      if (d_done_ >= d_n_) {
+        finish_deliver("done", "");
+      }
+    } catch (const std::exception & e) {
+      finish_deliver("failed", e.what());
+      throw;
+    }
+    return true;
   }
 
   // 지금 작업 다음에도 할 일이 있나 (겹치기: 왼팔 다음 소켓 미리 집기 여부)
@@ -579,7 +752,7 @@ private:
         set_state("idle", 0, "명령 대기 (assemble / start)");
         std::unique_lock<std::mutex> lk(m_);
         idle_hands_ = true;
-        cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty();});
+        cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty() || d_active_;});
         idle_hands_ = false;
         continue;
       }
@@ -628,10 +801,21 @@ private:
             set_state("running", 1, "탑캠 판정");
             occ = detect();
           }
+          if (d_active_) {               // 배달 요청: 집기 전이라 빈손 → 트레이에서 바로 실음
+            const bool was_away = right_away;
+            serve_tray(right_away);
+            if (was_away) {
+              occ_track.reset();         // 오른팔이 준비 자세로 옴 → 다음 판정은 실제로
+            }
+            occ = snap();
+            if (!has_work()) {           // 배달만 하러 깼고 다 실음 → 명령 대기로
+              throw Stop("배달 끝");
+            }
+          }
           si_ = pre_si_ >= 0 ? pre_si_.load() : first_in(pick_order_, occ.socket, true);
           pi_ = first_in(pick_order_, occ.plug, true);
           tgt_ = first_in(order_, occ.product, false);
-          if (si_ > 0 && pi_ > 0 && tgt_ > 0) {
+          if (si_ > 0 && pi_ > 0 && (tgt_ > 0 || d_need() > 0)) {   // 바로 실을 거면 빈칸 없어도 됨
             break;
           }
           if (occ_track && !fresh) {     // 추적값으로 부족하면 실제로 다시 봄
@@ -642,9 +826,10 @@ private:
             (tgt_ < 0 ? "완성품 트레이 꽉 참" : "") + " → 대기");
           std::unique_lock<std::mutex> lk(m_);
           live_event_ = false;
+          d_wake_ = false;
           cv_.wait_for(lk, std::chrono::duration<double>(wait_poll_),
-            [this] {return stop_ || quit_ || live_event_ || pause_req_;});
-          if (!auto_ && queue_.empty()) {
+            [this] {return stop_ || quit_ || live_event_ || pause_req_ || d_wake_;});
+          if (!auto_ && queue_.empty() && !d_active_) {
             throw Stop("작업 취소");
           }
           lk.unlock();
@@ -675,6 +860,23 @@ private:
           arm("both", "pick", si_, pi_);
         }
         right_away = false;
+        // 집기 끝, 결합 전에 배달 요청: 트레이에 완성품이 있으면 플러그 도로 내려놓고 (왼팔은 소켓 쥔 채) 실은 뒤 다시 집기
+        const Occ prod_now = snap().product;
+        if (d_active_ && (d_cancel_ || std::any_of(prod_now.begin(), prod_now.end(), [](bool b) {return b;}))) {
+          if (d_cancel_) {
+            finish_deliver("canceled", "취소");
+          } else {
+            {
+              DeliverTask dt(this);
+              set_state("running", 9, "배달: 플러그 plug" + std::to_string(pi_) + " 도로 내려놓기 (왼팔은 소켓 쥔 채 대기)");
+              arm("right", "place_back", pi_);
+            }
+            bool away = true;
+            serve_tray(away);
+            set_state("running", 2, "플러그 다시 집기: plug" + std::to_string(pi_));
+            arm("right", "pick", pi_);
+          }
+        }
         // ---- 3 결합
         pause_point("결합", 3);
         set_state("running", 3, "결합 (정책 combine)");
@@ -686,6 +888,17 @@ private:
           arm("both", "ready");
           at_ready = arms_clear_ = true;
           finish_task(false);
+          continue;
+        }
+        // 결합 끝에 배달이 남아 있으면: 트레이에 꽂지 않고 바로 실음
+        if (serve_direct()) {
+          arm("left", "ready");
+          Slots t = snap();
+          t.socket[si_ - 1] = false;
+          t.plug[pi_ - 1] = false;
+          show_occ(t);
+          finish_task(true);
+          at_ready = arms_clear_ = true;
           continue;
         }
         // ---- 4 완성품 들고 칸 위로 (+ 다음 작업이 있으면 왼팔 다음 소켓 미리 집기)
@@ -733,6 +946,16 @@ private:
           place_ok = false;
           set_state("running", 4, std::string("!! 칸 위로 못 감: ") + e.what());
         }
+        // 칸 위로 가는 동안 배달 요청: 꽂지 않고 바로 실음 (왼팔 미리 집기는 그대로)
+        if (place_ok && serve_direct()) {
+          Slots t = snap();
+          t.socket[si_ - 1] = false;
+          t.plug[pi_ - 1] = false;
+          show_occ(t);
+          finish_task(true);
+          right_away = false;
+          continue;
+        }
         // ---- 5 놓기
         if (place_ok) {
           pause_point("놓기", 5);
@@ -756,6 +979,12 @@ private:
         t.product[tgt_ - 1] = true;
         show_occ(t);
         finish_task(true);
+        if (d_active_) {                 // 놓는 동안 배달 요청: 꽂은 것까지 트레이에서 다시 집어 실음
+          arm("right", "grip", -1, -1, "open");
+          right_away = true;
+          serve_tray(right_away);
+          t = snap();
+        }
         pause_point("다음 작업", 6);
         if (pipeline_ && has_work()) {   // 겹치기: 준비 자세 안 거치고 오른팔은 놓은 자리에서 바로 다음 플러그로
           set_state("running", 6, "다음 작업으로 (겹치기)");
@@ -790,6 +1019,12 @@ private:
             queue_.clear();
           }
           set_state("idle", 0, "멈춤 (stop)");
+        } else if (std::string(e.what()) == "배달 끝") {
+          try {
+            go_home_ready();
+          } catch (const std::exception & e2) {
+            RCLCPP_ERROR(get_logger(), "배달 뒤 준비 자세 실패: %s", e2.what());
+          }
         }
       } catch (const std::exception & e) {
         try {reset_pipe();} catch (...) {}
@@ -806,7 +1041,7 @@ private:
         set_state("error", 8, std::string("정지: ") + e.what());
         std::unique_lock<std::mutex> lk(m_);   // 오류 뒤에는 새 명령이 올 때까지
         idle_hands_ = true;
-        cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty();});
+        cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty() || d_active_;});
         idle_hands_ = false;
       }
     }
@@ -837,7 +1072,7 @@ private:
   }
 
   bool pipeline_ = true;
-  std::vector<int64_t> pick_order_, order_;
+  std::vector<int64_t> pick_order_, order_, deliver_order_;
   double wait_poll_ = 2.0, combine_timeout_ = 25.0, place_timeout_ = 25.0;
   rclcpp_action::Client<ArmMove>::SharedPtr arm_;
   rclcpp_action::Client<PolicyRun>::SharedPtr pol_;
@@ -857,6 +1092,10 @@ private:
   std::string running_;                  // 지금 하는 큐 항목 (m_)
   bool resume_ = false;
   int task_seq_ = 0;
+  // 배달 (한 번에 하나). d_id_ 는 m_
+  std::string d_id_;
+  std::atomic<int> d_n_{0}, d_done_{0};
+  std::atomic<bool> d_active_{false}, d_cancel_{false}, d_wake_{false};
 
   std::mutex s_m_;                       // 화면 상태
   std::string state_ = "idle", msg_, task_, phase_;

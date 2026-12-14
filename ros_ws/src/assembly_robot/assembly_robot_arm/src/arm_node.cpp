@@ -277,6 +277,12 @@ private:
         throw std::runtime_error("place_near 는 오른팔");
       }
       place_near(idx(g.slot) + 1, g.filled, g.slot2 >= 1 ? std::optional<int>(idx(g.slot2)) : std::nullopt);
+    } else if (g.pose == "place_back") {      // 쥔 플러그를 그 칸에 도로 내려놓기
+      if (!R || L) {
+        throw std::runtime_error("place_back 은 오른팔");
+      }
+      sag_r_->begin();
+      skills_->right_place_back(idx(g.slot), *sag_r_, left_->cmd_or_js());
     } else if (g.pose == "deliver_pick" || g.pose == "deliver_drop") {
       if (!R || L) {
         throw std::runtime_error(g.pose + " 는 오른팔");
