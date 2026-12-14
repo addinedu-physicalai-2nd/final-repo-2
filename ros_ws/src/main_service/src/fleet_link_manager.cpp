@@ -87,6 +87,7 @@ void FleetLinkManager::send(const Cmd & c)
   m.count = c.count;
   m.target_task_id = c.target_task_id;
   m.utterance_id = c.utterance_id;
+  m.job_id = c.job_id;
   if (it->second->get_subscription_count() == 0) {      // 보내기는 함 (ACCEPTED 가 없으면 JobManager 가 다시 보냄)
     log_("  주의: /" + c.module_id + "/task/command 구독자 없음 (모듈 꺼짐 또는 domain_bridge 확인)");
   }

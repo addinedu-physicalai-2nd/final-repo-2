@@ -71,7 +71,7 @@ public:
     }
     cfg.default_step_timeout_s = declare_parameter<double>("step_timeout.default", cfg.default_step_timeout_s);
     cfg.module_silence_s = declare_parameter<double>("module_silence_s", cfg.module_silence_s);
-    cfg.id_prefix = "m" + clock_str("%m%d-%H%M%S") + "-";   // 다시 켜도 task_id 가 겹치지 않게 (모듈은 같은 id 를 무시)
+    cfg.id_prefix = "c" + clock_str("%m%d%H%M%S") + "-";    // task_id = c<켠 시각>-<번호>: 다시 켜도 안 겹침 (모듈은 같은 id 를 무시)
     DBConfig dbc;
     dbc.enabled = declare_parameter<bool>("db_enabled", dbc.enabled);
     dbc.host = declare_parameter<std::string>("db_host", dbc.host);

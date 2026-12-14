@@ -34,7 +34,10 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
   모바일이 보내기 전까지는 main 이 직접 맞춤: `store_tool` 성공 → 그 칸 = 공구 (공구 모르면 `"?"` = 차 있음), `load_tool` 성공 → 그 칸 = 공구, `fetch_tool` 성공 → 빈 칸
 - 칸이 다 차 있으면 공구 작업은 오픈암으로 가지 않고 바로 실패 (실을 자리 없음)
 - 오픈암 적재 뒤: `slot_confirm_timeout_s` > 0 이면 `/mobile/slots` 에 그 공구가 보일 때까지 기다림, 0(기본)이면 실었다고 보고 바로 다음
-- task_id: `m<월일-시분초>-<번호>-<단계>` (켤 때 시각을 넣어 다시 켜도 안 겹침)
+- job_id (작업 번호): 사람 명령 하나에 하나, `<종류><번호>` 켤 때 1부터 (나중에 DB 에서 이어받기: `JobManager::set_job_seq`)
+  `D` 부품 가져오기(배달) · `A` 조립 · `TB` 공구 가져오기 · `TS` 공구 넣기 · `H` 받쳐 주기 · `C` 이리 와 · `R` 복귀 · `G` 장소 이동
+- task_id: 모듈로 가는 명령마다 하나 `c<켠 시각>-<번호>` (다시 켜도 안 겹침). 됐어·취소도 새 번호, job_id 는 딸린 작업 것
+- 예: "부품 3개 가져와" = D1 → go_area `c1214152500-1` · deliver `c1214152500-2` · come_to_person `c1214152500-3` (job_id 다 D1)
 - 이름(`deliver`, `load_tool`, `go_area` 의 area 값)은 main_service 쪽 제안. 모듈 담당이 바꾸면 `config/main_service.yaml` 과 `factory_interfaces/README.md` 를 같이 바꿈
 
 ## 구조 (클래스)

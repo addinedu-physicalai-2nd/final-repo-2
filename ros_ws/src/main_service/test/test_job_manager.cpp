@@ -415,3 +415,40 @@ TEST(Json, ParsesPythonDumps)
   EXPECT_EQ(json_str(js, "missing", "d"), "d");
   EXPECT_EQ(json_esc("a\"b\n"), "\"a\\\"b\\n\"");
 }
+
+TEST(JobManager, JobIdAndTaskId)                  // job_id: 종류 + 번호 (단계 다 같음), task_id: 명령마다 새 번호
+{
+  JobConfig cfg;
+  cfg.id_prefix = "c-";
+  Rig r(cfg);
+  EXPECT_EQ(r.jm.submit(say("fetch_product", "", 2), 0), "D1");
+  EXPECT_EQ(r.last().job_id, "D1");
+  EXPECT_EQ(r.last().task_id, "c-1");
+  EXPECT_EQ(r.jm.submit(say("support"), 0), "H1");          // 큐에 쌓임 (아직 안 보냄)
+  EXPECT_EQ(r.jm.submit(say("fetch_product", "", 1), 0), "D2");
+  r.ok();
+  EXPECT_EQ(r.last().type, "deliver");
+  EXPECT_EQ(r.last().job_id, "D1");
+  EXPECT_EQ(r.last().task_id, "c-2");
+  r.ok();
+  EXPECT_EQ(r.last().job_id, "D1");
+  EXPECT_EQ(r.last().task_id, "c-3");
+  r.ok();
+  EXPECT_EQ(r.last().job_id, "H1");                       // 다음 작업
+  EXPECT_EQ(r.last().task_id, "c-4");
+  EXPECT_EQ(r.jm.submit(say("done"), 0), "c-5");          // 됐어: 새 task_id, job_id 는 지금 작업
+  EXPECT_EQ(r.last().type, "confirm");
+  EXPECT_EQ(r.last().job_id, "H1");
+  r.jm.submit(say("stop"), 0);                            // 멈춰: 취소도 새 task_id, 대상은 H1 의 task_id
+  EXPECT_EQ(r.last().type, "cancel");
+  EXPECT_EQ(r.last().task_id, "c-6");
+  EXPECT_EQ(r.last().target_task_id, "c-4");
+  EXPECT_EQ(r.last().job_id, "H1");
+  Intent a = say("assemble", "", 1);
+  a.module = "assembly";
+  EXPECT_EQ(r.jm.submit(a, 0), "A1");
+  EXPECT_EQ(r.jm.submit(say("fetch", "driver"), 0), "TB1");
+  EXPECT_EQ(r.jm.submit(say("store", "driver"), 0), "TS1");
+  r.jm.set_job_seq("D", 41);                               // DB 에서 이어받기
+  EXPECT_EQ(r.jm.submit(say("fetch_product", "", 1), 0), "D42");
+}

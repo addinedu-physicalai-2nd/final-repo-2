@@ -64,20 +64,27 @@ JobManager::JobManager(JobConfig cfg, Send send, Log log)
   }
 }
 
-std::string JobManager::new_id(double)
+// task_id: 모듈로 가는 명령마다 하나 (기계용). job_id: 사람 명령 하나 = 작업 하나 (화면·로그·DB 용)
+//   D 부품 가져오기(배달)  A 조립  TB 공구 가져오기  TS 공구 넣기  H 받쳐 주기  C 이리 와  R 복귀  G 장소 이동
+std::string JobManager::new_task_id()
 {
-  char buf[16];
-  std::snprintf(buf, sizeof(buf), "%03d", ++seq_);
-  return cfg_.id_prefix + buf;
+  return cfg_.id_prefix + std::to_string(++seq_);
 }
 
-Cmd JobManager::make(const Job & j, const std::string & module, const std::string & type) const
+std::string JobManager::new_job_id(const std::string & kind)
+{
+  return kind + std::to_string(++job_seq_[kind]);
+}
+
+Cmd JobManager::make(const Job & j, const std::string & module, const std::string & type)
 {
   Cmd c;
   c.module_id = module;
   c.type = type;
   c.station_id = j.in.station_id;
   c.utterance_id = j.in.utterance_id;
+  c.job_id = j.id;
+  c.task_id = new_task_id();
   return c;
 }
 
@@ -139,14 +146,14 @@ std::string JobManager::submit(const Intent & in, double now)
   }
 
   Job j;
-  j.id = new_id(now);
+  std::string kind;
   j.in = in;
   j.in.module = module;
   j.created = now;
   if (module == "mobile") {
     if (a == "done") {                               // 큐 밖: 하던 일(받쳐 주기 등)을 끝내는 말
+      j.id = !cur_.empty() ? cur_ : !order_.empty() ? order_.back() : std::string();   // 지금(없으면 마지막) 작업에 딸림
       Cmd c = make(j, "mobile", "confirm");
-      c.task_id = j.id + "-c";
       side_[c.task_id] = "confirm";
       log_("바로 보냄: " + step_name(c) + " [" + c.task_id + "]");
       send_(c);
@@ -154,6 +161,7 @@ std::string JobManager::submit(const Intent & in, double now)
     }
     if (a == "fetch_product") {
       j.kind = "product";
+      kind = "D";
       j.count = std::clamp(in.count > 0 ? in.count : 1, 1, cfg_.max_count);
       j.title = "부품 " + std::to_string(j.count) + "개 가져오기";
     } else if (a == "fetch") {
@@ -162,6 +170,7 @@ std::string JobManager::submit(const Intent & in, double now)
         return "";
       }
       j.kind = "tool";
+      kind = "TB";
       j.tool = in.tool;
       j.title = in.tool + " 가져오기";
     } else {
@@ -181,6 +190,9 @@ std::string JobManager::submit(const Intent & in, double now)
         log_("넣을 칸·공구가 없어 무시: \"" + in.text + "\"");
         return "";
       }
+      static const std::map<std::string, std::string> kinds = {
+        {"store", "TS"}, {"support", "H"}, {"home", "R"}, {"come", "C"}, {"go", "G"}};
+      kind = kinds.at(a);
       j.kind = "simple";
       j.title = it->second;
       j.tool = in.tool;
@@ -188,6 +200,7 @@ std::string JobManager::submit(const Intent & in, double now)
     }
   } else if (module == "assembly" && a == "assemble") {   // 시험용 (음성 호출어는 모바일만)
     j.kind = "simple";
+    kind = "A";
     j.title = "assemble";
     j.count = std::clamp(in.count > 0 ? in.count : 1, 1, cfg_.max_count);
   } else {
@@ -195,6 +208,7 @@ std::string JobManager::submit(const Intent & in, double now)
     return "";
   }
 
+  j.id = new_job_id(kind);
   const std::string id = j.id;
   log_("작업 받음 " + id + ": " + j.title + " (\"" + in.text + "\")");
   jobs_[id] = std::move(j);
@@ -225,7 +239,7 @@ void JobManager::start_next(double now)
 
 void JobManager::send_step(Job & j, Cmd c, double now)
 {
-  c.task_id = j.id + "-" + std::to_string(++j.step_no);
+  ++j.step_no;                                       // task_id 는 make 에서 (명령마다 새 번호)
   j.cur = c;
   j.accepted = false;
   j.tries = 1;
@@ -416,7 +430,6 @@ void JobManager::cancel_step(Job & j)
     return;
   }
   Cmd c = make(j, j.cur.module_id, "cancel");
-  c.task_id = j.cur.task_id + "-x";
   c.target_task_id = j.cur.task_id;
   side_[c.task_id] = "cancel " + j.cur.task_id;
   send_(c);

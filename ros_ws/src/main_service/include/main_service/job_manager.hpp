@@ -35,7 +35,7 @@ struct Intent
 
 struct Cmd
 {
-  std::string task_id, module_id, station_id, type, tool, area, target_task_id, utterance_id;
+  std::string task_id, job_id, module_id, station_id, type, tool, area, target_task_id, utterance_id;
   int slot = -1;
   int count = 0;
 };
@@ -49,7 +49,7 @@ struct Event
 
 struct JobConfig
 {
-  std::string id_prefix = "j";              // 작업 id 앞부분. main_node 가 켤 때 시각으로 정함 (다시 켜도 task_id 가 안 겹치게)
+  std::string id_prefix = "c";              // task_id 앞부분. main_node 가 켤 때 시각으로 정함 (다시 켜도 task_id 가 안 겹치게)
   std::string assembly_area = "assembly";   // 모바일 go_area 의 area: 조립 셀 앞 도킹
   std::string openarm_area = "openarm";     // 모바일 go_area 의 area: 오픈암 앞 도킹
   double resend_s = 1.0;                    // ACCEPTED 가 안 오면 같은 task_id 로 다시 보내는 간격
@@ -118,6 +118,8 @@ public:
   void set_on_job(OnJob f) {on_job_ = std::move(f);}
 
   std::string to_json() const;              // 관제·디버그용 상태
+  // 명령 종류(D, A, TB …)의 마지막 작업 번호를 정함 (나중에 DB 에 남긴 번호에서 이어 매길 때). 다음은 last + 1
+  void set_job_seq(const std::string & kind, int last) {job_seq_[kind] = last;}
   const Job * current() const { return cur_.empty() ? nullptr : &jobs_.at(cur_); }
   const Job * job(const std::string & id) const;
   size_t queued() const { return queue_.size(); }
@@ -128,12 +130,13 @@ private:
   void advance(Job & j, double now);        // 지금 phase 에 맞는 다음 단계 보내기 (없으면 끝)
   void send_step(Job & j, Cmd c, double now);
   void finish(Job & j, JobStatus st, const std::string & msg, double now);
-  Cmd make(const Job & j, const std::string & module, const std::string & type) const;
+  Cmd make(const Job & j, const std::string & module, const std::string & type);
   void cancel_step(Job & j);                // 지금 단계 모듈에 cancel(target_task_id) (큐 밖 명령)
   double step_limit(const std::string & type) const;
   int slot_of(const std::string & tool) const;
   int empty_slot() const;
-  std::string new_id(double now);
+  std::string new_task_id();               // 모듈 명령 이름: <id_prefix><번호>. 명령마다 하나 (단계·됐어·취소 모두)
+  std::string new_job_id(const std::string & kind);   // 사람 명령 번호: D1, TB3 …
 
   JobConfig cfg_;
   Send send_;
@@ -148,7 +151,8 @@ private:
   std::map<std::string, ModuleView> modules_;
   double last_tick_ = -1.0;
   bool slots_known_ = false;
-  int seq_ = 0;
+  int seq_ = 0;                             // task_id 번호
+  std::map<std::string, int> job_seq_;      // 명령 종류별 작업 번호. 켤 때 0부터 (나중에 DB 에서 이어받기: set_job_seq)
 };
 
 const char * status_name(JobStatus s);
