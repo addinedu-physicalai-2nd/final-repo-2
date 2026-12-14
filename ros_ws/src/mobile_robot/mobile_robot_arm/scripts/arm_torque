@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""파이썬 도구 arm_torque (12-14: 패키지가 ament_cmake 로 바뀌어 console_scripts 대신 이 파일로 설치)."""
+from mobile_robot_arm.arm_torque import main
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,71 @@
+<?xml version="1.0"?>
+<!-- 리더 팔 OMX-L: 읽기만 (모방학습 녹화, D30). 로보티즈 omx_l.ros2_control.xacro 와 다른 점:
+  1. 모터 EEPROM 에 아무것도 안 씀 (로보티즈는 Operating Mode 0·Drive Mode 0 을 씀 → 우리는 안 씀)
+  2. 힘 없음 (Torque Enable 0, 켤 때 힘 빼기): 사람이 손으로 움직이는 팔. 그리퍼 '되돌아오는 방아쇠'(trigger 컨트롤러)도 안 씀
+  3. 명령 통로 없음: 상태(위치)만 → /leader/joint_states
+  관절 값(rad)은 팔로워와 같은 변환: 둘 다 LeRobot 이 맞춘 오프셋 0·Drive Mode 0 (그리퍼만 반전, 그리퍼는 열림/닫힘 문턱으로만 씀) -->
+<robot name="leader_arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="port_name" default="/dev/omx_leader"/>
+  <xacro:arg name="use_mock_hardware" default="false"/>
+  <xacro:include filename="$(find open_manipulator_description)/urdf/omx_l/omx_l_arm.urdf.xacro"/>
+
+  <link name="leader_base"/>
+  <joint name="leader_base_joint" type="fixed">
+    <parent link="leader_base"/>
+    <child link="link0"/>
+  </joint>
+  <xacro:omx_l prefix=""/>
+
+  <xacro:macro name="leader_joint" params="name">
+    <joint name="${name}">
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+  <xacro:macro name="leader_gpio" params="name id">
+    <gpio name="${name}">
+      <param name="type">dxl</param>
+      <param name="ID">${id}</param>
+      <param name="Torque Enable">0</param>
+      <state_interface name="Present Position"/>
+      <state_interface name="Present Velocity"/>
+    </gpio>
+  </xacro:macro>
+
+  <ros2_control name="leader_arm" type="system">
+    <hardware>
+      <xacro:if value="$(arg use_mock_hardware)">
+        <plugin>mock_components/GenericSystem</plugin>
+      </xacro:if>
+      <xacro:unless value="$(arg use_mock_hardware)">
+        <plugin>dynamixel_hardware_interface/DynamixelHardware</plugin>
+        <param name="port_name">$(arg port_name)</param>
+        <param name="baud_rate">1000000</param>
+        <param name="error_timeout_ms">500</param>
+        <param name="dynamixel_model_folder">/param/dxl_model</param>
+        <param name="number_of_joints">6</param>
+        <param name="number_of_transmissions">6</param>
+        <param name="disable_torque_at_init">true</param>   <!-- 리더는 힘이 없어야 사람이 움직임 -->
+        <param name="dynamixel_state_pub_msg_name">dynamixel_hardware_interface/dxl_state</param>
+        <param name="get_dynamixel_data_srv_name">dynamixel_hardware_interface/get_dxl_data</param>
+        <param name="set_dynamixel_data_srv_name">dynamixel_hardware_interface/set_dxl_data</param>
+        <param name="reboot_dxl_srv_name">dynamixel_hardware_interface/reboot_dxl</param>
+        <param name="set_dxl_torque_srv_name">dynamixel_hardware_interface/set_dxl_torque</param>
+      </xacro:unless>
+    </hardware>
+    <xacro:leader_joint name="joint1"/>
+    <xacro:leader_joint name="joint2"/>
+    <xacro:leader_joint name="joint3"/>
+    <xacro:leader_joint name="joint4"/>
+    <xacro:leader_joint name="joint5"/>
+    <xacro:leader_joint name="gripper_joint_1"/>
+    <xacro:unless value="$(arg use_mock_hardware)">
+      <xacro:leader_gpio name="dxl1" id="1"/>
+      <xacro:leader_gpio name="dxl2" id="2"/>
+      <xacro:leader_gpio name="dxl3" id="3"/>
+      <xacro:leader_gpio name="dxl4" id="4"/>
+      <xacro:leader_gpio name="dxl5" id="5"/>
+      <xacro:leader_gpio name="dxl6" id="6"/>
+    </xacro:unless>
+  </ros2_control>
+</robot>

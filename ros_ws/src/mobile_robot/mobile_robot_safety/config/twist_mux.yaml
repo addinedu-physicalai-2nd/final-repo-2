@@ -1,0 +1,44 @@
+# 바퀴 중재 설정: 표준 twist_mux 와 wheel_guard(막힘 알림·브레이크)가 **같이** 읽는다. 숫자는 여기 한 곳에만.
+#
+# 규칙 (twist_mux): timeout 안에 온 입력 중 우선순위가 가장 높은 것 하나만 /cmd_vel 로.
+#                    잠긴 잠금 중 가장 높은 우선순위보다 '작은' 입력은 막음 (같으면 통과).
+#                    잠금 토픽이 timeout 넘게 안 오면 잠긴 것으로 봄 → wheel_guard 가 죽으면 바퀴 전부 막힘.
+# 팀원 규칙: 입력에 255 를 쓰지 말 것 (255 는 어떤 잠금으로도 못 막음. brake 전용).
+#            /cmd_vel 에 직접 보내지 말 것 (잠금을 우회함). 새 입력은 아래 topics 에 한 줄 추가.
+twist_mux:
+  ros__parameters:
+    use_stamped: false          # Jazzy 기본은 true(TwistStamped). 빅핑키·우리 노드는 Twist
+    topics:
+      brake:                    # wheel_guard 전용: 잠금이 걸리는 순간 0 을 0.25초 (잠금에 안 막힘)
+        topic: /cmd_vel_brake
+        timeout: 0.2
+        priority: 255
+      teleop:
+        topic: /cmd_vel_teleop
+        timeout: 0.5
+        priority: 100
+      mission:                  # 가져와줘: 몸 돌리기·거리 맞추기
+        topic: /cmd_vel_mission
+        timeout: 0.5
+        priority: 80
+      follow:                   # 이리 와 (approach_node)
+        topic: /cmd_vel_follow
+        timeout: 0.5
+        priority: 50
+      nav:                      # Nav2 (나중에 cmd_vel 을 여기로 remap)
+        topic: /cmd_vel_nav
+        timeout: 0.5
+        priority: 10
+    locks:                      # 전부 wheel_guard 가 20Hz 로 보냄
+      stop_lock:                # "멈춰" → 전부 막음 (brake 제외)
+        topic: /wheel_lock/stop
+        timeout: 0.5
+        priority: 255
+      arm_moving:               # 팔이 실제로 움직이는 중 / 팔 상태가 끊김 → 전부 막음
+        topic: /wheel_lock/arm_moving
+        timeout: 0.5
+        priority: 255
+      arm_lock:                 # 팔 작업 중(공구 듦·받침·offline 등) → 다가가기·Nav2 만 막음 (임무 80·수동 100 통과)
+        topic: /wheel_lock/arm_busy
+        timeout: 0.5
+        priority: 60

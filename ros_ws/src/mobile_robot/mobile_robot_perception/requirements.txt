@@ -1,0 +1,4 @@
+# ~/venvs/mobile_robot 안에서 설치. numpy·opencv 버전 제한은 ROS 2 Jazzy(numpy 1.26)와 맞추기 위함
+ultralytics
+numpy<2
+opencv-python<4.12

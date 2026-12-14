@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mobile_robot_approach</name>
+  <version>0.2.0</version>
+  <description>Approach the person who raised a hand (camera bearing + lidar distance). C++ node; Python kept as reference/fallback.</description>
+  <maintainer email="junyeoby@users.noreply.github.com">JunYeoby</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>mobile_robot_interfaces</depend>
+  <depend>yaml_cpp_vendor</depend>
+
+  <!-- 파이썬 되돌리기(approach_node_py) -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>mobile_robot_common</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

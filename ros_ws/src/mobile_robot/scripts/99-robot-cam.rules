@@ -1,0 +1,5 @@
+# (선택 사항, 2026-12-04 부터) 인식 노드가 카메라를 이름으로 찾으므로 설치 안 해도 됨 (camera.py, D12-21).
+# 경로로 지정하고 싶을 때만: video_device:=/dev/robot_cam
+# 로봇 몸 아래 Lenovo FHD Webcam → 항상 /dev/robot_cam (꽂는 순서·포트와 무관)
+# 설치: sudo cp 99-robot-cam.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="video4linux", ATTRS{idVendor}=="17ef", ATTR{index}=="0", ATTR{name}=="Lenovo FHD Webcam*", SYMLINK+="robot_cam"

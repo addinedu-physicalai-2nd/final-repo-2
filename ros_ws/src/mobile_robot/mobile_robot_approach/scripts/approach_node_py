@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""예전 파이썬 approach_node (되돌리기용, 12-10). 기본은 C++ approach_node. robot approach:=approach_node_py 로 고름."""
+from mobile_robot_approach.approach_node import main
+
+if __name__ == '__main__':
+    main()

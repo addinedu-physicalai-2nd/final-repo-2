@@ -1,0 +1,185 @@
+// mobile_robot_link (12-14): 팀 서버(main_service) ↔ 모바일 안쪽 통역 노드. 판단은 link_core (ROS 없음, gtest).
+// 토픽 이름은 module_id 파라미터로 (/mobile/…) — 노드 코드에 서버 쪽 절대 이름을 박지 않음 (factory_interfaces README).
+//   받기  /<module>/task/command (TaskCommand, reliable depth 20)
+//   보냄  /<module>/task/event (TaskEvent, reliable depth 50), /<module>/state (ModuleState, transient_local, 1초 + 바뀔 때)
+//   안쪽  /mission/request·/mission/event·/mission/state, /arm/state + /arm/support·done·stop, /person/select,
+//         /follow/enable·/follow/state, /robot/stop_lock, /robot/event (화면 한 줄)
+#include <chrono>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "factory_interfaces/msg/module_state.hpp"
+#include "factory_interfaces/msg/task_command.hpp"
+#include "factory_interfaces/msg/task_event.hpp"
+#include "mobile_robot_link/link_core.hpp"
+#include "mobile_robot_mission/json.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "std_msgs/msg/bool.hpp"
+#include "std_msgs/msg/string.hpp"
+#include "std_srvs/srv/set_bool.hpp"
+#include "std_srvs/srv/trigger.hpp"
+
+namespace lk = mobile_robot_link;
+using TaskCommand = factory_interfaces::msg::TaskCommand;
+using TaskEvent = factory_interfaces::msg::TaskEvent;
+using ModuleState = factory_interfaces::msg::ModuleState;
+using String = std_msgs::msg::String;
+using Trigger = std_srvs::srv::Trigger;
+using SetBool = std_srvs::srv::SetBool;
+
+class LinkNode : public rclcpp::Node
+{
+public:
+  LinkNode()
+  : Node("mobile_robot_link"),
+    core_(declare_parameter<std::string>("module_id", "mobile"))
+  {
+    station_id_ = declare_parameter<std::string>("station_id", "");
+    const std::string ns = "/" + core_.module_id();
+    const auto latched = rclcpp::QoS(1).reliable().transient_local();
+    pub_ev_ = create_publisher<TaskEvent>(ns + "/task/event", rclcpp::QoS(50).reliable());
+    pub_st_ = create_publisher<ModuleState>(ns + "/state", latched);
+    pub_req_ = create_publisher<String>("/mission/request", 10);
+    pub_lock_ = create_publisher<std_msgs::msg::Bool>("/robot/stop_lock", latched);
+    pub_event_ = create_publisher<String>("/robot/event", 10);
+    sub_cmd_ = create_subscription<TaskCommand>(ns + "/task/command", rclcpp::QoS(20).reliable(),
+        [this](const TaskCommand & c) {
+          lk::Command x;
+          x.task_id = c.task_id;
+          x.module_id = c.module_id;
+          x.type = c.type;
+          x.tool = c.tool;
+          x.area = c.area;
+          x.target_task_id = c.target_task_id;
+          x.slot = c.slot;
+          apply(core_.on_command(x));
+        });
+    sub_ms_ = create_subscription<String>("/mission/state", rclcpp::QoS(1).transient_local(),
+        [this](const String & m) {apply(core_.on_mission_state(m.data));});
+    sub_me_ = create_subscription<String>("/mission/event", rclcpp::QoS(50).reliable(),
+        [this](const String & m) {apply(core_.on_mission_event(m.data));});
+    sub_arm_ = create_subscription<String>("/arm/state", 10, [this](const String & m) {apply(core_.on_arm_state(m.data));});
+    sub_fol_ = create_subscription<String>("/follow/state", 10,
+        [this](const String & m) {apply(core_.on_follow_state(m.data));});
+    cli_["support"] = create_client<Trigger>("/arm/support");
+    cli_["done"] = create_client<Trigger>("/arm/done");
+    cli_["stop"] = create_client<Trigger>("/arm/stop");
+    cli_["select"] = create_client<Trigger>("/person/select");
+    cli_follow_ = create_client<SetBool>("/follow/enable");
+    timer_ = create_wall_timer(std::chrono::seconds(1), [this]() {publish_state(true);});
+    RCLCPP_INFO(get_logger(), "서버 연결: %s/{task/command → task/event, state}", ns.c_str());
+  }
+
+private:
+  void apply(const lk::Out & o)
+  {
+    for (const auto & a : o.actions) {act(a);}
+    for (const auto & e : o.events) {
+      TaskEvent m;
+      m.stamp = now();
+      m.task_id = e.task_id;
+      m.module_id = core_.module_id();
+      m.state = e.state;
+      m.stage = e.stage;
+      m.progress = e.progress;
+      m.message = e.message;
+      pub_ev_->publish(m);
+    }
+    for (const auto & l : o.logs) {
+      RCLCPP_INFO(get_logger(), "%s", l.c_str());
+      mobile_robot_mission::Json j = mobile_robot_mission::Json::object();
+      j.set("icon", "🌐");
+      j.set("text", l);
+      j.set("src", "link");
+      String s;
+      s.data = j.dump();
+      pub_event_->publish(s);
+    }
+    publish_state(false);
+  }
+
+  void act(const lk::Action & a)
+  {
+    switch (a.kind) {
+      case lk::Action::MISSION: {
+          String m;
+          m.data = a.text;
+          pub_req_->publish(m);
+          break;
+        }
+      case lk::Action::LOCK: {
+          std_msgs::msg::Bool m;
+          m.data = a.flag;
+          pub_lock_->publish(m);
+          break;
+        }
+      case lk::Action::ARM:
+      case lk::Action::SELECT: {
+          const std::string name = a.kind == lk::Action::SELECT ? "select" : a.text;
+          auto & c = cli_.at(name);
+          if (!c->service_is_ready()) {
+            apply(core_.on_service(name, false, c->get_service_name() + std::string(" 없음")));
+            return;
+          }
+          c->async_send_request(std::make_shared<Trigger::Request>(),
+            [this, name](rclcpp::Client<Trigger>::SharedFuture f) {
+              auto r = f.get();
+              apply(core_.on_service(name, r->success, r->message));
+            });
+          break;
+        }
+      case lk::Action::FOLLOW: {
+          if (!cli_follow_->service_is_ready()) {
+            if (a.flag) {apply(core_.on_service("follow", false, "/follow/enable 없음"));}
+            return;
+          }
+          auto req = std::make_shared<SetBool::Request>();
+          req->data = a.flag;
+          const bool on = a.flag;
+          cli_follow_->async_send_request(req, [this, on](rclcpp::Client<SetBool>::SharedFuture f) {
+              auto r = f.get();
+              if (on) {apply(core_.on_service("follow", r->success, r->message));}
+            });
+          break;
+        }
+    }
+  }
+
+  void publish_state(bool periodic)
+  {
+    const lk::State s = core_.state();
+    const std::string key = std::to_string(s.state) + "|" + s.task_id + "|" + std::to_string(s.queue_len) + "|" + s.message;
+    if (!periodic && key == last_key_) {return;}
+    last_key_ = key;
+    ModuleState m;
+    m.stamp = now();
+    m.module_id = core_.module_id();
+    m.station_id = station_id_;
+    m.state = s.state;
+    m.task_id = s.task_id;
+    m.queue_len = s.queue_len;
+    m.message = s.message;
+    pub_st_->publish(m);
+  }
+
+  lk::LinkCore core_;
+  std::string station_id_, last_key_;
+  rclcpp::Publisher<TaskEvent>::SharedPtr pub_ev_;
+  rclcpp::Publisher<ModuleState>::SharedPtr pub_st_;
+  rclcpp::Publisher<String>::SharedPtr pub_req_, pub_event_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr pub_lock_;
+  rclcpp::Subscription<TaskCommand>::SharedPtr sub_cmd_;
+  rclcpp::Subscription<String>::SharedPtr sub_ms_, sub_me_, sub_arm_, sub_fol_;
+  std::map<std::string, rclcpp::Client<Trigger>::SharedPtr> cli_;
+  rclcpp::Client<SetBool>::SharedPtr cli_follow_;
+  rclcpp::TimerBase::SharedPtr timer_;
+};
+
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<LinkNode>());
+  rclcpp::shutdown();
+  return 0;
+}

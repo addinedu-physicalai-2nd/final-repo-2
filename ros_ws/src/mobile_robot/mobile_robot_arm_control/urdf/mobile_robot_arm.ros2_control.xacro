@@ -1,0 +1,91 @@
+<?xml version="1.0"?>
+<!-- 로보티즈 omx_f.ros2_control.xacro 와 다른 점 (2026-12-07, docs/ENGINEERING_LOG.md D23)
+  1. 모터 EEPROM 에 아무것도 쓰지 않는다: Operating Mode·Drive Mode·위치 한계·이동 방식 줄을 넣지 않음.
+     (로보티즈 값을 쓰면 다음에 LeRobot 이 연결할 때 '파일과 다름' → 팔 전체를 공장값으로 되돌림.
+      지금 모터: 관절 5개 확장 위치 모드(4), 그리퍼 전류 기반 위치(5), Drive Mode 0 = LeRobot 이 맞춰 둔 값)
+  2. torque:=false (기본) → 켜도 힘을 넣지 않음 ("Torque Enable" 0) = 읽기만.
+  3. disable_torque_at_init:=false → 켤 때 이미 힘이 들어간 모터가 있으면 힘을 빼지 않고 멈춤 (home 아닌 팔이 떨어지지 않게).
+  4. torque_off_on_stop:=false (우리 패치, patches/dhi-torque-off-on-stop.patch) → 꺼질 때(Ctrl+C) 힘을 유지.
+     원래 드라이버는 꺼질 때 모든 모터 힘을 뺌 = home 이 아니면 팔이 떨어짐. 힘 빼기는 ros2 run mobile_robot_arm arm_torque off (home 에서만).
+     패치를 안 한 드라이버는 이 줄을 모르고 무시함 → README 설치대로 패치를 꼭 적용. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- 모터 하나. effort_item: 당김 감지용 (XL430 = Present Load, XL330 = Present Current)
+       profile_velocity 131 × 0.229 = 30 rpm (tray_teach PROFILE_RPM 과 같음). 그리퍼는 0 (제한 없음, 지금과 같음) -->
+  <xacro:macro name="dxl_joint_gpio" params="name id torque effort_item profile_velocity:=131 temperature:=false p_gain:=0">
+    <gpio name="${name}">
+      <param name="type">dxl</param>
+      <param name="ID">${id}</param>
+      <param name="Torque Enable">${1 if str(torque).lower() == 'true' else 0}</param>
+      <param name="Profile Velocity">${profile_velocity}</param>  <!-- RAM 값(EEPROM 아님): 모터 스스로의 속도 상한 -->
+      <xacro:if value="${p_gain > 0}">  <!-- RAM 값: 팔꿈치 위치 게인 (LeRobot 과 같게 P·I 0·D 600) -->
+        <param name="Position P Gain">${p_gain}</param>
+        <param name="Position I Gain">0</param>
+        <param name="Position D Gain">600</param>
+      </xacro:if>
+      <command_interface name="Goal Position"/>
+      <state_interface name="Present Position"/>
+      <state_interface name="Present Velocity"/>
+      <state_interface name="${effort_item}"/>
+      <xacro:if value="${temperature}"><state_interface name="Present Temperature"/></xacro:if>
+    </gpio>
+  </xacro:macro>
+
+  <!-- 관절 하나. home = 2026-12-07 motor_info 로 읽은 home 자세 [rad] (가짜 하드웨어의 시작 자세) -->
+  <xacro:macro name="arm_joint" params="name home">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">${home}</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- teleop:=true (모방학습 녹화, 12-08): LeRobot 따라하기와 같게 = 속도 상한 없음(0) + 팔꿈치 P1500 I0 D600
+       (LeRobot omx_follower.configure 와 같은 값. 안 하면 30 rpm 상한·기본 게인 때문에 리더를 굼뜨게 따라옴) -->
+  <xacro:macro name="mobile_robot_arm_system" params="name port_name use_mock_hardware torque teleop:=false">
+    <xacro:property name="pv" value="${0 if str(teleop).lower() == 'true' else 131}"/>
+    <xacro:property name="elbow_p" value="${1500 if str(teleop).lower() == 'true' else 0}"/>
+    <ros2_control name="${name}" type="system" is_async="true">
+      <hardware>
+        <xacro:if value="${str(use_mock_hardware).lower() == 'true'}">
+          <plugin>mock_components/GenericSystem</plugin>
+          <param name="state_following_offset">0.0</param>
+        </xacro:if>
+        <xacro:unless value="${str(use_mock_hardware).lower() == 'true'}">
+          <plugin>dynamixel_hardware_interface/DynamixelHardware</plugin>
+          <param name="port_name">${port_name}</param>
+          <param name="baud_rate">1000000</param>
+          <param name="error_timeout_ms">500</param>
+          <param name="dynamixel_model_folder">/param/dxl_model</param>
+          <param name="number_of_joints">6</param>
+          <param name="number_of_transmissions">6</param>
+          <param name="disable_torque_at_init">false</param>
+          <param name="torque_off_on_stop">false</param>  <!-- 우리 패치 (patches/): 꺼질 때 힘 유지. 힘 빼기는 arm_torque off (home 에서만) -->
+          <param name="dynamixel_state_pub_msg_name">dynamixel_hardware_interface/dxl_state</param>
+          <param name="get_dynamixel_data_srv_name">dynamixel_hardware_interface/get_dxl_data</param>
+          <param name="set_dynamixel_data_srv_name">dynamixel_hardware_interface/set_dxl_data</param>
+          <param name="reboot_dxl_srv_name">dynamixel_hardware_interface/reboot_dxl</param>
+          <param name="set_dxl_torque_srv_name">dynamixel_hardware_interface/set_dxl_torque</param>
+        </xacro:unless>
+      </hardware>
+
+      <!-- 관절 이름은 로보티즈 그대로: joint1 = shoulder_pan … joint5 = wrist_roll, gripper_joint_1 = gripper -->
+      <xacro:arm_joint name="joint1" home="0.017"/>
+      <xacro:arm_joint name="joint2" home="-1.792"/>
+      <xacro:arm_joint name="joint3" home="1.715"/>
+      <xacro:arm_joint name="joint4" home="1.279"/>
+      <xacro:arm_joint name="joint5" home="-0.012"/>
+      <xacro:arm_joint name="gripper_joint_1" home="0.528"/>
+
+      <xacro:unless value="${str(use_mock_hardware).lower() == 'true'}">
+        <xacro:dxl_joint_gpio name="dxl11" id="11" torque="${torque}" profile_velocity="${pv}" effort_item="Present Load"/>
+        <xacro:dxl_joint_gpio name="dxl12" id="12" torque="${torque}" profile_velocity="${pv}" effort_item="Present Load"/>
+        <xacro:dxl_joint_gpio name="dxl13" id="13" torque="${torque}" profile_velocity="${pv}" p_gain="${elbow_p}" effort_item="Present Load"/>
+        <xacro:dxl_joint_gpio name="dxl14" id="14" torque="${torque}" profile_velocity="${pv}" effort_item="Present Current"/>
+        <xacro:dxl_joint_gpio name="dxl15" id="15" torque="${torque}" profile_velocity="${pv}" effort_item="Present Current"/>
+        <xacro:dxl_joint_gpio name="dxl16" id="16" torque="${torque}" effort_item="Present Current" profile_velocity="0" temperature="true"/>  <!-- 그리퍼 온도: 오래 쥐면 데워짐 (hot_temp) -->
+      </xacro:unless>
+    </ros2_control>
+  </xacro:macro>
+</robot>

@@ -1,0 +1,197 @@
+// 팀 서버 연결 판단 (link_core) 시험 (12-14). 새로 만든 것이라 파이썬 정답은 없음 → 팀 규칙(factory_interfaces README)과
+// 음성 명령 해석(command_node)이 하는 일을 표로 적어 확인.
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include "mobile_robot_link/link_core.hpp"
+
+namespace lk = mobile_robot_link;
+
+namespace
+{
+lk::Command cmd(const std::string & id, const std::string & type, const std::string & tool = "", int slot = -1,
+  const std::string & target = "")
+{
+  lk::Command c;
+  c.task_id = id;
+  c.module_id = "mobile";
+  c.type = type;
+  c.tool = tool;
+  c.slot = slot;
+  c.target_task_id = target;
+  return c;
+}
+bool has_action(const lk::Out & o, lk::Action::Kind k, const std::string & text = "", int flag = -1)
+{
+  for (const auto & a : o.actions) {
+    if (a.kind == k && (text.empty() || a.text.find(text) != std::string::npos) && (flag < 0 || a.flag == (flag == 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+uint8_t last_state(const lk::Out & o) {return o.events.empty() ? 255 : o.events.back().state;}
+}  // namespace
+
+TEST(LinkCore, FetchFlowAcceptedRunningSucceeded)
+{
+  lk::LinkCore c;
+  auto o = c.on_command(cmd("t-1", "fetch_tool", "driver", 1));
+  ASSERT_EQ(o.events.size(), 1u);
+  EXPECT_EQ(o.events[0].state, lk::ev::ACCEPTED);
+  EXPECT_TRUE(has_action(o, lk::Action::LOCK, "", 0));                                  // 멈춤 잠금 풀고
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"cmd\": \"fetch\""));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"task_id\": \"t-1\""));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"slot\": 1"));
+  EXPECT_EQ(c.state().state, lk::ms::RUNNING);
+  EXPECT_EQ(c.state().task_id, "t-1");
+  EXPECT_EQ(last_state(c.on_mission_event(R"({"task":"t-1","event":"started","message":""})")), lk::ev::RUNNING);
+  auto s = c.on_mission_state("PICK");
+  ASSERT_EQ(s.events.size(), 1u);
+  EXPECT_EQ(s.events[0].stage, "집기");
+  EXPECT_TRUE(c.on_mission_state("PICK").events.empty());                              // 같은 단계는 한 번만
+  c.on_mission_state("WAIT_TAKE");
+  EXPECT_EQ(c.state().state, lk::ms::WAITING);
+  EXPECT_TRUE(c.on_mission_event(R"({"task":"t-9","event":"done"})").events.empty());     // 다른 작업 결과는 무시
+  auto d = c.on_mission_event(R"({"task":"t-1","event":"done","message":""})");
+  EXPECT_EQ(last_state(d), lk::ev::SUCCEEDED);
+  EXPECT_FLOAT_EQ(d.events.back().progress, 1.0f);
+  EXPECT_TRUE(c.on_mission_event(R"({"task":"t-1","event":"failed"})").events.empty());   // 끝 상태는 하나
+  c.on_mission_state("IDLE");
+  EXPECT_EQ(c.state().state, lk::ms::IDLE);
+}
+
+TEST(LinkCore, RulesLikeTeam)
+{
+  lk::LinkCore c;
+  EXPECT_TRUE(c.on_command([] {auto x = cmd("t-1", "fetch_tool", "driver"); x.module_id = "assembly"; return x;}()).events.empty());
+  EXPECT_EQ(last_state(c.on_command(cmd("", "fetch_tool", "driver"))), lk::ev::REJECTED);       // task_id 없음
+  EXPECT_EQ(last_state(c.on_command(cmd("t-2", "dance"))), lk::ev::REJECTED);                  // 모르는 type
+  EXPECT_TRUE(c.on_command(cmd("t-2", "fetch_tool", "driver")).events.empty());                // 같은 task_id 는 한 번만
+  EXPECT_EQ(last_state(c.on_command(cmd("t-3", "fetch_tool"))), lk::ev::REJECTED);             // tool 없음
+  EXPECT_EQ(last_state(c.on_command(cmd("t-4", "store_tool"))), lk::ev::REJECTED);             // 칸·공구 둘 다 없음
+  auto g = c.on_command(cmd("t-5", "go_area"));
+  EXPECT_EQ(last_state(g), lk::ev::REJECTED);                                                  // 도킹 개발 중
+  EXPECT_NE(g.events.back().message.find("도킹"), std::string::npos);
+  EXPECT_EQ(last_state(c.on_command(cmd("t-6", "fetch_tool", "hammer"))), lk::ev::ACCEPTED);
+  auto busy = c.on_command(cmd("t-7", "store_tool", "driver", 1));                               // 모바일은 한 번에 하나
+  EXPECT_EQ(last_state(busy), lk::ev::REJECTED);
+  EXPECT_NE(busy.events.back().message.find("t-6"), std::string::npos);
+  EXPECT_TRUE(busy.actions.empty());                                                           // 거절하면 아무것도 안 함
+}
+
+TEST(LinkCore, MissionRefusalBecomesFailed)
+{
+  lk::LinkCore c;
+  c.on_command(cmd("t-1", "store_tool", "", 3));
+  EXPECT_EQ(last_state(c.on_mission_event(R"({"task":"t-1","event":"failed","message":"3번 칸 동작을 배우지 않았어요."})")),
+    lk::ev::FAILED);
+  EXPECT_EQ(last_state(c.on_command(cmd("t-2", "store_tool", "driver", 1))), lk::ev::ACCEPTED);  // 끝났으니 다음 작업 받음
+}
+
+TEST(LinkCore, CancelLikeVoiceStop)
+{
+  lk::LinkCore c;
+  c.on_command(cmd("t-1", "fetch_tool", "driver"));
+  c.on_mission_state("PICK");
+  auto x = c.on_command(cmd("t-2", "cancel", "", -1, "t-1"));
+  EXPECT_EQ(last_state(x), lk::ev::SUCCEEDED);                                                 // 취소 명령 자체는 성공
+  EXPECT_TRUE(has_action(x, lk::Action::LOCK, "", 1));
+  EXPECT_TRUE(has_action(x, lk::Action::FOLLOW, "", 0));
+  EXPECT_TRUE(has_action(x, lk::Action::ARM, "stop"));
+  EXPECT_TRUE(has_action(x, lk::Action::MISSION, "\"cmd\": \"cancel\""));
+  auto s = c.on_mission_event(R"({"task":"t-1","event":"stopped","message":"멈춤"})");
+  EXPECT_EQ(last_state(s), lk::ev::CANCELED);                                                  // 멈춤 = 끝 상태 CANCELED
+  c.on_mission_state("STOPPED");
+  EXPECT_EQ(c.state().state, lk::ms::PAUSED);                                                  // 공구 정리 기다림
+  EXPECT_EQ(last_state(c.on_command(cmd("t-3", "fetch_tool", "hammer"))), lk::ev::REJECTED);  // 정리 먼저
+  auto cf = c.on_command(cmd("t-4", "confirm"));
+  EXPECT_EQ(last_state(cf), lk::ev::SUCCEEDED);
+  EXPECT_TRUE(has_action(cf, lk::Action::LOCK, "", 0));                                        // 멈춘 뒤 정리: 잠금 풀기
+  EXPECT_TRUE(has_action(cf, lk::Action::MISSION, "confirm"));
+  EXPECT_EQ(last_state(c.on_command(cmd("t-5", "cancel", "", -1, "t-1"))), lk::ev::REJECTED);  // 이미 끝난 작업
+  EXPECT_EQ(last_state(c.on_command(cmd("t-6", "cancel", "", -1, "t-99"))), lk::ev::REJECTED); // 모르는 작업
+}
+
+TEST(LinkCore, HomeAllowedWhenStopped)
+{
+  lk::LinkCore c;
+  c.on_mission_state("STOPPED");                                                               // 현장(음성)에서 멈춤
+  auto h = c.on_command(cmd("t-1", "arm_home"));
+  EXPECT_EQ(last_state(h), lk::ev::ACCEPTED);
+  EXPECT_TRUE(has_action(h, lk::Action::MISSION, "\"cmd\": \"home\""));
+  c.on_mission_state("PUT_BACK");
+  EXPECT_EQ(last_state(c.on_mission_event(R"({"task":"t-1","event":"done","message":""})")), lk::ev::SUCCEEDED);
+}
+
+TEST(LinkCore, ConfirmIsInstant)
+{
+  lk::LinkCore c;
+  c.on_command(cmd("t-1", "fetch_tool", "driver"));
+  c.on_mission_state("WAIT_TAKE");
+  auto cf = c.on_command(cmd("t-2", "confirm"));                                               // 하는 중이어도 받음 (큐 안 거침)
+  EXPECT_EQ(last_state(cf), lk::ev::SUCCEEDED);
+  EXPECT_TRUE(has_action(cf, lk::Action::MISSION, "confirm"));
+  c.on_mission_state("PICK");
+  EXPECT_EQ(last_state(c.on_command(cmd("t-3", "confirm"))), lk::ev::REJECTED);                // 집는 중엔 됐어 의미 없음
+  lk::LinkCore idle;
+  auto d = idle.on_command(cmd("t-1", "confirm"));                                             // 임무 없음 = 트레이 정리
+  EXPECT_TRUE(has_action(d, lk::Action::ARM, "done"));
+}
+
+TEST(LinkCore, SupportTrayUsesArmState)
+{
+  lk::LinkCore c;
+  auto a = c.on_command(cmd("t-1", "support_tray"));
+  EXPECT_TRUE(has_action(a, lk::Action::ARM, "support"));
+  EXPECT_TRUE(c.on_service("support", true, "moving_support 시작").events.empty());
+  EXPECT_EQ(last_state(c.on_arm_state("moving_support")), lk::ev::RUNNING);
+  EXPECT_EQ(last_state(c.on_arm_state("supporting")), lk::ev::SUCCEEDED);
+  lk::LinkCore r;
+  r.on_command(cmd("t-1", "support_tray"));
+  EXPECT_EQ(last_state(r.on_service("support", false, "holding 지금은 받쳐줘를 할 수 없음")), lk::ev::FAILED);
+  lk::LinkCore m;
+  m.on_mission_state("PICK");
+  EXPECT_EQ(last_state(m.on_command(cmd("t-1", "support_tray"))), lk::ev::REJECTED);           // 임무 중엔 안 받음
+}
+
+TEST(LinkCore, ComeToPersonSelectThenFollow)
+{
+  lk::LinkCore c;
+  auto a = c.on_command(cmd("t-1", "come_to_person"));
+  EXPECT_TRUE(has_action(a, lk::Action::SELECT));
+  auto s = c.on_service("select", true, "");
+  EXPECT_TRUE(has_action(s, lk::Action::FOLLOW, "", 1));
+  EXPECT_EQ(last_state(c.on_service("follow", true, "")), lk::ev::RUNNING);
+  c.on_follow_state("APPROACH 1.40m");
+  EXPECT_TRUE(c.on_follow_state("APPROACH 1.20m").events.empty());                             // 숫자만 바뀜
+  EXPECT_EQ(last_state(c.on_follow_state("DONE 1.04m")), lk::ev::SUCCEEDED);
+  lk::LinkCore n;
+  n.on_command(cmd("t-1", "come_to_person"));
+  EXPECT_EQ(last_state(n.on_service("select", false, "")), lk::ev::FAILED);                    // 손 든 사람 없음
+  lk::LinkCore l;
+  l.on_command(cmd("t-1", "come_to_person"));
+  l.on_service("select", true, "");
+  l.on_service("follow", true, "");
+  EXPECT_EQ(last_state(l.on_follow_state("LOST")), lk::ev::FAILED);
+  auto x = l.on_command(cmd("t-2", "come_to_person"));
+  EXPECT_EQ(last_state(x), lk::ev::ACCEPTED);
+  auto cc = l.on_command(cmd("t-3", "cancel", "", -1, "t-2"));                                 // 다가가기 취소 = 바로 CANCELED
+  ASSERT_GE(cc.events.size(), 2u);
+  EXPECT_EQ(cc.events.back().state, lk::ev::CANCELED);
+}
+
+TEST(LinkCore, ModuleStateErrorsAndVoiceWork)
+{
+  lk::LinkCore c;
+  c.on_arm_state("offline");
+  EXPECT_EQ(c.state().state, lk::ms::ERROR);
+  c.on_arm_state("idle");
+  EXPECT_EQ(c.state().state, lk::ms::IDLE);
+  c.on_mission_state("GIVE");                                                                  // 음성으로 시작한 일
+  EXPECT_EQ(c.state().state, lk::ms::RUNNING);
+  EXPECT_EQ(c.state().task_id, "");
+  EXPECT_EQ(last_state(c.on_command(cmd("t-1", "fetch_tool", "driver"))), lk::ev::REJECTED);   // 현장 작업 중 → 바로 이유와 함께 거절
+  EXPECT_EQ(last_state(c.on_command(cmd("t-2", "arm_home"))), lk::ev::ACCEPTED);               // 제자리로는 받음 (임무가 멈추고 정리)
+}

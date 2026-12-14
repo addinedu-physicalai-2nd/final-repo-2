@@ -1,0 +1,97 @@
+diff --git a/include/dynamixel_hardware_interface/dynamixel_hardware_interface.hpp b/include/dynamixel_hardware_interface/dynamixel_hardware_interface.hpp
+index 6bb0c24..c30c626 100644
+--- a/include/dynamixel_hardware_interface/dynamixel_hardware_interface.hpp
++++ b/include/dynamixel_hardware_interface/dynamixel_hardware_interface.hpp
+@@ -186,6 +186,7 @@ private:
+   std::map<std::pair<uint8_t /*comm_id*/, uint8_t /*id*/>, bool /*enable*/> dxl_torque_state_;
+   std::vector<std::pair<uint8_t, uint8_t>> torque_enabled_comm_id_id_;
+   double err_timeout_ms_;
++  bool torque_off_on_stop_{true};  // false: keep torque on deactivate/shutdown (arm without brakes must not fall)
+   rclcpp::Duration read_error_duration_{0, 0};
+   rclcpp::Duration write_error_duration_{0, 0};
+   bool is_read_in_error_{false};
+diff --git a/src/dynamixel_hardware_interface.cpp b/src/dynamixel_hardware_interface.cpp
+index 3fefaf4..02011ec 100644
+--- a/src/dynamixel_hardware_interface.cpp
++++ b/src/dynamixel_hardware_interface.cpp
+@@ -128,6 +128,16 @@ hardware_interface::CallbackReturn DynamixelHardware::on_init(
+       "'disable_torque_at_init' parameter to 'true' to disable torque at initialization.");
+   }
+ 
++  if (info_.hardware_parameters.find("torque_off_on_stop") != info_.hardware_parameters.end()) {
++    torque_off_on_stop_ = info_.hardware_parameters.at("torque_off_on_stop") != "false";
++  }
++  if (!torque_off_on_stop_) {
++    RCLCPP_WARN(
++      logger_,
++      "torque_off_on_stop=false: torque stays ON when this hardware stops (Ctrl+C, deactivate). "
++      "Turn torque off yourself (set_dxl_torque) only where the arm is safe to drop.");
++  }
++
+   RCLCPP_INFO_STREAM(
+     logger_,
+     "port_name " << port_name_.c_str() << " / baudrate " << baud_rate_.c_str());
+@@ -592,6 +602,10 @@ hardware_interface::CallbackReturn DynamixelHardware::start()
+ 
+ hardware_interface::CallbackReturn DynamixelHardware::stop()
+ {
++  if (!torque_off_on_stop_) {
++    RCLCPP_WARN_STREAM(logger_, "Dynamixel Hardware Stop: keeping torque ON (torque_off_on_stop=false)");
++    return hardware_interface::CallbackReturn::SUCCESS;
++  }
+   if (dxl_comm_) {
+     dxl_comm_->DynamixelDisable(dxl_comm_id_id_);
+     dxl_comm_->DynamixelDisable(virtual_dxl_comm_id_id_);
+@@ -648,11 +662,14 @@ hardware_interface::return_type DynamixelHardware::read(
+   if (dxl_state_pub_uni_ptr_) {
+     dxl_state_msg_.header.stamp = this->now();
+     dxl_state_msg_.comm_state = dxl_comm_err_;
++    // upstream bug: dxl_torque_state_ is never written, so torque_state was always false.
++    // Use the torque state the Dynamixel layer actually tracks (set at init / enable / disable).
++    auto torque_map = dxl_comm_->GetDxlTorqueState();
+     for (auto it : hdl_trans_states_) {
+       dxl_state_msg_.id.at(index) = it.id;
+       dxl_state_msg_.dxl_hw_state.at(index) = dxl_hw_err_[it.id];
+-      auto ts_it = dxl_torque_state_.find({it.comm_id, it.id});
+-      bool ts = (ts_it != dxl_torque_state_.end()) ? ts_it->second : false;
++      auto ts_it = torque_map.find({it.comm_id, it.id});
++      bool ts = (ts_it != torque_map.end()) ? ts_it->second : false;
+       dxl_state_msg_.torque_state.at(index) = ts;
+       index++;
+     }
+@@ -1446,6 +1463,11 @@ void DynamixelHardware::ChangeDxlTorqueState()
+ 
+   if (dxl_torque_status_ == REQUESTED_TO_ENABLE) {
+     RCLCPP_WARN_STREAM(logger_, "Requested to enable torque, Enabling torque for all Dynamixels");
++    // goal = present BEFORE torque on (like start()): the arm may have been moved by hand while torque was off,
++    // and the stale goal in the motor would make it jump back.
++    SyncJointCommandWithStates();
++    CalcJointToTransmission();
++    dxl_comm_->WriteMultiDxlData();
+     dxl_comm_->DynamixelEnable(torque_enabled_comm_id_id_);
+     SyncJointCommandWithStates();
+   } else if (dxl_torque_status_ == REQUESTED_TO_DISABLE) {
+@@ -1501,6 +1523,11 @@ void DynamixelHardware::set_dxl_data_srv_callback(
+   const std::shared_ptr<dynamixel_interfaces::srv::SetDataToDxl::Request> request,
+   std::shared_ptr<dynamixel_interfaces::srv::SetDataToDxl::Response> response)
+ {
++  if (!torque_off_on_stop_) {  // writing an item turns torque off first and leaves it off -> arm would fall
++    RCLCPP_ERROR_STREAM(logger_, "[set_dxl_data] refused: torque_off_on_stop=false (it would drop torque)");
++    response->result = false;
++    return;
++  }
+   uint8_t dxl_id = static_cast<uint8_t>(request->id);
+   uint32_t dxl_data = static_cast<uint32_t>(request->item_data);
+   if (dxl_comm_->InsertWriteItemBuf(dxl_id, request->item_name, dxl_data) == DxlError::OK) {
+@@ -1514,6 +1541,11 @@ void DynamixelHardware::reboot_dxl_srv_callback(
+   [[maybe_unused]] const std::shared_ptr<dynamixel_interfaces::srv::RebootDxl::Request> request,
+   std::shared_ptr<dynamixel_interfaces::srv::RebootDxl::Response> response)
+ {
++  if (!torque_off_on_stop_) {  // a reboot always turns torque off -> arm would fall
++    RCLCPP_ERROR_STREAM(logger_, "[reboot_dxl] refused: torque_off_on_stop=false (reboot drops torque)");
++    response->result = false;
++    return;
++  }
+   if (CommReset()) {
+     response->result = true;
+     RCLCPP_INFO_STREAM(logger_, "[reboot_dxl_srv_callback] SUCCESS");
