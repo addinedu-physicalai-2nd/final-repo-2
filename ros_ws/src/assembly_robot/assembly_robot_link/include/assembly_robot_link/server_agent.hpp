@@ -129,6 +129,27 @@ public:
     RCLCPP_INFO(node->get_logger(), "서버 연결: %s/{task/command → task/event, state, tray}", ns.c_str());
   }
 
+  // 화면용: mission 이 쓰는 id (task_id, task_id/번호) → 작업 번호 (job_id). 안 끝난 서버 작업만. JSON 객체
+  // (ROS 콜백 한 스레드에서만 불림: on_state 와 같음)
+  std::string jobs_json() const
+  {
+    std::string o = "{";
+    for (const auto & kv : tasks_) {
+      const Task & t = kv.second;
+      if (t.finished || t.job.empty()) {
+        continue;
+      }
+      std::vector<std::string> ids = t.subs;
+      if (std::find(ids.begin(), ids.end(), t.id) == ids.end()) {
+        ids.push_back(t.id);
+      }
+      for (const auto & id : ids) {
+        o += (o.size() > 1 ? ",\"" : "\"") + id + "\":\"" + t.job + "\"";
+      }
+    }
+    return o + "}";
+  }
+
   // /mission/state JSON 이 올 때마다 (노드가 불러 줌)
   void on_state(const std::string & js)
   {
@@ -187,6 +208,7 @@ private:
   {
     std::string id;
     std::string kind = "assemble";       // assemble / deliver
+    std::string job;                       // 사람 명령 번호 (job_id, 예 D1). 없으면 task_id
     int total = 1, done = 0, failed = 0, canceled = 0;
     int count = 1;                         // 배달 개수
     bool started = false, finished = false;
@@ -249,6 +271,7 @@ private:
       }
       Task t;
       t.id = c.task_id;
+      t.job = c.job_id.empty() ? c.task_id : c.job_id;
       t.total = n;
       for (int k = 1; k <= n; ++k) {
         t.subs.push_back(n == 1 ? c.task_id : c.task_id + "/" + std::to_string(k));
@@ -259,7 +282,7 @@ private:
       for (const auto & s : t.subs) {
         to_mission_("assemble " + s);
       }
-      log_("서버 명령 " + c.task_id + ": 조립 " + std::to_string(n) + "개");
+      log_("서버 명령 " + t.job + " [" + c.task_id + "]: 조립 " + std::to_string(n) + "개");
     } else if (c.type == "deliver") {
       const int n = c.count <= 0 ? 1 : c.count;
       if (n > deliver_max_) {
@@ -274,6 +297,7 @@ private:
       }
       Task t;
       t.id = c.task_id;
+      t.job = c.job_id.empty() ? c.task_id : c.job_id;
       t.kind = "deliver";
       t.count = n;
       t.subs = {c.task_id};
@@ -281,7 +305,7 @@ private:
       tasks_[t.id] = t;
       event(t.id, TaskEvent::ACCEPTED, "", 0.0f, "배달 " + std::to_string(n) + "개");
       to_mission_("deliver " + c.task_id + " " + std::to_string(n));
-      log_("서버 명령 " + c.task_id + ": 배달 " + std::to_string(n) + "개");
+      log_("서버 명령 " + t.job + " [" + c.task_id + "]: 배달 " + std::to_string(n) + "개");
     } else if (c.type == "cancel") {
       const auto it = tasks_.find(c.target_task_id);
       if (it == tasks_.end()) {
@@ -333,7 +357,7 @@ private:
       }
       t.finished = true;
       event(t.id, fin, "", 1.0f, why);
-      log_("배달 " + t.id + " 끝: " + why);
+      log_("배달 " + t.job + " 끝: " + why);
       return;
     }
     if (ev == "started") {

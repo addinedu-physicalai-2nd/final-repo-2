@@ -196,6 +196,13 @@
 
 <script>
 // ---------------------------------------------------------------- 다이어그램 정의
+// 서버 작업이면 작업 번호(job_id, 예 D1)로 보임. 조립을 여러 개 나눈 것은 D1 2/3 처럼. 없으면 mission id 그대로
+function J(s, id) {
+  const j = s.jobs && s.jobs[id];
+  if (!j) return id;
+  const k = id.lastIndexOf('/');
+  return k > 0 ? `${j} ${id.slice(k + 1)}` : j;
+}
 // 단계 번호는 mission_node 와 같음: 0 대기, 1 판정, 2 집기, 3 결합, 4 칸 위로, 5 놓기, 6 준비/다음, 7 부품 대기, 8 멈춤, 9 배달(다음/복귀 박스에 표시)
 const BOX = {
   0: { x: 10,  y: 50,  t: '명령 대기', tag: '', kind: 'plain' },
@@ -383,12 +390,12 @@ function render(s) {
   bn.className = 'banner' + (stopped || step === 7 || step === 9 ? ' show waiting' : step === 8 || s.state === 'error' ? ' show paused' : '');
   bn.textContent = (step === 7 || step === 8 || step === 9 || s.state === 'error') ? s.message : '';
 
-  document.getElementById('iTask').textContent = s.task || '-';
+  document.getElementById('iTask').textContent = s.task ? J(s, s.task) : '-';
   document.getElementById('iStep').textContent = s.state === 'idle' ? '-' : `${s.step_s.toFixed(1)} s`;
   document.getElementById('iPhase').textContent = (step === 3 || step === 5) ? (s.phase || '실행 중') + (s.insert_p >= 0 ? ` (${(s.insert_p * 100).toFixed(0)}%)` : '') : '-';
   document.getElementById('iQueueN').textContent = s.queue.length;
   const q = document.getElementById('queue'); q.innerHTML = '';
-  s.queue.forEach((id, i) => { const c = document.createElement('span'); c.className = 'chip' + (i === 0 && s.state !== 'idle' ? ' cur' : ''); c.textContent = id; q.appendChild(c); });
+  s.queue.forEach((id, i) => { const c = document.createElement('span'); c.className = 'chip' + (i === 0 && s.state !== 'idle' ? ' cur' : ''); c.textContent = J(s, id); q.appendChild(c); });
   renderTrays(s);
 }
 

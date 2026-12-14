@@ -193,10 +193,16 @@ private:
       const auto e = js.find("\"}", k);
       msg = js.substr(k + 11, e == std::string::npos ? std::string::npos : e - k - 11);
     }
+    // 화면에 작업 번호(D1 …)를 보이게: mission 상태 JSON 끝에 "jobs":{mission id → job_id} 를 붙임
+    std::string full = js;
+    const auto close = full.rfind('}');
+    if (close != std::string::npos) {
+      full.insert(close, std::string(full.size() > 2 ? "," : "") + "\"jobs\":" + agent_->jobs_json());
+    }
     {
       std::lock_guard<std::mutex> lk(ev_m_);
-      state_ = js;
-      events_.push_back({++ev_seq_, "state", js});
+      state_ = full;
+      events_.push_back({++ev_seq_, "state", full});
       trim();
     }
     if (!msg.empty() && msg != last_msg_) {
