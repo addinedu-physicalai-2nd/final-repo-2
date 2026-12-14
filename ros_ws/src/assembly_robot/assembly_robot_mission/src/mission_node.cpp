@@ -604,8 +604,9 @@ private:
   // 지금 작업 다음에도 할 일이 있나 (겹치기: 왼팔 다음 소켓 미리 집기 여부)
   bool has_next_work()
   {
+    const bool more_d = d_active_ && d_need() - tray_count() > 1;   // 배달 채우기: 이것 다음에도 더 조립 (잠금 순서 때문에 m_ 밖에서)
     std::lock_guard<std::mutex> lk(m_);
-    return auto_ || queue_.size() > 1;
+    return auto_ || queue_.size() > 1 || more_d;
   }
 
   // ---------------------------------------------------------------- 아래층 호출 (동기)
@@ -826,8 +827,8 @@ private:
           }
           if (d_active_) {               // 배달 요청: 집기 전이라 빈손 → 트레이에서 바로 실음
             const bool was_away = right_away;
-            serve_tray(right_away);
-            if (was_away) {
+            serve_tray(right_away);      // 트레이에 모자라면 아무것도 안 함 (팔 안 움직임)
+            if (was_away && !right_away) {
               occ_track.reset();         // 오른팔이 준비 자세로 옴 → 다음 판정은 실제로
             }
             occ = snap();
@@ -1007,7 +1008,7 @@ private:
         t.product[tgt_ - 1] = true;
         show_occ(t);
         finish_task(true);
-        if (d_active_) {                 // 놓는 동안 배달 요청: 꽂은 것까지 트레이에서 다시 집어 실음
+        if (d_active_ && (d_cancel_ || tray_count() >= d_need())) {   // 놓는 동안 배달 요청: 꽂은 것까지 다시 집어 실음
           arm("right", "grip", -1, -1, "open");
           right_away = true;
           serve_tray(right_away);
