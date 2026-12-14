@@ -1000,6 +1000,7 @@ private:
         pause_req_ = false;
         if (std::string(e.what()) == "cancel 명령") {   // 정지 중 취소: 그리퍼 열고 준비 자세로
           finish_task(false, false, "canceled", "정지 뒤 취소");
+          finish_deliver("canceled", "정지 뒤 취소");
           try {
             set_state("running", 6, "취소: 그리퍼 열고 준비 자세로");
             arm("both", "grip", -1, -1, "open");
@@ -1011,6 +1012,7 @@ private:
           set_state("idle", 0, "취소됨 (명령 대기)");
         } else if (std::string(e.what()) == "stop 명령") {
           finish_task(false, false, "canceled");
+          finish_deliver("canceled", "stop");
           {
             std::lock_guard<std::mutex> lk(m_);
             for (const auto & t : queue_) {
@@ -1030,6 +1032,7 @@ private:
         try {reset_pipe();} catch (...) {}
         at_ready = arms_clear_ = false;
         finish_task(false, false, "failed", e.what());
+        finish_deliver("failed", std::string("셀 정지: ") + e.what());   // 안 끝내면 아래 대기가 바로 깨서 계속 다시 돎
         {
           std::lock_guard<std::mutex> lk(m_);
           for (const auto & t : queue_) {
