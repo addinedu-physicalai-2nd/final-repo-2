@@ -452,3 +452,17 @@ TEST(JobManager, JobIdAndTaskId)                  // job_id: 종류 + 번호 (�
   r.jm.set_job_seq("D", 41);                               // DB 에서 이어받기
   EXPECT_EQ(r.jm.submit(say("fetch_product", "", 1), 0), "D42");
 }
+
+TEST(JobManager, StoreToolPicksEmptySlot)         // 칸을 안 말한 넣어줘: 장부의 빈 칸을 정해서 보내고, 끝나면 장부에 적음
+{
+  JobConfig cfg;
+  cfg.slots_init = {"driver", ""};
+  Rig r(cfg);
+  r.jm.submit(say("store", "spanner"), 0);
+  EXPECT_EQ(r.last().type, "store_tool");
+  EXPECT_EQ(r.last().slot, 2);
+  r.ok();
+  r.jm.submit(say("fetch", "spanner"), 0);           // 장부에 있으니 오픈암 안 거치고 바로
+  EXPECT_EQ(r.last().type, "fetch_tool");
+  EXPECT_EQ(r.last().slot, 2);
+}

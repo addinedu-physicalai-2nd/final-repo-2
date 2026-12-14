@@ -328,6 +328,12 @@ void JobManager::advance(Job & j, double now)
   // simple
   if (j.phase == 0) {
     const std::string module = j.title == "assemble" ? "assembly" : "mobile";
+    if (j.title == "store_tool" && j.slot <= 0) {           // 칸을 안 말했으면 장부의 빈 칸을 정해서 보냄 (모바일이 고르면 장부가 모름)
+      j.slot = empty_slot();
+      if (j.slot > 0) {
+        log_("  " + j.id + ": 빈 칸 " + std::to_string(j.slot) + "번에 넣기");
+      }
+    }
     Cmd c = make(j, module, j.title);
     c.tool = j.tool;
     c.slot = j.slot;
