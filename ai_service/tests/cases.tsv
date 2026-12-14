@@ -25,8 +25,8 @@
 핑키야 이거 1번 칸에 넣어줘.	{"module": "mobile", "action": "store", "slot": 1}
 핑키야 2번 칸에 갖다 놔.	{"module": "mobile", "action": "store", "slot": 2}
 핑키야 드라이버 넣어 줘	{"module": "mobile", "action": "store", "tool": "driver"}
-핑키야 대기 위치로 가	{"module": "mobile", "action": "go", "area": "대기위치"}
-핑키야 에이구역으로 가	{"module": "mobile", "action": "go", "area": "A구역"}
+핑키야 대기 위치로 가	{"module": "mobile", "action": "unknown"}
+핑키야 에이구역으로 가	{"module": "mobile", "action": "unknown"}
 핑키야 오늘 날씨 어때	{"module": "mobile", "action": "unknown"}
 핑키야 하나 만들어	{"module":"mobile","action":"unknown"}
 Pinky, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"driver"}
@@ -40,3 +40,13 @@ Pinky, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"dri
 핑키야 부품 2번 칸에 넣어줘	{"module": "mobile", "action": "store", "slot": 2}
 브라보 조립 시작	{"module": null}
 알파 멈춰	{"module": null}
+핑키야 드라이버 받아줘	{"module": "mobile", "action": "store", "tool": "driver"}
+핑키야 망치 좀 받아 줄래	{"module": "mobile", "action": "store", "tool": "hammer"}
+핑키야 이거 1번 칸에 받아줘	{"module": "mobile", "action": "store", "slot": 1}
+핑키야 작업장으로 와	{"module": "mobile", "action": "go", "area": "workspace"}
+핑키야 작업장으로 와줘	{"module": "mobile", "action": "go", "area": "workspace"}
+핑키야 작업장으로 가	{"module": "mobile", "action": "go", "area": "workspace"}
+핑키야 작업대로 가줘	{"module": "mobile", "action": "go", "area": "workspace"}
+핑키야 멈춰 아니 가져와	{"module": "mobile", "action": "stop"}
+핑키야 드라이버 가져와 아니 멈춰	{"module": "mobile", "action": "stop"}
+핑키야 이리 와	{"module": "mobile", "action": "come"}

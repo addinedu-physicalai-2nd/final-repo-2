@@ -18,9 +18,15 @@ TOOLS = {'십자드라이버': 'driver', '일자드라이버': 'driver', '드라
          '망치': 'hammer', '해머': 'hammer', '함마': 'hammer', '도끼': 'axe'}
 TOOL_IDS = ('driver', 'hammer', 'axe', 'wrench')
 FETCH_WORDS = ('가져와', '가져다', '가져', '갖다', '가지고와', '줘', '주세요', '줄래', '달라', '주라', '죠', '가좋아')
-STORE_WORDS = ('넣어', '갖다놔', '가져다놔', '가져다놓', '갖다놓', '놔줘', '놓아줘', '돌려놔', '정리해')
+STORE_WORDS = ('넣어', '갖다놔', '가져다놔', '가져다놓', '갖다놓', '놔줘', '놓아줘', '돌려놔', '정리해',
+               '받아줘', '받아', '받아가')        # 받아줘 = 사람 → 로봇 (store). '줘'가 있어도 fetch 아님
 SLOT_WORDS = {'1': 1, '2': 2, '일': 1, '이': 2, '하나': 1, '둘': 2, '첫': 1, '두': 2}
 LETTERS = {'에이': 'A', '비': 'B', '씨': 'C', '시': 'C', '디': 'D'}
+
+# go: 사람이 말로 부르는 구역은 작업장 하나 → area 'workspace'. (assembly·openarm 은 main_service 가 작업 순서로 보냄)
+AREAS = {'작업장': 'workspace', '작업대': 'workspace', '작업공간': 'workspace'}
+AREA_IDS = ('workspace',)
+GO_VERBS = ('가', '가줘', '가요', '가자', '이동해', '이동', '와', '와줘', '와요', '와라', '오세요', '와주세요', '와줄래')
 
 # 조립 셀: "조립 시작" · "하나 만들어" · "세 개 조립해" · "조립 취소"
 ASSEMBLE_WORDS = ('조립', '만들어', '만들어줘', '만들기', '생산', '시작')
@@ -49,11 +55,13 @@ def norm(text):
     return re.sub(r'[\s\.,!?~·]', '', text or '')
 
 
-def fix_place(name):
-    m = re.match(r'^(에이|비|씨|시|디)(구역)$', name)
-    if m:
-        return LETTERS[m.group(1)] + m.group(2)
-    return name.upper() if re.fullmatch(r'[a-z]구역', name) else name
+def find_area(t):
+    """'작업장으로 와' '작업장 가' → 'workspace'. 말로 부를 수 있는 구역이 아니면 None"""
+    for k in sorted(AREAS, key=len, reverse=True):
+        m = re.search(k + r'(으로|로|에|쪽으로)?(' + '|'.join(sorted(GO_VERBS, key=len, reverse=True)) + r')$', t)
+        if m:
+            return AREAS[k]
+    return None
 
 
 def intent(action, tool=None, slot=None, area=None, count=None):
@@ -109,15 +117,12 @@ def parse(text):
     if not tool and any(w in t for w in ASSEMBLE_WORDS):
         n = find_count(t)
         return intent('assemble', count=min(n, MAX_COUNT) if n else None)
+    area = find_area(t)                            # '작업장으로 와(줘)' = 이리 와가 아니라 go (구역 이름이 있으면 먼저)
+    if area:
+        return intent('go', area=area)
     if any(w in t for w in COME_WORDS):
         return intent('come')
-    m = re.match(r'^(.+?)(으로|로)(가|가줘|가요|가자|이동해|이동)$', t)
-    if m:
-        return intent('go', area=fix_place(m.group(1)))
-    m = re.match(r'^(.+?)하러(가|가줘|가요|가자)$', t)
-    if m:
-        return intent('go', area=m.group(1))
-    return intent('unknown')
+    return intent('unknown')                       # 작업장 말고 다른 곳으로 가는 말은 모름 (assembly·openarm 은 서버가 정함)
 
 
 def allowed(module, action):

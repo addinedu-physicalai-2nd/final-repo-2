@@ -11,7 +11,7 @@ INTENT_SCHEMA = {
         'action': {'enum': list(rules.ACTIONS)},
         'tool': {'enum': list(rules.TOOL_IDS) + [None]},
         'slot': {'enum': list(SLOTS) + [None]},
-        'area': {'type': ['string', 'null']},
+        'area': {'enum': list(rules.AREA_IDS) + [None]},
         'count': {'type': ['integer', 'null']},
     },
 }
@@ -45,7 +45,7 @@ def validate(it, text, module=None):
         return rules.intent('unknown')
     if a == 'store' and not (tool or slot):
         return rules.intent('unknown')
-    if a == 'go' and not area:
+    if a == 'go' and area not in rules.AREA_IDS:                  # 말로 부를 수 있는 구역은 작업장(workspace) 뿐
         return rules.intent('unknown')
     if module and not rules.allowed(module, a):
         return rules.intent('unknown')
