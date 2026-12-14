@@ -6,12 +6,13 @@
 //   stop                지금 단계 끝나면 멈춤 + 큐 비움   resume 멈춤(8) 뒤 다시 진행
 //   cancel              큐만 비움 (지금 것은 끝까지)      once   조립 1개 (assemble 과 같음)
 //   deliver <id> <n>    완성품 n 개를 빅핑키 트레이에 실음 (서버가 도킹 끝난 뒤 보냄, 한 번에 하나). 9 배달
-//     - 판정·집기 전 / 부품 대기 중: 바로 트레이에서 꺼내 실음 (드롭 쪽 칸부터: deliver_order)
+//     트레이에 n 개 이상 있으면 바로 싣고, 모자라면 조립해서 트레이를 채우다가 마지막 하나(트레이 + 결합 중 = n)를
+//     결합 끝나는 대로 바로 싣고 이어서 트레이 것을 실음. n 은 최대 5 (트레이 칸 수)
+//     - 판정·집기 전 / 부품 대기 중: 트레이에서 꺼내 실음 (드롭 쪽 칸부터: deliver_order)
 //     - 집기 끝(결합 전): 오른팔은 플러그 도로 내려놓고, 왼팔은 소켓 쥔 채 대기 → 실은 뒤 플러그 다시 집어 이어서
-//       (트레이에 완성품이 없으면 끊지 않고 결합까지 해서 바로 실음)
-//     - 결합 중 ~ 칸 위로(IK): 결합한 완성품을 트레이에 꽂지 않고 바로 실음
+//     - 결합 중 ~ 칸 위로(IK): 트레이에 n-1 개 이상이면 결합한 완성품을 꽂지 않고 바로 싣고 트레이 것도
 //     - 놓기(정책 place) 중: 꽂은 뒤 트레이에서 다시 집어 실음
-//     - 트레이에 모자라면 조립해서 결합 끝나는 대로 바로 실음. 다 실으면 하던 조립 이어서
+//     - 다 실으면 하던 조립 이어서
 //     - 실패하면 바로 failed (실은 개수 message). cancel <id> 면 지금 하나 끝나고 canceled
 // 상태: /mission/state (std_msgs/String, JSON 한 줄, 바뀔 때 + 1 s 마다)
 #include <assembly_robot_interfaces/action/arm_move.hpp>
@@ -141,7 +142,7 @@ private:
         return;
       }
       d_id_ = arg;
-      d_n_ = std::max(1, n);
+      d_n_ = std::min(5, std::max(1, n));   // 트레이 칸 수까지
       d_done_ = 0;
       d_cancel_ = false;
       d_active_ = true;
@@ -488,6 +489,20 @@ private:
 
   static std::vector<bool> vb(const Occ & o) {return std::vector<bool>(o.begin(), o.end());}
 
+  // 완성품 트레이에 있는 개수 (지금 알고 있는 값)
+  int tray_count()
+  {
+    const Occ p = snap().product;
+    return static_cast<int>(std::count(p.begin(), p.end(), true));
+  }
+
+  // 지금 쥔 완성품까지 치면 다 실을 수 있나 (마지막 하나를 바로 실을 때)
+  bool direct_ready()
+  {
+    const int need = d_need();
+    return need > 0 && tray_count() + 1 >= need;
+  }
+
   // 오른팔 빈손일 때: 완성품 트레이에서 꺼내 실음 (모자라면 그만큼만, 나머지는 조립해서 serve_direct 로)
   // right_away: 오른팔이 준비 자세가 아님 → 탑캠 시야 확보로 먼저 ready_R. 끝나면 오른팔은 ready_R
   void serve_tray(bool & right_away)
@@ -499,6 +514,9 @@ private:
       finish_deliver("canceled", "취소");
       return;
     }
+    if (tray_count() < d_need()) {       // 모자람: 아직 안 실음 (조립해서 채우다가 마지막 하나 결합 때부터)
+      return;
+    }
     stop_pre_watch(false);               // 왼팔이 새로 출발하지 않게 (이미 집는 중이면 그대로)
     DeliverTask dt(this);
     try {
@@ -508,6 +526,10 @@ private:
       }
       set_state("running", 9, "배달: 완성품 트레이 확인");
       Occ prod = check_groups({"product"}).product;
+      if (static_cast<int>(std::count(prod.begin(), prod.end(), true)) < d_need()) {
+        set_state("running", 9, "배달: 트레이에 모자람 → 조립해서 채움");
+        return;
+      }
       std::vector<int> take;
       for (auto k : deliver_order_) {
         if (k >= 1 && k <= 5 && prod[k - 1] && static_cast<int>(take.size()) < d_need()) {
@@ -541,7 +563,7 @@ private:
       } else if (d_done_ >= d_n_) {
         finish_deliver("done", "");
       } else {
-        set_state("running", 9, "배달: 트레이에 " + std::to_string(d_need()) + "개 모자람 → 조립해서 바로 실음");
+        set_state("running", 9, "배달: 트레이에 " + std::to_string(d_need()) + "개 모자람 → 조립해서 채움");
       }
     } catch (const std::exception & e) {
       finish_deliver("failed", e.what());
@@ -554,11 +576,12 @@ private:
     }
   }
 
-  // 완성품을 쥔 오른팔 (결합 끝 / 칸 위): 실어야 하면 트레이에 꽂지 않고 바로 실음. true = 실었음 (오른팔 ready_R)
+  // 완성품을 쥔 오른팔 (결합 끝 / 칸 위): 이것까지 치면 다 실을 수 있으면 트레이에 꽂지 않고 바로 실음.
+  // true = 실었음 (오른팔 ready_R). 남은 건 부른 쪽에서 serve_tray
   // 실패하면 배달 failed 뒤 예외를 올림 (완성품을 쥐고 있을 수 있어서 셀 정지)
   bool serve_direct()
   {
-    if (d_need() <= 0) {
+    if (!direct_ready()) {               // 트레이 + 이것으로도 모자라면 평소처럼 트레이에 꽂음
       return false;
     }
     DeliverTask dt(this);
@@ -815,7 +838,7 @@ private:
           si_ = pre_si_ >= 0 ? pre_si_.load() : first_in(pick_order_, occ.socket, true);
           pi_ = first_in(pick_order_, occ.plug, true);
           tgt_ = first_in(order_, occ.product, false);
-          if (si_ > 0 && pi_ > 0 && (tgt_ > 0 || d_need() > 0)) {   // 바로 실을 거면 빈칸 없어도 됨
+          if (si_ > 0 && pi_ > 0 && (tgt_ > 0 || direct_ready())) {   // 결합한 걸 바로 실을 거면 빈칸 없어도 됨
             break;
           }
           if (occ_track && !fresh) {     // 추적값으로 부족하면 실제로 다시 봄
@@ -860,9 +883,10 @@ private:
           arm("both", "pick", si_, pi_);
         }
         right_away = false;
-        // 집기 끝, 결합 전에 배달 요청: 트레이에 완성품이 있으면 플러그 도로 내려놓고 (왼팔은 소켓 쥔 채) 실은 뒤 다시 집기
+        // 집기 끝, 결합 전에 배달 요청: 트레이에 다 있으면 플러그 도로 내려놓고 (왼팔은 소켓 쥔 채) 실은 뒤 다시 집기
+        // (모자라면 끊지 않음: 결합 끝에 이것까지 치면 되는지 다시 봄)
         const Occ prod_now = snap().product;
-        if (d_active_ && (d_cancel_ || std::any_of(prod_now.begin(), prod_now.end(), [](bool b) {return b;}))) {
+        if (d_active_ && (d_cancel_ || static_cast<int>(std::count(prod_now.begin(), prod_now.end(), true)) >= d_need())) {
           if (d_cancel_) {
             finish_deliver("canceled", "취소");
           } else {
@@ -893,6 +917,8 @@ private:
         // 결합 끝에 배달이 남아 있으면: 트레이에 꽂지 않고 바로 실음
         if (serve_direct()) {
           arm("left", "ready");
+          bool away = false;
+          serve_tray(away);              // 남은 건 트레이에서
           Slots t = snap();
           t.socket[si_ - 1] = false;
           t.plug[pi_ - 1] = false;
@@ -948,6 +974,8 @@ private:
         }
         // 칸 위로 가는 동안 배달 요청: 꽂지 않고 바로 실음 (왼팔 미리 집기는 그대로)
         if (place_ok && serve_direct()) {
+          bool away = false;
+          serve_tray(away);              // 남은 건 트레이에서
           Slots t = snap();
           t.socket[si_ - 1] = false;
           t.plug[pi_ - 1] = false;

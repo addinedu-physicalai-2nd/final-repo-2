@@ -115,6 +115,7 @@ public:
     module_id_ = node->declare_parameter("module_id", std::string("assembly"));
     station_id_ = node->declare_parameter("station_id", std::string(""));
     max_count_ = node->declare_parameter("max_count", 10);
+    deliver_max_ = node->declare_parameter("deliver_max", 5);
     const std::string ns = "/" + module_id_;
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
     ev_pub_ = node->create_publisher<TaskEvent>(ns + "/task/event", rclcpp::QoS(50).reliable());
@@ -261,8 +262,8 @@ private:
       log_("서버 명령 " + c.task_id + ": 조립 " + std::to_string(n) + "개");
     } else if (c.type == "deliver") {
       const int n = c.count <= 0 ? 1 : c.count;
-      if (n > max_count_) {
-        reject(c, "count " + std::to_string(n) + " > 최대 " + std::to_string(max_count_));
+      if (n > deliver_max_) {
+        reject(c, "배달 count " + std::to_string(n) + " > 최대 " + std::to_string(deliver_max_) + " (트레이 칸 수)");
         return;
       }
       for (const auto & kv : tasks_) {
@@ -435,7 +436,7 @@ private:
   Send to_mission_;
   Log log_;
   std::string module_id_, station_id_;
-  int max_count_ = 10;
+  int max_count_ = 10, deliver_max_ = 5;
   rclcpp::Publisher<TaskEvent>::SharedPtr ev_pub_;
   rclcpp::Publisher<ModuleState>::SharedPtr st_pub_;
   rclcpp::Publisher<Tray>::SharedPtr tray_pub_;
