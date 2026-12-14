@@ -28,17 +28,21 @@ main_service (50) ──TaskCommand──▶ 모듈 agent (assembly 52 · openar
 ## 작업 흐름 (모든 모듈 같음)
 
 ```
-서버  → TaskCommand{task_id:"t-17", module_id:"assembly", type:"assemble", count:2}
+서버  → TaskCommand{task_id:"c1214152500-102", job_id:"D1", module_id:"assembly", type:"deliver", count:3}
 모듈  → TaskEvent ACCEPTED
       → TaskEvent RUNNING  stage:"집기"   progress:0.0
       → TaskEvent RUNNING  stage:"결합"   …
       → TaskEvent SUCCEEDED (또는 FAILED / CANCELED, 끝 상태는 하나)
 ```
+- `task_id` 는 명령마다 다른 기계용 이름 (main 이 켠 시각 + 번호), `job_id` 는 사람 명령 하나 (`D1`).
+  "부품 3개 가져와" = D1 → 모바일 go_area · 조립 deliver · 모바일 come_to_person 세 명령이 각자 task_id, job_id 는 다 `D1`.
+  화면·로그에는 job_id 를 보여 주고, 이벤트 짝짓기·취소 대상은 task_id 로
+  (job_id: D 부품 배달 · A 조립 · TB 공구 가져오기 · TS 공구 넣기 · H 받쳐 주기 · C 이리 와 · R 복귀 · G 장소 이동)
 - 모르는 `type` → 바로 `REJECTED` (message 에 이유)
 - 같은 `task_id` 가 다시 오면 다시 실행하지 않음 (네트워크 재전송 대비)
 - `TaskCommand` 는 지난 메시지를 남기지 않음(volatile) → 보내는 쪽은 그 토픽 구독자가 붙은 걸 확인하고 보내고 (`get_subscription_count`),
   ACCEPTED 가 안 오면 같은 task_id 로 다시 보냄 (모듈이 중복은 무시)
-- 취소: `TaskCommand{type:"cancel", target_task_id:"t-17"}` — 아직 시작 안 한 부분은 취소, 이미 하던 동작은 안전한 데까지 마치고 끝
+- 취소: `TaskCommand{type:"cancel", target_task_id:"c1214152500-102"}` — 아직 시작 안 한 부분은 취소, 이미 하던 동작은 안전한 데까지 마치고 끝
 
 ## TaskCommand.type (모듈별)
 
