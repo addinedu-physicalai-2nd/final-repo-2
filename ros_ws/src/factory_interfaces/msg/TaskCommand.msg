@@ -3,7 +3,8 @@
 # 모르는 type 은 모듈이 바로 TaskEvent REJECTED
 
 builtin_interfaces/Time stamp
-string task_id          # main_service 가 매김 (예 "t-0142")
+string task_id          # main_service 가 매김, 명령마다 다름 (예 "c1214152500-102"). 기계용: 이벤트 짝짓기·중복 무시
+string job_id           # 사람 명령 하나 (예 "D1"). 그 명령의 세부 단계는 다 같은 값. 화면·로그·DB 용 ("" = 없음)
 string module_id        # 받는 모듈 (토픽 namespace 와 같음)
 string station_id       # 어느 작업대 일인지 ("" = 상관없음)
 string type             # 모듈마다 정한 작업 이름 (README 표). 공통: "cancel"
