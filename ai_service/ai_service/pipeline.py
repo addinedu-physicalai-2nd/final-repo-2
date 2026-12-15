@@ -1,6 +1,7 @@
 """문장 → VoiceIntent (main_service 에 보낼 JSON).
 
 0) 호출어로 대상 로봇 (mobile / assembly / openarm). 호출어가 없으면 보내지 않음
+   예외: 문장 전체가 '멈춰' 면 호출어 없이 모바일 stop (그만·정지·스톱은 호출어와 같이)
 1) 규칙 해석 (바로 끝남). 규칙이 알아들으면 그대로 씀 — 현장에서 확인한 말이라 LLM 보다 정확·즉시
 2) 규칙이 모르는 말(unknown)만 LLM 을 시간 제한(기본 1.5초) 안에서 부름 → 검증 통과하면 LLM 결과
    (12-10 정답 표: LLM 은 '제자리로 가'·'홈으로 가' 처럼 규칙이 아는 말을 틀리기도 함 → 규칙 우선)
@@ -11,7 +12,7 @@ import time
 
 from . import rules
 from .schema import validate
-from .wake import split_wake
+from .wake import route
 
 _seq = itertools.count(1)
 _pool = cf.ThreadPoolExecutor(max_workers=2)
@@ -55,7 +56,7 @@ class Interpreter:
         t0 = time.monotonic()
         full = text
         if module is None:
-            module, text = split_wake(text, self.wake)
+            module, text = route(text, self.wake)          # '멈춰' 하나만은 호출어 없이 → 모바일
             if module is None:
                 return None
         rule = rules.parse_for(module, text)

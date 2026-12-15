@@ -8,7 +8,7 @@ import pytest
 from ai_service import rules
 from ai_service.pipeline import Interpreter
 from ai_service.schema import validate
-from ai_service.wake import split_wake
+from ai_service.wake import is_bare_stop, route, split_wake
 
 HERE = os.path.dirname(__file__)
 
@@ -28,7 +28,7 @@ def cases():
 
 @pytest.mark.parametrize('text,module,want', cases())
 def test_rules_table(text, module, want):
-    mod, rest = split_wake(text)
+    mod, rest = route(text)
     assert mod == module
     if mod:
         assert rules.parse_for(mod, rest) == want
@@ -123,3 +123,18 @@ def test_fetch_product_to_workspace():
                     '부품 두 개 가져와') == rules.intent('fetch_product', count=2)
     assert validate({'action': 'fetch_product', 'tool': None, 'slot': None, 'area': 'workspace', 'count': 2},
                     '부품 두 개 작업장으로 가져와') == rules.intent('fetch_product', count=2, area='workspace')
+
+
+def test_bare_stop():
+    """호출어 없이는 '멈춰' 하나만 (모바일). 그만·정지·스톱·조립 멈춰는 호출어가 있어야 함"""
+    p = Interpreter(llm=None, station_id='ws1', log=lambda m: None)
+    for text in ['멈춰', '멈춰!', ' 멈춰. ', '멈춰 멈춰']:
+        assert is_bare_stop(text), text
+        m = p.interpret(text)
+        assert m is not None and m['module'] == 'mobile' and m['action'] == 'stop', (text, m)
+    for text in ['그만', '정지', '스톱', '조립 멈춰', '멈춰 가져와', '멈춰요', '그만큼 가져와', '부품 가져와']:
+        assert not is_bare_stop(text), text
+        assert p.interpret(text) is None, text
+    for text in ['핑키야 그만', '핑키야 정지', '핑키야 스톱', '핑키야 멈춰']:
+        m = p.interpret(text)
+        assert m is not None and m['action'] == 'stop', (text, m)

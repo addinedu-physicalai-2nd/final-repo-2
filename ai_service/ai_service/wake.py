@@ -14,6 +14,23 @@ DEFAULT_WAKE = {
 _SKIP = re.compile(r'[\s\.,!?~·]')
 
 
+BARE_STOP = '멈춰'   # 호출어 없이 받는 말은 이것 하나뿐: 문장 전체가 '멈춰' 일 때 → 모바일 stop
+
+
+def is_bare_stop(text):
+    """'멈춰' '멈춰!' '멈춰 멈춰' → True. 다른 말이 섞이면 False ('그만'·'정지'·'멈춰 가져와' 는 호출어 필요)"""
+    t = _SKIP.sub('', text or '')
+    return bool(t) and t == BARE_STOP * (len(t) // len(BARE_STOP))
+
+
+def route(text, table=None):
+    """split_wake 와 같고, 호출어 없이 '멈춰' 만 말하면 ('mobile', text)"""
+    mod, rest = split_wake(text, table)
+    if mod is None and is_bare_stop(text):
+        return 'mobile', text
+    return mod, rest
+
+
 def split_wake(text, table=None):
     """'핑키야, 드라이버 가져와' → ('mobile', '드라이버 가져와'). 호출어가 맨 앞에 없으면 (None, text)"""
     table = table or DEFAULT_WAKE

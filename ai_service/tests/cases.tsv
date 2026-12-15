@@ -53,3 +53,8 @@ Pinky, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"dri
 핑키야 멈춰 아니 가져와	{"module": "mobile", "action": "stop"}
 핑키야 드라이버 가져와 아니 멈춰	{"module": "mobile", "action": "stop"}
 핑키야 이리 와	{"module": "mobile", "action": "come"}
+멈춰	{"module": "mobile", "action": "stop"}
+그만	{"module": null}
+정지	{"module": null}
+조립 멈춰	{"module": null}
+핑키야 그만	{"module": "mobile", "action": "stop"}

@@ -21,7 +21,7 @@ from .llm import OllamaIntent
 from .pipeline import Interpreter
 from .schema import validate
 from .sender import MainServiceClient
-from .wake import DEFAULT_WAKE, split_wake
+from .wake import DEFAULT_WAKE, route
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {
@@ -74,7 +74,7 @@ def evaluate(path, llm, timeout, wake):
     ok_rule = ok_llm = ok_final = fails = 0
     lat = []
     for full, want_mod, want_it in cases:
-        mod, text = split_wake(full, wake)
+        mod, text = route(full, wake)
         want = (want_mod, want_it)
         r = (mod, rules.parse_for(mod, text) if mod else None)
         ok_rule += r == want
