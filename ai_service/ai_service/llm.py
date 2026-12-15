@@ -19,7 +19,8 @@ SYSTEM_PROMPT = """너는 공장 보조 로봇의 음성 명령 해석기다. �
 action:
 - stop: 멈춤. "멈춰" "스톱" "정지" "그만" 이 문장 어디든 있으면 무조건 stop (다른 명령과 섞여도)
 - fetch: 공구를 사람에게 가져오기. 공구 이름이 있을 때만 (tool 필수). "가져와"만 있으면 unknown
-- fetch_product: 조립 셀의 완성품(부품)을 사람에게 가져오기 ("부품 두 개 가져와" "완성품 가져다줘"). count = 말한 개수, 없으면 null
+- fetch_product: 조립 셀의 완성품(부품)을 사람에게 가져오기 ("부품 두 개 가져와" "완성품 가져다줘"). count = 말한 개수, 없으면 null.
+  "작업장으로 갖다줘"처럼 가져갈 곳이 작업장이면 area "workspace", 말하지 않았으면 null
 - store: 사람이 준 공구를 칸에 넣기. slot(1·2) 이나 tool 중 하나는 있어야 함. "놔·놓아·넣어·받아" 가 있으면 store
   ("가져다 놔" = store, "가져다 줘" = fetch, "드라이버 받아줘" = store: 사람 → 로봇. '줘'가 있어도 fetch 아님)
 - support: 트레이 받쳐 주기 ("받쳐줘")
@@ -55,6 +56,7 @@ EXAMPLES = [
     ('mobile', '홈으로 가', {'action': 'home'}),
     ('mobile', '부품 두 개 가져와', {'action': 'fetch_product', 'count': 2}),
     ('mobile', '완성품 가져다줘', {'action': 'fetch_product'}),
+    ('mobile', '부품 세 개 작업장으로 갖다 줘', {'action': 'fetch_product', 'count': 3, 'area': 'workspace'}),
     ('assembly', '세 개 만들어', {'action': 'assemble', 'count': 3}),
     ('assembly', '시작해', {'action': 'assemble'}),
     ('assembly', '드라이버 가져와', {'action': 'unknown'}),

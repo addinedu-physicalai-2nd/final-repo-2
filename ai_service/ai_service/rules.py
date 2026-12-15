@@ -36,6 +36,7 @@ COUNT_WORDS = {'한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '�
 MAX_COUNT = 10
 
 # 모바일: "부품 두 개 가져와" → 조립 셀 완성품을 실어 와서 사람에게 (main_service: 조립 셀 도킹 → 적재 → 사람에게)
+#       "부품 세 개 작업장으로 갖다줘" → 마지막에 사람 대신 작업장(area workspace)으로
 PRODUCT_WORDS = ('부품', '완성품', '조립품', '제품', '결합품')
 
 ACTIONS = ('stop', 'fetch', 'fetch_product', 'store', 'support', 'done', 'home', 'come', 'go', 'assemble', 'cancel',
@@ -60,6 +61,14 @@ def find_area(t):
     for k in sorted(AREAS, key=len, reverse=True):
         m = re.search(k + r'(으로|로|에|쪽으로)?(' + '|'.join(sorted(GO_VERBS, key=len, reverse=True)) + r')$', t)
         if m:
+            return AREAS[k]
+    return None
+
+
+def find_dest(t):
+    """가져갈 곳: '부품 세 개 작업장으로 갖다줘' → 'workspace'. 구역 이름 + 으로/로/에/까지 가 문장 어디든 있으면"""
+    for k in sorted(AREAS, key=len, reverse=True):
+        if re.search(k + r'(으로|로|에|까지)', t):
             return AREAS[k]
     return None
 
@@ -112,8 +121,8 @@ def parse(text):
     if tool and any(w in t for w in FETCH_WORDS):  # '와줘' 겹침 → 이리 와 보다 먼저
         return intent('fetch', tool=tool)
     if not tool and any(w in t for w in PRODUCT_WORDS) and any(w in t for w in FETCH_WORDS):   # '조립품' → 조립보다 먼저
-        n = find_count(t)
-        return intent('fetch_product', count=min(n, MAX_COUNT) if n else None)
+        n = find_count(t)                          # '부품 세 개 작업장으로 갖다줘' → 사람 말고 작업장으로 (area)
+        return intent('fetch_product', count=min(n, MAX_COUNT) if n else None, area=find_dest(t))
     if not tool and any(w in t for w in ASSEMBLE_WORDS):
         n = find_count(t)
         return intent('assemble', count=min(n, MAX_COUNT) if n else None)

@@ -38,6 +38,9 @@ Pinky, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"dri
 핑키 부품 세 개 줘	{"module": "mobile", "action": "fetch_product", "count": 3}
 핑키야, 조립품 하나 가져다줘	{"module": "mobile", "action": "fetch_product", "count": 1}
 핑키야 부품 2번 칸에 넣어줘	{"module": "mobile", "action": "store", "slot": 2}
+핑키야 부품 3개 작업장으로 갖다줘	{"module": "mobile", "action": "fetch_product", "count": 3, "area": "workspace"}
+핑키야, 부품 세 개 작업장으로 가져다 줘	{"module": "mobile", "action": "fetch_product", "count": 3, "area": "workspace"}
+핑키야 완성품 작업대로 갖다줘	{"module": "mobile", "action": "fetch_product", "area": "workspace"}
 브라보 조립 시작	{"module": null}
 알파 멈춰	{"module": null}
 핑키야 드라이버 받아줘	{"module": "mobile", "action": "store", "tool": "driver"}

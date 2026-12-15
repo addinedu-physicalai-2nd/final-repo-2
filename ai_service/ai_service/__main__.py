@@ -1,5 +1,7 @@
-"""ai_service 실행 (텍스트 입력 단계. 마이크·Whisper 는 다음 단계에서 붙임)
+"""ai_service 실행
 
+  python -m ai_service --mic                    # 마이크 → Whisper → 해석 → main_service (config 의 mic_name, stt_*)
+  python -m ai_service --list-mics              # 마이크 목록
   python -m ai_service                          # 한 줄씩 입력 → 해석 → main_service 로 보냄
   python -m ai_service --text "핑키야, 드라이버 가져와"   # 한 문장만 (호출어로 대상 로봇)
   python -m ai_service --dry-run                # 보내지 않고 결과만
@@ -30,6 +32,11 @@ DEFAULTS = {
     'llm_timeout': 1.5,
     'main_url': 'http://localhost:8090/voice_intent',
     'wake_words': DEFAULT_WAKE,
+    'wake_window': 5.0,
+    'mic_name': 'MATA',
+    'stt_model': 'large-v3-turbo',
+    'stt_device': 'cuda',
+    'stt_prompt': '',
 }
 
 
@@ -116,9 +123,19 @@ def main():
     ap.add_argument('--no-llm', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--eval')
+    ap.add_argument('--mic', action='store_true', help='마이크로 듣기 (Whisper)')
+    ap.add_argument('--list-mics', action='store_true')
+    ap.add_argument('--mic-name', help='마이크 이름 일부 (기본 config mic_name)')
+    ap.add_argument('--stt-model', help='tiny / small / medium / large-v3-turbo')
+    ap.add_argument('--stt-device', choices=['cuda', 'cpu'])
     a = ap.parse_args()
+    if a.list_mics:
+        from .mic import list_mics
+        print(list_mics())
+        return
     cfg = load_config(a.config)
-    for k, v in (('model', a.model), ('main_url', a.main_url), ('station_id', a.station)):
+    for k, v in (('model', a.model), ('main_url', a.main_url), ('station_id', a.station), ('mic_name', a.mic_name),
+                 ('stt_model', a.stt_model), ('stt_device', a.stt_device)):
         if v:
             cfg[k] = v
 
@@ -151,6 +168,14 @@ def main():
 
     if a.text:
         handle(a.text)
+        return
+    if a.mic:
+        from .mic import run
+        print(f'보내는 곳: {"없음 (dry-run)" if out is None else cfg["main_url"]}')
+        try:
+            run(handle, cfg)
+        except KeyboardInterrupt:
+            pass
         return
     wakes = ', '.join(f'{ws[0]}={m}' for m, ws in cfg['wake_words'].items())
     print(f'문장을 입력 (호출어 {wakes}, 끝: Ctrl+D). 보내는 곳: {"없음 (dry-run)" if out is None else cfg["main_url"]}')

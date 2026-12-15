@@ -113,3 +113,13 @@ def test_stop_skips_llm():
     t0 = time.monotonic()
     m = Interpreter(llm, log=lambda *_: None).interpret('핑키야 멈춰 드라이버 가져와')
     assert m['action'] == 'stop' and m['source'] == 'rule' and time.monotonic() - t0 < 0.5
+
+
+def test_fetch_product_to_workspace():
+    assert rules.parse('부품 3개 작업장으로 갖다줘') == rules.intent('fetch_product', count=3, area='workspace')
+    assert rules.parse('부품 세 개 가져와') == rules.intent('fetch_product', count=3)
+    # LLM 이 작업장을 지어내면 버림, 말에 있으면 유지
+    assert validate({'action': 'fetch_product', 'tool': None, 'slot': None, 'area': 'workspace', 'count': 2},
+                    '부품 두 개 가져와') == rules.intent('fetch_product', count=2)
+    assert validate({'action': 'fetch_product', 'tool': None, 'slot': None, 'area': 'workspace', 'count': 2},
+                    '부품 두 개 작업장으로 가져와') == rules.intent('fetch_product', count=2, area='workspace')

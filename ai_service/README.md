@@ -2,8 +2,8 @@
 
 ```
 [5090]
-무선 마이크 → (다음 단계) VAD·Whisper ─┐
-텍스트 입력 (지금 단계) ───────────────┴→ 호출어 → 로봇 (없으면 안 보냄)
+무선 마이크 → 녹음(소리 크기) → Whisper ─┐
+텍스트 입력 ─────────────────────────────┴→ 호출어 → 로봇 (없으면 안 보냄)
                                           → 규칙 해석 (바로) ─┐
                                             LLM (Ollama, JSON 스키마 강제, 1.5초) ─┴→ 검증 → VoiceIntent
                                                                                          │ HTTP (localhost)
@@ -33,7 +33,7 @@ main_service ◀─────────────────────�
 | `action` | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` `assemble` `cancel` `unknown` |
 | `tool` | `driver` `hammer` `axe` `wrench` / 없음 `""` |
 | `slot` | `1` `2` / 없음 `-1` (사람이 말한 경우만) |
-| `area` | 장소 이름 / 없음 `""` |
+| `area` | `workspace` (go, 또는 fetch_product 를 작업장으로) / 없음 `""` |
 | `count` | 개수 / 없음 `0` (main_service 가 1로) |
 | `source` | `llm` / `rule` (LLM 이 늦거나 틀려서 규칙을 쓴 경우) |
 | `confidence` | 1.0 LLM·규칙 같음 · 0.7 LLM 만 · 0.6 규칙만 · 0.0 unknown |
@@ -60,12 +60,19 @@ ollama pull qwen3:14b           # 비교용 (config 에서 think: false)
 python3 -m venv ~/venvs/ai_service
 source ~/venvs/ai_service/bin/activate
 pip install -r requirements.txt
+
+# 마이크 단계 (무선 마이크 MATA 를 5090 에 꽂음)
+sudo apt install libportaudio2
+pip install -r requirements-voice.txt
 ```
 
 ## 실행
 ```bash
 cd ai_service
 python tools/fake_main.py &                    # main_service 가 없을 때: 받은 걸 출력만
+python -m ai_service --list-mics               # 마이크 목록 (이름에 MATA 가 있는지)
+python -m ai_service --mic                     # 마이크로 듣기 → 해석 → 보냄 ("핑키야, 부품 세 개 작업장으로 갖다줘")
+python -m ai_service --mic --stt-model small --stt-device cpu   # GPU 가 안 될 때
 python -m ai_service                           # 한 줄씩 입력 → 보냄
 python -m ai_service --text "핑키야, 망치 가져와"
 python -m ai_service --module assembly        # 호출어 없이 한 로봇으로 (시험용)
@@ -81,6 +88,7 @@ python -m pytest tests                         # 규칙·검증·대체 시험 (
 | 파일 | 하는 일 |
 |---|---|
 | `ai_service/wake.py` | 호출어 → 로봇, 호출어 뒤 문장 |
+| `ai_service/mic.py` | 마이크 녹음 + faster-whisper 받아쓰기 + 호출어 창 ("핑키야" 뒤 5초). 모바일 팀원 `stt_core.py` 를 가져옴 |
 | `ai_service/rules.py` | 규칙 해석 (현장 받아쓰기 오류 단어 포함), 로봇별 가능한 명령 |
 | `ai_service/schema.py` | LLM 출력 스키마 (Ollama `format`) + 검증 |
 | `ai_service/llm.py` | Ollama 호출, 프롬프트·예시 (LLM_HANDOFF 기준) |
@@ -88,6 +96,11 @@ python -m pytest tests                         # 규칙·검증·대체 시험 (
 | `ai_service/sender.py` | main_service 로 HTTP POST |
 | `tests/cases.tsv` | 정답 표 (규칙·LLM 같이 잼). 새 오인식이 나오면 여기 한 줄 추가 |
 
-## 다음 단계
-- 음성 입력: 무선 마이크 → VAD → faster-whisper large-v3-turbo (초기 프롬프트에 호출어·공구 단어) → 이 파이프라인
+## 마이크 단계 (--mic)
+- 모바일 팀원 `mobile_robot_voice/stt_core.py` 의 녹음·받아쓰기를 그대로 씀 (같은 무선 마이크, 실기에서 large-v3-turbo + GPU 로 잘 됨)
+- 녹음: 시작 1초 주변 소음 → 3배보다 크면 시작, 0.8초 조용하면 끝, 최대 8초. 마이크는 48 kHz 로 열고 16 kHz 로 바꿈
+- Whisper: 한국어, 명령 단어 힌트(`mic.DEFAULT_PROMPT`), 조용할 때 지어내는 문장("시청해주셔서…")은 버림
+- 호출어: "핑키야, 부품 …" 한 번에, 또는 "핑키야" 하고 5초(`wake_window`) 안에 명령
+- 마이크를 이름(`mic_name: MATA`)으로 찾고, 없거나 빠지면 3초마다 다시 찾음
+- 이 마이크를 5090 에 꽂으면 모바일 노트북의 stt_node 는 소리를 못 받음 (마이크 하나). 모바일 명령은 main_service 가 보냄
 - 결과 안내는 각 모듈(스피커·HMI)에서 (main_service → ai 로 오는 것은 없음)
