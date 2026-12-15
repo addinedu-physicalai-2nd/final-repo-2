@@ -18,6 +18,7 @@
   <exec_depend>mobile_robot_arm_control</exec_depend>
   <exec_depend>mobile_robot_mission</exec_depend>
   <exec_depend>mobile_robot_calibration</exec_depend>
+  <exec_depend>mobile_robot_navigation</exec_depend>
   <exec_depend>mobile_robot_tools</exec_depend>
   <exec_depend>mobile_robot_bringup</exec_depend>
 

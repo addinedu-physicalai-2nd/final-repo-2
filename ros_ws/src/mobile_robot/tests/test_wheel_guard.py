@@ -31,7 +31,7 @@ def test_config_matches_plan():
         src, locks, params = load_config(yaml.safe_load(f))
     assert params['use_stamped'] is False                      # 빅핑키는 Twist
     pr = {e.name: e.priority for e in src + locks}
-    assert pr == {'brake': 255, 'teleop': 100, 'mission': 80, 'follow': 50, 'nav': 10,
+    assert pr == {'brake': 255, 'teleop': 100, 'mission': 80, 'dock': 55, 'follow': 50, 'nav': 10,
                   'stop_lock': 255, 'arm_moving': 255, 'arm_lock': 60}
     assert all(e.timeout > 0 for e in locks)                   # 잠금 보내는 쪽이 죽으면 잠김
     assert all(e.priority < 255 for e in src if e.name != 'brake')   # 255 는 brake 전용
@@ -136,3 +136,12 @@ def test_zero_command_block_is_not_announced():
     assert blocked_text('arm_moving(follow)', moving=set()) == ''
     assert blocked_text('arm_moving(follow,mission)', moving={'mission'}) == '바퀴 막힘: mission ← 팔이 움직이는 중'
     assert blocked_text('arm_moving(follow)') == '바퀴 막힘: follow ← 팔이 움직이는 중'   # moving 없이 부르면 예전처럼
+
+
+def test_dock_blocked_while_arm_busy():
+    """12-14 도킹(55): 팔 작업 잠금(60)이면 막힘, 팔이 idle 이면 통과 (팔이 트레이를 받치거나 공구를 든 채 들어가지 않게)."""
+    with open(CFG) as f:
+        src, locks, params = load_config(yaml.safe_load(f))
+    pr = {e.name: e.priority for e in src + locks}
+    assert pr['dock'] < pr['arm_lock'] < pr['mission']
+    assert pr['dock'] > pr['follow']

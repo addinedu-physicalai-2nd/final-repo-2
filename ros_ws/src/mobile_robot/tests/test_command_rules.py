@@ -41,3 +41,44 @@ def test_store_command_slot_or_tool():
     assert parse('드라이버 넣어 줘.') == {'action': 'store', 'slot': None, 'target': 'driver'}
     assert parse('드라이버 가져다 놔.')['action'] == 'store' and parse('드라이버 가져와.')['action'] == 'fetch'
     assert parse('넣어줘.')['action'] == 'unknown'                   # 어디에·무엇을 모르면 안 움직임
+
+
+def test_receive_is_store_not_fetch():
+    """12-14: '드라이버 받아줘' = 사람이 로봇에게 줌. 전에는 '줘' 때문에 가져오기(반대 방향)."""
+    assert parse('드라이버 받아줘') == {'action': 'store', 'slot': None, 'target': 'driver'}
+    assert parse('망치 받아') == {'action': 'store', 'slot': None, 'target': 'hammer'}
+    assert parse('이거 2번 칸에 받아줘') == {'action': 'store', 'slot': 2, 'target': None}
+    assert parse('이거 받아')['action'] == 'unknown'                 # 어디에·무엇을 모르면 안 움직임 (넣어줘와 같은 규칙)
+    assert parse('받쳐줘')['action'] == 'support'                     # 받쳐 ≠ 받아
+
+
+def test_return_to_place_is_go_but_home_words_stay_home():
+    """12-14: '대기 위치로 돌아가' 가 팔 제자리(home)가 되던 것 → 구역 이동. 제자리·원위치·홈은 그대로 home."""
+    assert parse('대기 위치로 돌아가') == {'action': 'go', 'target': '대기위치', 'area': None}
+    assert parse('조립대로 돌아가') == {'action': 'go', 'target': '조립대', 'area': 'assembly'}
+    for t in ('제자리로 돌아가', '그 자리로 돌아가', '원래 자리로 돌아와', '홈으로 돌아가', '원위치로 가', '핑키야 제자리로 가', '돌아와'):
+        assert parse(t) == {'action': 'home'}, t
+
+
+def test_area_names_match_team_go_area():
+    assert parse('조립대로 가')['area'] == 'assembly'
+    assert parse('어셈블리로 가')['area'] == 'assembly'
+    assert parse('오픈암으로 가줘')['area'] == 'openarm'
+    assert parse('A구역으로 가') == {'action': 'go', 'target': 'A구역', 'area': None}
+    assert parse('충전하러 가') == {'action': 'go', 'target': '충전', 'area': None}
+
+
+def test_mixed_sentences_keep_priority():
+    assert parse('멈춰 조립대로 가')['action'] == 'stop'
+    assert parse('드라이버 가져와줘')['action'] == 'fetch'
+    assert parse('이리로 와')['action'] == 'come'
+
+
+def test_workspace_is_the_spoken_area():
+    """12-14 사용자: 말로 부르는 구역은 '작업장' (조립대·오픈암은 서버가 보냄)."""
+    for t in ('작업장으로 와', '작업장으로 와줘', '작업장으로 가', '작업장 와', '작업장에 와', '작업장으로 와주세요'):
+        assert parse(t) == {'action': 'go', 'target': '작업장', 'area': 'workspace'}, t
+    for t in ('이리로 와', '여기로 와', '이쪽으로 와', '이리 와', '일로 와'):
+        assert parse(t) == {'action': 'come'}, t           # 손 든 사람에게 (구역 아님)
+    assert parse('제자리로 와') == {'action': 'home'}
+    assert parse('드라이버 가져와줘')['action'] == 'fetch'

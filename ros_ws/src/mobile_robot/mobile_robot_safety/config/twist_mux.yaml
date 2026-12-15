@@ -21,6 +21,10 @@ twist_mux:
         topic: /cmd_vel_mission
         timeout: 0.5
         priority: 80
+      dock:                     # 도킹 (Nav2 docking_server·dock_assembly, 12-14 D101). 팔 작업 잠금(60)에 막힘
+        topic: /cmd_vel_dock
+        timeout: 0.5
+        priority: 55
       follow:                   # 이리 와 (approach_node)
         topic: /cmd_vel_follow
         timeout: 0.5

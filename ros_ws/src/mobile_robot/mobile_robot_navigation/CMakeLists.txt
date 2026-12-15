@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.8)
+project(mobile_robot_navigation)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY maps launch DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/make_nav2_safe.sh scripts/start_nav.sh DESTINATION lib/${PROJECT_NAME})
+ament_package()

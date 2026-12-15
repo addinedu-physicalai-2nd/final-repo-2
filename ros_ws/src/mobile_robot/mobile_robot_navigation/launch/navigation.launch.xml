@@ -1,0 +1,9 @@
+<launch>
+  <!-- 팀 맵 + 수정본 Nav2 설정으로 vicpinky_navigation 실행. 도메인 확인은 start_nav.sh 가 함 -->
+  <arg name="map" default="$(find-pkg-share mobile_robot_navigation)/maps/finalproject_map.yaml"/>
+  <arg name="params_file" default="$(env HOME)/maps/nav2_safe_vic1.yaml"/>
+  <include file="$(find-pkg-share vicpinky_navigation)/launch/bringup_launch.xml">
+    <arg name="map" value="$(var map)"/>
+    <arg name="params_file" value="$(var params_file)"/>
+  </include>
+</launch>

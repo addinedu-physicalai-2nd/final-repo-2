@@ -82,6 +82,10 @@ flowchart LR
 | `/follow/enable` | 서비스 SetBool | command_node, mission_node → approach_node | 이리 와 켜기/끄기 | 🟢 |
 | `/follow/state` | String | approach_node → | 상태 (4장) | 🟢 |
 | `/cmd_vel_follow` | Twist | approach_node → twist_mux | 바퀴 명령 (우선순위 50) | 🟢 |
+| `/cmd_vel_dock` | Twist | docking_server·dock_assembly → twist_mux | 도킹 바퀴 명령 (우선순위 55, 팔 작업 잠금 60 에 막힘, 12-14) | 🟡 |
+| `/dock/marker/ceiling` · `/dock/marker/table` | PoseStamped | track_marker (image_proc) → dock_assembly | 천장 id0 18 cm · 테이블 아래 id10 5 cm 자세 (카메라 hand_cam_optical_frame 기준) | 🟡 |
+| `/detected_dock_pose` | PoseStamped | dock_assembly → docking_server | 지금 단계의 마커만 넘겨줌 (Nav2 SimpleNonChargingDock 입력) | 🟡 |
+| `/dock_pose` | PoseStamped | docking_server → dock_assembly | 도킹 서버가 계산한 도킹 자리 — 우리 계산과 3 cm·3° 넘게 다르면 멈춤 | 🟡 |
 
 ### 2-4. 임무 (`mobile_robot_mission`)
 | 이름 | 타입 | 보냄 → 받음 | 뜻 | 등급 |

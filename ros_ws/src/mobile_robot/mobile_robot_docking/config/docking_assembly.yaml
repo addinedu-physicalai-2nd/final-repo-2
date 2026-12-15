@@ -1,0 +1,69 @@
+# 조립대 도킹 (Nav2 opennav_docking) — dock_make_config 가 만듦 2026-12-14 (D101)
+# 가르친 자리: start = 천장 id0 (2026-12-14 18:30:02), final = 테이블 아래 id10 (2026-12-14 18:19:54)
+# 카메라: 앞 0.130 m, 높이 0.610 m, 위로 36.0° (두 마커로 계산, 수평 오차 합 1.4°), 거꾸로
+docking_server:
+  ros__parameters:
+    controller_frequency: 20.0
+    initial_perception_timeout: 5.0
+    wait_charge_timeout: 5.0
+    dock_approach_timeout: 40.0
+    undock_linear_tolerance: 0.05
+    undock_angular_tolerance: 0.1
+    max_retries: 0                    # 실패하면 그 자리에 섬 (확인·재시도는 dock_assembly 가)
+    base_frame: base_local            # odom_tf_relay: 빅핑키 /odom 을 노트북 시계로 (D102, 와이파이 TF 늦음)
+    fixed_frame: odom_local
+    dock_backwards: false
+    dock_prestaging_tolerance: 0.5
+    controller:
+      k_phi: 3.0
+      k_delta: 2.0
+      v_linear_min: 0.02
+      v_linear_max: 0.05             # 첫 시험은 느리게
+      v_angular_max: 0.3
+      slowdown_radius: 0.25
+      use_collision_detection: false  # 코스트맵 없음 (맵 전). 사람이 "멈춰" 준비
+      transform_tolerance: 0.5
+    dock_plugins: ["ceiling_align", "table_dock"]
+    ceiling_align:                    # 1단계: 천장 id0 으로 시작점에 정렬 (거리 방향 ±3 cm 흔들림 → 대충)
+      plugin: "opennav_docking::SimpleNonChargingDock"
+      use_external_detection_pose: true
+      external_detection_timeout: 3.0
+      external_detection_translation_x: -3.06309
+      external_detection_translation_y: 0.07587
+      external_detection_rotation_yaw: -1.60316
+      external_detection_rotation_pitch: 3.13728
+      external_detection_rotation_roll: -0.00357
+      filter_coef: 0.03               # 12-14 실기: 3.9 m 천장 마커는 거리 방향 ±3 cm 흔들림 → 더 세게 거름
+      docking_threshold: 0.06
+      staging_x_offset: -0.3
+      staging_yaw_offset: 0.0
+    table_dock:                       # 3단계: 테이블 아래 id10 으로 최종 (흔들림 0.1~0.3 mm)
+      plugin: "opennav_docking::SimpleNonChargingDock"
+      use_external_detection_pose: true
+      external_detection_timeout: 3.0
+      external_detection_translation_x: -0.25241
+      external_detection_translation_y: 0.02664
+      external_detection_rotation_yaw: 1.56030
+      external_detection_rotation_pitch: -3.12688
+      external_detection_rotation_roll: -0.01246
+      filter_coef: 0.1
+      docking_threshold: 0.012
+      staging_x_offset: -0.3
+      staging_yaw_offset: 0.0
+    docks: ["assembly_align", "assembly_dock"]
+    assembly_align:
+      type: "ceiling_align"
+      frame: "odom_local"
+      pose: [0.0, 0.0, 0.0]           # 이름표: 검출이 덮어씀
+    assembly_dock:
+      type: "table_dock"
+      frame: "odom_local"
+      pose: [0.0, 0.0, 0.0]
+
+# dock_assembly 가 읽는 값 (가르친 자리의 로봇 기준 마커, 확인용)
+dock_assembly:
+  ros__parameters:
+    cam_x: 0.13
+    cam_z: 0.61
+    cam_pitch_deg: 36.00
+    final_marker: [-0.026639, 0.005351, 0.155194, 2.186529, 0.016989, -0.005841]
