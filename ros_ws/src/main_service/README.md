@@ -9,7 +9,7 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
                                                  │  MobileSlotState ◀ /mobile/slots   AssemblyTrayState ◀ /assembly/tray
                                                  └─ GET :8090/api/state (작업·모듈 상태 JSON, 관제 UI 가 붙을 자리)
 ```
-모듈 PC(51 오픈암 · 52 조립 · 53 모바일)와는 domain_bridge 로 `factory_interfaces` 토픽만 오간다 (브리지 설정은 아직 없음).
+모듈 PC(51 오픈암 · 52 조립 · 53 모바일)와는 domain_bridge 로 `factory_interfaces` 토픽만 오간다 (`config/domain_bridge.yaml`, main 런치가 같이 켬).
 
 ## 작업 흐름 (VoiceIntent action → 작업)
 | 말 (호출어 `핑키야`) | action | main_service 가 시키는 순서 |
@@ -75,8 +75,8 @@ colcon test --packages-select main_service && colcon test-result --verbose
 ```bash
 export ROS_DOMAIN_ID=50
 source ~/projects/final-repo-2/ros_ws/install/setup.bash
-ros2 launch main_service main_service.launch.py              # 실제 모듈 (domain_bridge 필요)
-ros2 launch main_service main_service.launch.py fake:=true   # 가짜 모듈로 흐름 시험
+ros2 launch main_service main_service.launch.py              # 실제 모듈 (main + domain_bridge)
+ros2 launch main_service main_service.launch.py fake:=true   # 가짜 모듈로 흐름 시험 (브리지 안 켬)
 
 # 다른 터미널: 음성 대신 글로
 cd ~/projects/final-repo-2/ai_service && source ~/venvs/ai_service/bin/activate
@@ -85,7 +85,13 @@ curl -s localhost:8090/api/state | python3 -m json.tool          # 다른 PC: ht
 ```
 가짜 모듈 옵션: `ros2 run main_service fake_modules.py --ros-args -p delay:=0.5 -p fail:=deliver -p silent:=openarm -p "loaded:=['', 'hammer']"`
 
+## domain_bridge (50 ↔ 51·52·53)
+`config/domain_bridge.yaml`: 명령(`/<module>/task/command`)은 50 → 모듈, 보고(`task/event`·`state`)와 `/mobile/slots`·`/assembly/tray` 는 모듈 → 50.
+QoS 는 보내는 쪽에 자동으로 맞춤. 처음 한 번 설치: `sudo apt install ros-jazzy-domain-bridge`
+- 5090 과 모듈 노트북이 같은 네트워크(서브넷)에 있어야 함 (DDS 가 서로 찾음)
+- 확인 (5090): `ROS_DOMAIN_ID=50 ros2 topic echo /assembly/state` 에 조립 셀 상태가 1초마다 오면 연결됨
+- 모듈 쪽은 자기 도메인(52·53)에서 그대로 켜면 됨. 브리지는 5090 에서만 돈다
+
 ## 아직 없는 것
-- domain_bridge 설정 (50 ↔ 51/52/53, `factory_interfaces` 토픽)
 - DB 기록 (5090 로컬 MySQL), 관제 UI (지금은 `/api/state` JSON 만)
 - 모듈 쪽: 조립 `deliver`, 오픈암 `load_tool`, 모바일 `go_area(assembly|openarm)`·`/mobile/slots`
