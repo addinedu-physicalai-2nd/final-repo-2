@@ -88,6 +88,7 @@ struct Job
   std::string tool;
   int slot = -1;
   int count = 1;
+  std::string dest;                         // product: 실은 부품을 가져갈 곳. "" = 말한 사람에게 (come_to_person), "workspace" = 작업장 (go_area)
   Cmd cur;                                  // 지금 단계 명령 (task_id 가 "" 면 단계 없음)
   bool accepted = false;
   bool held = false;                        // 모듈이 PAUSED 라 아직 안 보낸 단계 (풀리면 보냄)

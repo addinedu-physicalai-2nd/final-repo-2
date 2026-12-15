@@ -172,6 +172,14 @@ std::string JobManager::submit(const Intent & in, double now)
       kind = "D";
       j.count = std::clamp(in.count > 0 ? in.count : 1, 1, cfg_.max_count);
       j.title = "부품 " + std::to_string(j.count) + "개 가져오기";
+      if (!in.area.empty()) {                      // "부품 세 개 작업장으로 갖다줘" → 마지막에 사람 대신 그 구역으로
+        if (std::find(cfg_.go_areas.begin(), cfg_.go_areas.end(), in.area) != cfg_.go_areas.end()) {
+          j.dest = in.area;
+          j.title = "부품 " + std::to_string(j.count) + "개 " + in.area + " 로";
+        } else {
+          log_("부품을 가져갈 수 없는 구역이라 말한 사람에게 (area \"" + in.area + "\")");
+        }
+      }
     } else if (a == "fetch") {
       if (in.tool.empty()) {
         log_("가져올 공구가 없어 무시: \"" + in.text + "\"");
@@ -281,8 +289,14 @@ void JobManager::advance(Job & j, double now)
           c.count = j.count;
           return send_step(j, c, now);
         }
-      case 2:
-        return send_step(j, make(j, "mobile", "come_to_person"), now);
+      case 2: {
+          if (j.dest.empty()) {
+            return send_step(j, make(j, "mobile", "come_to_person"), now);
+          }
+          Cmd c = make(j, "mobile", "go_area");      // 작업장으로 (도킹 상태에서 빠져나오는 건 모바일이 함)
+          c.area = j.dest;
+          return send_step(j, c, now);
+        }
       default:
         return finish(j, JobStatus::Succeeded, "", now);
     }

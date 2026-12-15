@@ -15,6 +15,7 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 | 말 (호출어 `핑키야`) | action | main_service 가 시키는 순서 |
 |---|---|---|
 | 부품 두 개 가져와 | `fetch_product` (count) | mobile `go_area(area=assembly)` → assembly `deliver(count)` → mobile `come_to_person` |
+| 부품 세 개 작업장으로 갖다줘 | `fetch_product` (count, area=workspace) | mobile `go_area(area=assembly)` → assembly `deliver(count)` → mobile `go_area(area=workspace)` |
 | 드라이버 가져와 | `fetch` (tool) | 모바일 칸에 실려 있으면 mobile `fetch_tool(tool, slot)` |
 | | | 없으면 mobile `go_area(area=openarm)` → openarm `load_tool(tool, 빈 칸)` → mobile `fetch_tool(tool, slot)` |
 | 1번 칸에 넣어줘 · 드라이버 받아줘 · 받쳐줘 · 제자리로 · 이리 와 · 작업장으로 와 | `store` `support` `home` `come` `go` | mobile `store_tool` `support_tray` `arm_home` `come_to_person` `go_area(workspace)` 한 단계 (말로 가는 구역은 작업장뿐) |
@@ -81,6 +82,7 @@ ros2 launch main_service main_service.launch.py fake:=true   # 가짜 모듈로 
 # 다른 터미널: 음성 대신 글로
 cd ~/projects/final-repo-2/ai_service && source ~/venvs/ai_service/bin/activate
 python -m ai_service --text "핑키야 부품 두 개 가져와"
+python -m ai_service --mic        # 5090 에 꽂은 무선 마이크로 ("핑키야, 부품 세 개 작업장으로 갖다줘")
 curl -s localhost:8090/api/state | python3 -m json.tool          # 다른 PC: http://<5090 IP>:8090/api/state
 ```
 가짜 모듈 옵션: `ros2 run main_service fake_modules.py --ros-args -p delay:=0.5 -p fail:=deliver -p silent:=openarm -p "loaded:=['', 'hammer']"`

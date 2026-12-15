@@ -75,6 +75,33 @@ TEST(JobManager, ProductFlow)
   EXPECT_EQ(r.sent.size(), 3u);
 }
 
+TEST(JobManager, ProductToWorkspace)
+{
+  Rig r;
+  Intent in = say("fetch_product", "", 3);
+  in.area = "workspace";                           // "핑키야, 부품 세 개 작업장으로 갖다줘"
+  const std::string id = r.jm.submit(in, 0);
+  EXPECT_EQ(r.last().type, "go_area");
+  EXPECT_EQ(r.last().area, "assembly");
+  r.ok();
+  EXPECT_EQ(r.last().type, "deliver");
+  EXPECT_EQ(r.last().count, 3);
+  r.ok();
+  EXPECT_EQ(r.last().module_id, "mobile");         // 사람에게가 아니라 작업장으로
+  EXPECT_EQ(r.last().type, "go_area");
+  EXPECT_EQ(r.last().area, "workspace");
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+
+  Rig r2;                                          // 갈 수 없는 구역이면 말한 사람에게
+  Intent bad = say("fetch_product", "", 1);
+  bad.area = "assembly";
+  r2.jm.submit(bad, 0);
+  r2.ok();
+  r2.ok();
+  EXPECT_EQ(r2.last().type, "come_to_person");
+}
+
 TEST(JobManager, CountDefaultsToOneAndClamps)
 {
   Rig r;
