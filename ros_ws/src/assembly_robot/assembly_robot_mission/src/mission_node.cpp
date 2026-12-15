@@ -87,6 +87,8 @@ public:
     deliver_order_ = declare_parameter("deliver_order", std::vector<int64_t>{5, 4, 3, 2, 1});   // 드롭 쪽 칸부터
     arm_ = rclcpp_action::create_client<ArmMove>(this, "arm_move");
     pol_ = rclcpp_action::create_client<PolicyRun>(this, "policy_run");
+    // 정책 중단: policy_node 는 정책 도는 동안 액션 취소를 못 받아서 명령 토픽으로 abort (← 키와 같음)
+    pol_cmd_ = create_publisher<std_msgs::msg::String>("/policy_node/command", 10);
     det_ = create_client<DetectSlots>("detect_slots");
     state_pub_ = create_publisher<std_msgs::msg::String>("/mission/state", rclcpp::QoS(10).transient_local());
     // 작업(큐 항목)마다 시작·끝 이벤트 → link_node 가 서버용 TaskEvent 로 바꿈
@@ -180,8 +182,16 @@ private:
         pause_req_ = true;
       }
     } else if (c == "cancel") {
-      if (paused_ && (arg.empty() || (!running_.empty() && (running_ == arg || running_.rfind(arg + "/", 0) == 0)))) {
+      const bool cur = arg.empty() || (!running_.empty() && (running_ == arg || running_.rfind(arg + "/", 0) == 0));
+      if (paused_ && cur) {
         abort_ = true;                   // 정지 중인 지금 작업도 취소: 그리퍼 열고 준비 자세로
+      }
+      if (in_policy_ && !paused_ && cur) {   // 결합·놓기 정책 중 취소: 정책을 바로 멈추고 그리퍼 열고 준비 자세로
+        pol_cancel_ = true;
+        std_msgs::msg::String a;
+        a.data = "abort";
+        pol_cmd_->publish(a);
+        RCLCPP_INFO(get_logger(), "취소: 정책 중단 → 그리퍼 열고 준비 자세로");
       }
       if (d_active_ && (arg.empty() || arg == d_id_)) {
         d_cancel_ = true;                // 배달: 지금 싣는 것 하나 끝나면 canceled
@@ -674,6 +684,9 @@ private:
         }
         publish();
       };
+    pol_cancel_ = false;
+    in_policy_ = true;                   // 이 동안 cancel 이 오면 정책 중단 (command 참고)
+    struct Done {std::atomic<bool> & f; ~Done() {f = false;}} done{in_policy_};
     auto gh = pol_->async_send_goal(g, opt).get();
     if (!gh) {
       throw std::runtime_error("policy " + name + " 거부됨");
@@ -928,6 +941,9 @@ private:
         pause_point("결합", 3);
         set_state("running", 3, "결합 (정책 combine)");
         auto rb = policy("combine", combine_timeout_);
+        if (!rb->ok && pol_cancel_.exchange(false)) {
+          throw Stop("cancel 명령");     // 결합 중 취소: 아래 Stop 처리에서 그리퍼 열고 준비 자세로
+        }
         if (!rb->ok) {
           reset_pipe();
           wait_resume("결합 중단 (" + rb->message + "): 그리퍼에 남은 부품을 손으로 받을 준비");
@@ -1012,6 +1028,9 @@ private:
           pause_point("놓기", 5);
           set_state("running", 5, "놓기 (정책 place) → 칸 " + std::to_string(tgt_));
           place_ok = policy("place", place_timeout_, tgt_)->ok;
+          if (!place_ok && pol_cancel_.exchange(false)) {
+            throw Stop("cancel 명령");   // 놓기 중 취소: 그리퍼 열고 준비 자세로
+          }
         }
         if (!place_ok) {
           reset_pipe();
@@ -1049,9 +1068,9 @@ private:
         try {reset_pipe();} catch (...) {}
         at_ready = arms_clear_ = false;
         pause_req_ = false;
-        if (std::string(e.what()) == "cancel 명령") {   // 정지 중 취소: 그리퍼 열고 준비 자세로
-          finish_task(false, false, "canceled", "정지 뒤 취소");
-          finish_deliver("canceled", "정지 뒤 취소");
+        if (std::string(e.what()) == "cancel 명령") {   // 정지 중 취소 · 정책(결합·놓기) 중 취소: 그리퍼 열고 준비 자세로
+          finish_task(false, false, "canceled", "취소");
+          finish_deliver("canceled", "취소");
           try {
             set_state("running", 6, "취소: 그리퍼 열고 준비 자세로");
             arm("both", "grip", -1, -1, "open");
@@ -1131,13 +1150,14 @@ private:
   rclcpp_action::Client<ArmMove>::SharedPtr arm_;
   rclcpp_action::Client<PolicyRun>::SharedPtr pol_;
   rclcpp::Client<DetectSlots>::SharedPtr det_;
-  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_, event_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_, event_pub_, pol_cmd_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr cmd_sub_, live_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 
   std::thread worker_;
   std::atomic<bool> quit_{false}, stop_{false}, auto_{false}, dirty_{false};
   std::atomic<bool> pause_req_{false}, paused_{false}, abort_{false}, in_cycle_{false};   // 정지(B+): 단계 사이에서 멈춤
+  std::atomic<bool> in_policy_{false}, pol_cancel_{false};   // 정책(결합·놓기) 도는 중 / 그 중에 취소가 옴
   std::atomic<int> hold_step_{-1};
   std::atomic<bool> idle_hands_{false};  // 작업 스레드가 사람·명령을 기다리는 중 (팔 안 움직임) → 수동 그리퍼 열기 허용       // 멈춤(8) 동안: 정지면 이어서 할 단계, 실패면 멈춘 단계
   std::mutex m_;                         // 큐·명령
