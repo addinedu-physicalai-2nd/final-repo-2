@@ -7,6 +7,7 @@
 
   ros2 run main_service fake_modules.py
   ros2 run main_service fake_modules.py --ros-args -p delay:=0.5 -p fail:=deliver -p loaded:="['driver', '']"
+  ros2 run main_service fake_modules.py --ros-args -p only:=mobile     # 모바일만 가짜 (조립 셀·오픈암은 진짜, 브리지로)
 """
 import rclpy
 from factory_interfaces.msg import MobileSlotState, ModuleState, TaskCommand, TaskEvent
@@ -27,19 +28,21 @@ class FakeModules(Node):
         self.fail = str(self.declare_parameter('fail', '').value)          # 이 type 은 FAILED
         self.silent = str(self.declare_parameter('silent', '').value)      # 이 모듈은 응답 안 함 (꺼짐 흉내)
         self.no_slots = bool(self.declare_parameter('no_slots', False).value)   # /mobile/slots 안 보냄
+        only = str(self.declare_parameter('only', '').value)                 # 이 모듈만 가짜 (쉼표로 여러 개, 빈 값 = 셋 다)
+        self.mods = [m for m in TYPES if not only or m in [x.strip() for x in only.split(',')]]
         loaded = list(self.declare_parameter('loaded', ['', '']).value)
         self.slots = [str(x) for x in loaded]
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.ev_pub, self.st_pub, self.seen, self.running = {}, {}, set(), {}
-        for m in TYPES:
+        for m in self.mods:
             self.ev_pub[m] = self.create_publisher(TaskEvent, f'/{m}/task/event', 50)
             self.st_pub[m] = self.create_publisher(ModuleState, f'/{m}/state', latched)
             self.create_subscription(TaskCommand, f'/{m}/task/command', lambda c, m=m: self.on_cmd(m, c), 20)
             self.running[m] = None
-        self.slot_pub = self.create_publisher(MobileSlotState, '/mobile/slots', latched)
+        self.slot_pub = self.create_publisher(MobileSlotState, '/mobile/slots', latched) if 'mobile' in self.mods else None
         self.create_timer(1.0, self.publish_states)
         self.publish_slots()
-        self.get_logger().info(f'가짜 모듈 켬 (delay {self.delay} s, fail "{self.fail}", 칸 {self.slots})')
+        self.get_logger().info(f'가짜 모듈 켬 {self.mods} (delay {self.delay} s, fail "{self.fail}", 칸 {self.slots})')
 
     def event(self, m, task_id, state, stage='', msg=''):
         e = TaskEvent()
@@ -49,7 +52,7 @@ class FakeModules(Node):
         self.ev_pub[m].publish(e)
 
     def publish_states(self):
-        for m in TYPES:
+        for m in self.mods:
             s = ModuleState()
             s.stamp = self.get_clock().now().to_msg()
             s.module_id = m
@@ -61,7 +64,7 @@ class FakeModules(Node):
             self.st_pub[m].publish(s)
 
     def publish_slots(self):
-        if self.no_slots:
+        if self.no_slots or self.slot_pub is None:
             return
         s = MobileSlotState()
         s.stamp = self.get_clock().now().to_msg()

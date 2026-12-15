@@ -78,6 +78,7 @@ export ROS_DOMAIN_ID=50
 source ~/projects/final-repo-2/ros_ws/install/setup.bash
 ros2 launch main_service main_service.launch.py              # 실제 모듈 (main + domain_bridge)
 ros2 launch main_service main_service.launch.py fake:=true   # 가짜 모듈로 흐름 시험 (브리지 안 켬)
+ros2 launch main_service main_service.launch.py fake_only:=mobile   # 모바일만 가짜, 조립 셀은 진짜 (브리지에서 모바일 토픽은 뺌)
 
 # 다른 터미널: 음성 대신 글로
 cd ~/projects/final-repo-2/ai_service && source ~/venvs/ai_service/bin/activate
