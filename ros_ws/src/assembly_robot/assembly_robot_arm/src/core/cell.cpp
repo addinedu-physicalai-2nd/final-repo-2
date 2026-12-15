@@ -322,7 +322,8 @@ CellPlan make_plan(const CellConfig & cfg, std::vector<std::string> * log)
   ra.mid_speed *= cfg.ik_fast;
   ra.arc_vel *= cfg.ik_fast;
   ra.fast_vel *= cfg.ik_fast;
-  if (cfg.plug_z != "teach" || cfg.plug_dz != 0.0) {
+  const bool plug_slot_adj = std::any_of(cfg.plug_slot_dz.begin(), cfg.plug_slot_dz.end(), [](double v) {return v != 0.0;});
+  if (cfg.plug_z != "teach" || cfg.plug_dz != 0.0 || plug_slot_adj) {
     std::vector<double> zs;
     for (const auto & p : P.plugs) {
       zs.push_back(p.G(2));
@@ -334,7 +335,7 @@ CellPlan make_plan(const CellConfig & cfg, std::vector<std::string> * log)
       std::fill(zs.begin(), zs.end(), std::stod(cfg.plug_z) / 1000.0);
     }
     for (size_t k = 0; k < P.plugs.size(); ++k) {
-      P.plugs[k].G(2) = zs[k] + cfg.plug_dz / 1000.0;
+      P.plugs[k].G(2) = zs[k] + (cfg.plug_dz + cfg.plug_slot_dz[k]) / 1000.0;
       try {
         P.plug_up[k] = solve_up(P.plugs[k], ra.transit_z, ra.min_up);
       } catch (const PathError & e) {
@@ -342,7 +343,8 @@ CellPlan make_plan(const CellConfig & cfg, std::vector<std::string> * log)
         P.plug_up[k] = std::nullopt;
       }
     }
-    say(fmt("플러그 쥐는 높이 보정 %+.1f mm", cfg.plug_dz));
+    say(fmt("플러그 쥐는 높이 보정 %+.1f mm (칸별 %+.1f %+.1f %+.1f %+.1f %+.1f)", cfg.plug_dz,
+      cfg.plug_slot_dz[0], cfg.plug_slot_dz[1], cfg.plug_slot_dz[2], cfg.plug_slot_dz[3], cfg.plug_slot_dz[4]));
   }
   for (const auto & z : P.zones_all) {
     if (cfg.product_zone || z.name != "완성품 트레이") {

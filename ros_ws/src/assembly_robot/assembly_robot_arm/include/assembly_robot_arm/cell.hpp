@@ -45,6 +45,7 @@ struct CellConfig
   // 플러그 (오른팔) 쥐는 높이: "teach" / "mean" / mm 숫자, + 보정 mm
   std::string plug_z = "teach";
   double plug_dz = -3.0;
+  std::array<double, 5> plug_slot_dz{{0.0, 0.0, 0.0, 0.0, 0.0}};   // mm, plug_dz 에 더함
   // 속도 배율
   double ik_fast = 2.2, ik_speed = 1.5;
   // 동작 선택

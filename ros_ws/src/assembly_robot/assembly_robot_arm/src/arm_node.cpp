@@ -50,6 +50,7 @@ public:
     vec5_param("socket_slot_dr", c.socket_slot_dr);
     c.plug_z = declare_parameter("plug_z", c.plug_z);
     c.plug_dz = declare_parameter("plug_dz", c.plug_dz);
+    vec5_param("plug_slot_dz", c.plug_slot_dz);
     c.ik_fast = declare_parameter("ik_fast", c.ik_fast);
     c.ik_speed = declare_parameter("ik_speed", c.ik_speed);
     c.merge_ik = declare_parameter("merge_ik", c.merge_ik);
