@@ -5,133 +5,138 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OMX 조립 셀 · Local HMI</title>
 <link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
 <style>
+  /* 팔레트 Frost and slate (taste-skill deal: hardware). 화면은 거의 무채색, 색은 상태에만:
+     학습 정책 = teal(accent), IK = 잉크, 주의 = 호박색, 경보 = 빨강 */
   :root {
-    --bg: #0e1116; --panel: #161b22; --panel2: #1c232d; --line: #2a3340; --text: #e6edf3; --dim: #8b98a8;
-    --ik: #4ea1ff; --act: #f2b33d; --ok: #3fb950; --warn: #f0883e; --bad: #f85149; --idle: #6e7b8b;
+    --ground: #ecf0f2; --panel: #f7f9fa; --white: #ffffff;
+    --ink: #1f3038; --muted: #5d6b72; --faint: #8b989e;
+    --line: #d3dade; --line2: #b9c3c8;
+    --accent: #0d7480; --accent-dk: #0a5d67; --accent-tint: #e3f0f1;
+    --ok: #2e7d4f; --warn: #a85d00; --warn-tint: #fbf1e3; --alarm: #b42318; --alarm-tint: #fbeae8;
+    --r-card: 10px; --r-ctl: 6px;
+    --ease: cubic-bezier(.2,.8,.2,1);
+    --mono: "Geist Mono", ui-monospace, "D2Coding", monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
-    font-family: "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); color: var(--ink);
+    font-family: "Pretendard Variable", "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
+    font-size: 14px; -webkit-font-smoothing: antialiased; }
+  .kpi b, .chip, .log, #clock, .controls input.count { font-family: var(--mono); }
+  body { font-variant-numeric: tabular-nums; }
   .app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
-  header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 16px; font-weight: 700; margin: 0; letter-spacing: .2px; }
-  header .sub { color: var(--dim); font-size: 13px; }
-  .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid currentColor; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 52px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+    font-size: 13px; font-weight: 500; color: var(--ink); background: var(--white); }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--muted)); }
   .spacer { flex: 1; }
-  .kpi { display: flex; gap: 16px; font-size: 13px; color: var(--dim); }
-  .kpi b { color: var(--text); font-size: 15px; margin-left: 4px; }
-  .conn { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); display: inline-block; margin-right: 6px; }
-  .conn.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .kpi { display: flex; gap: 20px; font-size: 13px; color: var(--muted); }
+  .kpi span { display: inline-flex; align-items: baseline; gap: 6px; }
+  .kpi b { color: var(--ink); font-size: 15px; font-weight: 500; }
+  .conn { width: 8px; height: 8px; border-radius: 2px; background: var(--alarm); display: inline-block; margin-right: 6px; vertical-align: 1px; }
+  .conn.on { background: var(--ok); }
 
   main { display: grid; grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
   .left { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, .85fr); gap: 12px; min-height: 0; }
   .right { display: grid; grid-template-rows: minmax(0, 1.5fr) auto minmax(0, .7fr); gap: 12px; min-height: 0; }
-  .col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 0; display: flex; flex-direction: column; position: relative; }
-  .card h2 { margin: 0 0 8px; flex: none; font-size: 13px; color: var(--dim); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .card h2 { margin: 0 0 10px; flex: none; font-size: 13px; color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 14px; }
 
-  .cam { position: relative; flex: 1; min-height: 0; aspect-ratio: 4 / 3; max-width: 100%; align-self: center; background: #000; border-radius: 8px; overflow: hidden; }
-  .cam img { width: 100%; height: 100%; object-fit: contain; display: block; }
-  .cam .live { position: absolute; top: 10px; left: 10px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: rgba(0,0,0,.6); }
-  .cam .live::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 6px; animation: blink 1.2s infinite; }
-  .cam .stage { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: 14px; font-weight: 600; padding: 6px 10px; border-radius: 6px; background: rgba(0,0,0,.62); }
-  .cam .nosig { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--dim); font-size: 14px; }
-  @keyframes blink { 50% { opacity: .2; } }
+  .cam { position: relative; flex: 1; min-height: 0; aspect-ratio: 4 / 3; max-width: 100%; align-self: center; background: #10181c; border-radius: 6px; overflow: hidden; }
+  .cam img { width: 100%; height: 100%; object-fit: contain; display: block; color: transparent; }
+  .cam .nosig { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #9aa6ab; font-size: 13px; }
 
   .traysvg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
-  .traysvg .body { fill: none; stroke: #232b36; stroke-linecap: round; stroke-linejoin: round; }
-  .traysvg .s { stroke-width: 2.5; transition: fill .3s, stroke .3s; }
-  .traysvg .ring { fill: none; stroke-width: 3.5; }
-  .traysvg .num { fill: var(--dim); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
-  .traysvg .glab { fill: var(--dim); font-size: 13px; font-weight: 600; }
-  .traysvg .arm { fill: #3a4554; font-size: 12px; text-anchor: middle; }
-  .traysvg .pinky { fill: none; stroke: #2a3340; stroke-width: 2.5; stroke-dasharray: 6 4; transition: stroke .3s; }
-  .traysvg .pinky.on { stroke: #2b5a37; stroke-dasharray: none; }
-  .traysvg .pinky.busy { stroke: var(--act); }
-  .traysvg .pdot { fill: transparent; stroke: #3a4554; stroke-width: 2; transition: fill .3s, stroke .3s; }
-  .traysvg .pdot.full { fill: #2c7a3f; stroke: var(--ok); }
-  .traysvg .arrow { fill: #2a3340; font-size: 14px; text-anchor: middle; dominant-baseline: central; }
-  .traysvg .arrow.on { fill: var(--act); }
-  .trays { display: grid; grid-template-columns: 64px repeat(5, 1fr); gap: 8px 10px; align-items: center; font-size: 12px; }
-  .trays .lab { color: var(--dim); }
-  .slot { height: 30px; border-radius: 50%; aspect-ratio: 1; margin: 0 auto; border: 2px solid var(--line); background: transparent; position: relative; transition: all .3s; }
-  .slot.full { background: #3b4655; border-color: #56657a; }
-  .slot.plug.full { background: #2f6fb3; border-color: #4ea1ff; }
-  .slot.product.full { background: #2c7a3f; border-color: var(--ok); }
-  .slot.target { box-shadow: 0 0 0 3px var(--act); }
-  .slot.pre { box-shadow: 0 0 0 3px var(--ik); }
-  .slot .n { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--dim); }
-  .slot.full .n { color: #fff; }
+  .traysvg .body { fill: none; stroke: #e1e6e9; stroke-linecap: round; stroke-linejoin: round; }
+  .traysvg .s { stroke-width: 2; transition: fill .2s var(--ease), stroke .2s var(--ease); }
+  .traysvg .ring { fill: none; stroke-width: 3; }
+  .traysvg .num { fill: var(--muted); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+  .traysvg .glab { fill: var(--muted); font-size: 13px; font-weight: 500; }
+  .traysvg .arm { fill: var(--faint); font-size: 12px; text-anchor: middle; }
+  .traysvg .pinky { fill: var(--white); stroke: var(--line2); stroke-width: 1.5; stroke-dasharray: 5 4; transition: stroke .2s; }
+  .traysvg .pinky.on { stroke: var(--ink); stroke-dasharray: none; }
+  .traysvg .pinky.busy { stroke: var(--accent); stroke-width: 2; }
+  .traysvg .pdot { fill: transparent; stroke: var(--line2); stroke-width: 1.5; transition: fill .2s, stroke .2s; }
+  .traysvg .pdot.full { fill: var(--accent); stroke: var(--accent); }
+  .traysvg .arrow { fill: var(--line2); font-size: 15px; text-anchor: middle; dominant-baseline: central; }
+  .traysvg .arrow.on { fill: var(--accent); }
+  .key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .key i.ik { background: var(--ink); } .key i.act { background: var(--accent); }
+  .key i.ring { border: 2px solid var(--accent); border-radius: 50%; width: 11px; height: 11px; }
 
   /* 상태 다이어그램 */
   .flow svg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
-  .box rect { fill: var(--panel2); stroke: var(--line); stroke-width: 2; rx: 12; transition: all .25s; }
-  .box text { fill: var(--text); font-size: 16px; font-weight: 700; text-anchor: middle; }
-  .box .tag { font-size: 11px; font-weight: 700; }
-  .box .sub { fill: var(--dim); font-size: 13px; font-weight: 500; }
-  .box.done rect { fill: #17241c; stroke: #2b5a37; }
-  .box.active rect { stroke-width: 3; filter: url(#glow); }
-  .box.active.ik rect { stroke: var(--ik); fill: #132233; }
-  .box.active.act rect { stroke: var(--act); fill: #2a2312; }
-  .box.active.plain rect { stroke: var(--ok); fill: #12261a; }
-  .box.active.alert rect { stroke: var(--bad); fill: #2d1414; }
-  .box.hold rect { stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 7 5; animation: dash 1s linear infinite; }
-  @keyframes dash { to { stroke-dashoffset: -24; } }
-  .edge path { fill: none; stroke: #3a4554; stroke-width: 3; }
-  .edge path.f { stroke: var(--ok); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 99999; stroke-dashoffset: 99999; }
-  .edge .lbl { fill: var(--dim); font-size: 11px; }
-  .pulse { fill: #fff; filter: url(#glow); }
-  .edge path { stroke-linecap: round; }
-  .side { font-size: 12px; }
-  .legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; margin-left: 6px; color: var(--dim); }
-  .lg { display: inline-block; width: 18px; height: 5px; border-radius: 3px; }
-  .lg.ik { background: var(--ik); } .lg.act { background: var(--act); }
-  .box .band { stroke: none; }
-  .box .icon { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .box rect { fill: var(--white); stroke: var(--line2); stroke-width: 1.25; transition: fill .2s var(--ease), stroke .2s var(--ease); }
+  .box text { fill: var(--ink); font-size: 18px; font-weight: 600; text-anchor: middle; }
+  .box .tag { font-family: var(--mono); font-size: 12.5px; font-weight: 500; fill: var(--faint); text-anchor: start; }
+  .box.act .tag { fill: var(--accent); }
+  .box .sub { fill: var(--muted); font-size: 14px; font-weight: 400; }
+  .box.done rect { fill: var(--ground); stroke: var(--line); }
+  .box.done text { fill: var(--muted); }
+  .box.active rect { stroke-width: 2; }
+  .box.active.ik rect, .box.active.plain rect { stroke: var(--ink); }
+  .box.active.act rect { stroke: var(--accent); fill: var(--accent-tint); }
+  .box.active.alert rect { stroke: var(--alarm); fill: var(--alarm-tint); }
+  .box.hold rect { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 6 4; fill: var(--warn-tint); }
+  .edge path { fill: none; stroke: #d5dcdf; stroke-width: 2; stroke-linecap: round; }
+  .edge path.f { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 99999; stroke-dashoffset: 99999; }
+  .edge .lbl { fill: var(--muted); font-size: 12.5px; }
+  .pulse { fill: var(--ink); }
 
+  /* 제어: 버튼 한 가지 모양, 채운 버튼은 조립 요청 하나 */
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
-  button:hover { border-color: #4b596b; }
-  button:disabled { opacity: .35; cursor: not-allowed; }
-  button:disabled:hover { border-color: var(--line); }
-  button.primary { background: #1f6feb; border-color: #1f6feb; }
-  button.danger { background: #3a1416; border-color: var(--bad); color: #ffb3ad; }
-  /* 자동 반복 켜짐: 테두리를 빛이 따라 돎 */
-  @property --ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-  @keyframes spin { to { --ang: 360deg; } }
-  button.auto-on { position: relative; border-color: transparent; color: var(--act);
-    background: linear-gradient(#2a2312, #2a2312) padding-box,
-                conic-gradient(from var(--ang), transparent 0 55%, var(--act) 75%, #fff3 85%, transparent 100%) border-box;
-    border: 2px solid transparent; padding: 7px 11px; animation: spin 1.6s linear infinite; }
-  .controls input.count { width: 58px; }
-  input { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 9px 10px; font-size: 14px; width: 120px; }
-  .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 26px; align-items: center; }
-  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); }
-  .chip.cur { border-color: var(--act); color: var(--act); }
-  .info { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
-  .info div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--dim); }
-  .info b { display: block; color: var(--text); font-size: 16px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .log { flex: 1; min-height: 0; overflow: auto; font-family: ui-monospace, "D2Coding", monospace; font-size: 12px; line-height: 1.55; }
+  button { height: 34px; padding: 0 14px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
+    font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover { transform: translateY(-1px); border-color: var(--muted); background: #f1f4f5; }
+    button.primary:not(:disabled):hover { background: var(--accent-dk); border-color: var(--accent-dk); }
+    button.danger:not(:disabled):hover { background: var(--alarm-tint); border-color: var(--alarm); }
+  }
+  button:not(:disabled):active { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--alarm); border-color: var(--alarm); font-weight: 600; padding: 0 18px; }
+  button.auto-on, button.auto-on:hover { background: var(--ink) !important; border-color: var(--ink) !important; color: #fff; }
+  input { height: 34px; background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 10px; font: inherit; font-size: 13px; width: 132px; }
+  .controls input.count { width: 58px; font-family: var(--mono); }
+  .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; align-items: center; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--white); }
+  .chip.cur { border-color: var(--accent); color: var(--accent); }
+  .info { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 12px; border-top: 1px solid var(--line); }
+  .info div { padding: 10px 12px 2px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); }
+  .info div:first-child { border-left: 0; padding-left: 0; }
+  .info b { display: block; color: var(--ink); font-size: 16px; font-weight: 500; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log { flex: 1; min-height: 0; overflow: auto; font-size: 12px; line-height: 1.6; }
   .log .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .log .t { color: var(--dim); margin-right: 8px; }
-  .log .mission { color: var(--text); }
-  .log .arm { color: #9fb3c8; }
-  .log .r.minor { opacity: .45; }
-  .log .cmd { color: var(--act); }
-  .banner { display: none; position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 2; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+  .log .t { color: var(--faint); margin-right: 10px; }
+  .log .mission { color: var(--ink); }
+  .log .arm { color: var(--muted); }
+  .log .r.minor { opacity: .5; }
+  .log .cmd { color: var(--accent); }
+  .banner { display: none; position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 2; padding: 9px 12px; border-radius: 6px;
+    font-size: 13px; font-weight: 500; color: var(--ink); border-left: 3px solid; }
   .banner.show { display: block; }
-  .banner.paused { background: #2d1414; border: 1px solid var(--bad); color: #ffb3ad; }
-  .banner.waiting { background: #2b2111; border: 1px solid var(--warn); color: #ffd1a6; }
+  .banner.paused { background: var(--alarm-tint); border-color: var(--alarm); }
+  .banner.waiting { background: var(--warn-tint); border-color: var(--warn); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <h1>OMX 양팔 조립 셀</h1><span class="sub">Local HMI</span>
-    <span id="statePill" class="pill" style="color:var(--idle)">연결 중</span>
-    <span id="modePill" class="pill" style="color:var(--dim)">명령 모드</span>
-    <span id="dPill" class="pill" style="color:var(--ok);display:none"></span>
+    <h1>OMX 양팔 조립 셀</h1><span class="sub">현장 HMI</span>
+    <span id="statePill" class="pill" style="--c:var(--muted)">연결 중</span>
+    <span id="modePill" class="pill" style="--c:var(--muted)">명령 모드</span>
+    <span id="dPill" class="pill" style="--c:var(--accent);display:none"></span>
     <div class="spacer"></div>
     <div class="kpi">
       <span>완료<b id="kDone">0</b></span><span>실패<b id="kFail">0</b></span>
@@ -143,31 +148,26 @@
   <main>
     <section class="left">
       <div class="card">
-        <h2>탑캠 (관제)</h2>
+        <h2>탑캠</h2>
         <div class="cam">
           <img id="cam" src="/stream.mjpg" alt="탑캠">
           <div class="nosig" id="nosig">영상 없음 (policy_node 카메라 확인)</div>
         </div>
       </div>
       <div class="card">
-        <h2>트레이 <span class="side" style="color:var(--act)">● 지금 쓰는 칸</span></h2>
+        <h2>트레이 <span class="key"><i class="ring"></i>지금 쓰는 칸</span></h2>
         <svg id="trays" class="traysvg" aria-label="트레이 (탑캠 배치)"></svg>
       </div>
     </section>
 
     <section class="right">
       <div class="card flow">
-        <h2>작업 사이클 <span class="legend"><i class="lg ik"></i>IK 이동</span><span class="legend"><i class="lg act"></i>학습 정책</span></h2>
+        <h2>작업 사이클 <span class="key"><i class="ik"></i>IK 이동</span><span class="key"><i class="act"></i>학습 정책 (ACT)</span></h2>
         <div id="banner" class="banner"></div>
         <svg id="flow" viewBox="0 36 1090 318" aria-label="작업 사이클 상태 다이어그램">
-          <defs>
-            <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-            </filter>
-          </defs>
           <g id="edges"></g>
           <g id="boxes"></g>
-          <circle id="pulse" class="pulse" r="6" cx="-50" cy="-50"/>
+          <circle id="pulse" class="pulse" r="4" cx="-50" cy="-50"/>
         </svg>
       </div>
 
@@ -258,23 +258,11 @@ function buildFlow() {
   for (const s in BOX) {
     const B = BOX[s];
     const g = el('g', { class: `box ${B.kind}`, id: `b${s}` }, gb);
-    el('rect', { x: B.x, y: B.y, width: W, height: H, rx: 12 }, g);
-    el('text', { x: B.x + W / 2, y: B.y + 40 }, g).textContent = B.t;
-    if (B.kind === 'ik' || B.kind === 'act') {   // 위쪽 색 띠 (IK 파랑 / 정책 주황) + 왼쪽 위 아이콘
-      const c = B.kind === 'act' ? 'var(--act)' : 'var(--ik)', r = 12, h = 6;
-      el('path', { class: 'band', fill: c, d: `M${B.x},${B.y + r} a${r},${r} 0 0 1 ${r},${-r} h${W - 2 * r} a${r},${r} 0 0 1 ${r},${r} v${h - r + 6} h${-W} z`, opacity: .9 }, g);
-      const ic = el('g', { class: 'icon', stroke: c, transform: `translate(${B.x + 14},${B.y + 22})` }, g);
-      if (B.kind === 'ik') {                      // 팔 관절: 링크 두 개 + 관절 점
-        el('path', { d: 'M2,16 L8,7 L17,9' }, ic);
-        el('circle', { cx: 2, cy: 16, r: 2.2, fill: c }, ic); el('circle', { cx: 8, cy: 7, r: 2.2, fill: c }, ic);
-        el('path', { d: 'M17,6 v6' }, ic);
-      } else {                                    // 학습 정책: 노드 셋을 잇는 작은 신경망
-        el('path', { d: 'M3,4 L15,9 L3,15 M3,4 L3,15' }, ic);
-        for (const [x, y] of [[3, 4], [3, 15], [15, 9]]) el('circle', { cx: x, cy: y, r: 2.6, fill: c }, ic);
-      }
-    }
-    el('text', { x: B.x + W / 2, y: B.y + 63, class: 'sub', id: `s${s}` }, g).textContent = '';
-    el('text', { x: B.x + W / 2, y: B.y + 81, class: 'sub', id: `t${s}` }, g).textContent = '';
+    el('rect', { x: B.x, y: B.y, width: W, height: H, rx: 8 }, g);
+    el('text', { x: B.x + W / 2, y: B.y + 46 }, g).textContent = B.t;
+    if (B.tag) el('text', { x: B.x + 12, y: B.y + 20, class: 'tag' }, g).textContent = B.tag;   // 왼쪽 위: IK / ACT
+    el('text', { x: B.x + W / 2, y: B.y + 66, class: 'sub', id: `s${s}` }, g).textContent = '';
+    el('text', { x: B.x + W / 2, y: B.y + 83, class: 'sub', id: `t${s}` }, g).textContent = '';
   }
 }
 
@@ -295,7 +283,7 @@ function nextOf(step, s) {
   if (step === 6) return s.queue.length ? 2 : 0;
   return { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6 }[step];
 }
-const colorOf = kind => kind === 'act' ? 'var(--act)' : kind === 'ik' ? 'var(--ik)' : 'var(--ok)';
+const colorOf = kind => kind === 'act' ? 'var(--accent)' : kind === 'ik' ? 'var(--ink)' : 'var(--muted)';
 function setFill(id, p, color) {             // p: 0~1
   const f = document.querySelector(`#${id} path.f`); if (!f) return null;
   const L = f.getTotalLength();
@@ -331,20 +319,20 @@ function finishEdge(id, kind) {              // 단계가 넘어가면: 남은 �
   const st = n => { if (g !== gen) return; const u = Math.min(1, (n - t0) / 250); f.style.strokeDashoffset = `${Math.min(from, L) * (1 - u)}`; if (u < 1) requestAnimationFrame(st); };
   requestAnimationFrame(st);
 }
-const STATE_TXT = { idle: ['대기', 'var(--idle)'], running: ['진행 중', 'var(--ok)'], waiting: ['부품 대기', 'var(--warn)'], paused: ['멈춤 (확인 필요)', 'var(--bad)'], error: ['오류', 'var(--bad)'] };
+const STATE_TXT = { idle: ['대기', 'var(--muted)'], running: ['진행 중', 'var(--ok)'], waiting: ['부품 대기', 'var(--warn)'], paused: ['멈춤 (확인 필요)', 'var(--alarm)'], error: ['오류', 'var(--alarm)'] };
 
 function render(s) {
   lastState = s;
   const step = s.step;
   const stopped = step === 8 && s.stopped;   // 정지 버튼으로 멈춤 (실패 아님): 재개하면 hold_step 부터 이어서
-  const [txt, col] = stopped ? ['정지됨 (재개 / 취소)', 'var(--warn)'] : (STATE_TXT[s.state] || [s.state, 'var(--dim)']);
-  const pill = document.getElementById('statePill'); pill.textContent = txt; pill.style.color = col;
+  const [txt, col] = stopped ? ['정지됨 (재개 / 취소)', 'var(--warn)'] : (STATE_TXT[s.state] || [s.state, 'var(--muted)']);
+  const pill = document.getElementById('statePill'); pill.textContent = txt; pill.style.setProperty('--c', col);
   // 놓기 버튼: 쓸 수 있을 때만 켬 (왼팔 = 결합 정책 중, 오른팔 = 팔이 멈춰 있을 때)
   document.getElementById('relLeft').disabled = !(s.state === 'running' && step === 3);
   document.getElementById('relRight').disabled = !['paused', 'idle', 'error'].includes(s.state);
   document.getElementById('autoBtn').classList.toggle('auto-on', s.mode === 'auto');
   document.getElementById('autoBtn').textContent = s.mode === 'auto' ? '자동 반복 중' : '자동 반복';
-  const mp = document.getElementById('modePill'); mp.textContent = s.mode === 'auto' ? '자동 반복' : '명령 모드'; mp.style.color = s.mode === 'auto' ? 'var(--act)' : 'var(--dim)';
+  const mp = document.getElementById('modePill'); mp.textContent = s.mode === 'auto' ? '자동 반복' : '명령 모드'; mp.style.setProperty('--c', s.mode === 'auto' ? 'var(--accent)' : 'var(--muted)');
   document.getElementById('kDone').textContent = s.done; document.getElementById('kFail').textContent = s.failed;
   document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + ' s' : '-';
 
@@ -423,7 +411,7 @@ let LAYOUT = { size: [640, 480], groups: {
   socket:  { radius: 20, centers: [[432, 316], [483, 320], [533, 315], [580, 291], [625, 259]] },
 } };
 const GNAME = { socket: '소켓 (왼팔)', plug: '플러그 (오른팔)', product: '완성품' };
-const GCOL = { socket: ['#5d6b80', '#aab6c6'], plug: ['#2f6fb3', '#4ea1ff'], product: ['#2c7a3f', '#3fb950'] };
+const GCOL = { socket: ['#7b898f', '#5d6b72'], plug: ['#2f434c', '#1f3038'], product: ['#0d7480', '#0a5d67'] };   // 차 있는 칸: 채움, 테두리
 function buildTrays() {
   const S = document.getElementById('trays'); S.innerHTML = '';
   const all = Object.values(LAYOUT.groups).flatMap(g => g.centers);
@@ -432,8 +420,8 @@ function buildTrays() {
   const x0 = Math.min(...xs) - m - PW - 34, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m - 18, y1 = Math.max(...ys) + m + 10;
   S.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
   // 팔 위치 표시 (탑캠 기준: 오른팔이 화면 왼쪽 위, 왼팔이 오른쪽 위)
-  el('text', { x: x0 + (x1 - x0) * 0.33, y: y0 + 14, class: 'arm' }, S).textContent = '▲ 오른팔';
-  el('text', { x: x0 + (x1 - x0) * 0.72, y: y0 + 14, class: 'arm' }, S).textContent = '▲ 왼팔';
+  el('text', { x: x0 + (x1 - x0) * 0.33, y: y0 + 14, class: 'arm' }, S).textContent = '오른팔 쪽';
+  el('text', { x: x0 + (x1 - x0) * 0.72, y: y0 + 14, class: 'arm' }, S).textContent = '왼팔 쪽';
   for (const [key, g] of Object.entries(LAYOUT.groups)) {
     const r = g.radius || 14;
     el('polyline', { points: g.centers.map(p => p.join(',')).join(' '), class: 'body', 'stroke-width': r * 2 + 14 }, S);
@@ -444,16 +432,16 @@ function buildTrays() {
       : { x: lx, y: ly, class: 'glab', 'text-anchor': key === 'product' ? 'start' : 'middle' }, S).textContent = GNAME[key] || key;
     g.centers.forEach((p, i) => {
       el('circle', { cx: p[0], cy: p[1], r: r + 6, class: 'ring', id: `ring_${key}_${i}`, stroke: 'transparent' }, S);
-      el('circle', { cx: p[0], cy: p[1], r: r, class: 's', id: `slot_${key}_${i}`, fill: 'transparent', stroke: '#3a4554' }, S);
+      el('circle', { cx: p[0], cy: p[1], r: r, class: 's', id: `slot_${key}_${i}`, fill: 'transparent', stroke: '#b9c3c8' }, S);
       el('text', { x: p[0], y: p[1], class: 'num', id: `num_${key}_${i}` }, S).textContent = i + 1;
     });
   }
   const pg = LAYOUT.groups.product, pr = (pg && pg.radius) || 12;
   const pys = pg ? pg.centers.map(p => p[1]) : [y0 + 40];
   const px = (pg ? Math.min(...pg.centers.map(p => p[0])) : x0 + 120) - pr - 26 - PW, py = (Math.min(...pys) + Math.max(...pys)) / 2 - PH / 2;
-  el('rect', { x: px, y: py, width: PW, height: PH, rx: 8, class: 'pinky', id: 'pinkyTray' }, S);
+  el('rect', { x: px, y: py, width: PW, height: PH, rx: 6, class: 'pinky', id: 'pinkyTray' }, S);
   el('text', { x: px + PW / 2, y: py - 8, class: 'glab', 'text-anchor': 'middle' }, S).textContent = '빅핑키';
-  el('text', { x: px + PW + 13, y: py + PH / 2, class: 'arrow', id: 'pinkyArrow' }, S).textContent = '◀';
+  el('text', { x: px + PW + 13, y: py + PH / 2, class: 'arrow', id: 'pinkyArrow' }, S).textContent = '←';
   const dg = el('g', { id: 'pinkyDots' }, S);
   for (let i = 0; i < 5; i++) {                // 실은 개수 (최대 5): 위에서부터 채움
     el('circle', { cx: px + PW / 2, cy: py + 14 + i * 16, r: 6, class: 'pdot', id: `pdot_${i}` }, dg);
@@ -480,10 +468,10 @@ function renderTrays(s) {
       const c = document.getElementById(`slot_${key}_${i}`); if (!c) continue;
       const full = s.occ_known && s.occ[key][i];
       c.setAttribute('fill', full ? GCOL[key][0] : 'transparent');
-      c.setAttribute('stroke', full ? GCOL[key][1] : '#3a4554');
-      document.getElementById(`num_${key}_${i}`).style.fill = full ? '#fff' : 'var(--dim)';
+      c.setAttribute('stroke', full ? GCOL[key][1] : '#b9c3c8');
+      document.getElementById(`num_${key}_${i}`).style.fill = full ? '#fff' : 'var(--muted)';
       const ring = document.getElementById(`ring_${key}_${i}`);
-      ring.setAttribute('stroke', cur === i + 1 ? 'var(--act)' : 'transparent');
+      ring.setAttribute('stroke', cur === i + 1 ? 'var(--accent)' : 'transparent');
     }
   }
   // 빅핑키 트레이: 배달 중이면 실을 개수만큼 칸, 실은 만큼 채움
@@ -535,7 +523,7 @@ function connect() {
 const cam = document.getElementById('cam');
 cam.onerror = () => { document.getElementById('nosig').style.display = 'flex'; setTimeout(() => { cam.src = '/stream.mjpg?' + Date.now(); }, 2000); };
 cam.onload = () => { document.getElementById('nosig').style.display = 'none'; };
-setInterval(() => { document.getElementById('clock').textContent = new Date().toLocaleTimeString('ko-KR', { hour12: false }); }, 1000);
+setInterval(() => { document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB', { hour12: false }); }, 1000);
 buildFlow(); clearFills(); buildTrays(); connect(); requestAnimationFrame(animate);
 </script>
 </body>
