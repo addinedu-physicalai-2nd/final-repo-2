@@ -1,0 +1,10 @@
+# 마이크 단계 (python -m ai_service --mic). requirements.txt 와 같은 venv 에 추가로
+# 시스템: sudo apt install libportaudio2
+faster-whisper
+sounddevice
+numpy
+brotli>=1.2          # 우분투 기본 brotli 1.1 이 새 huggingface_hub 와 안 맞음 (모델 받다가 TypeError) — 팀원 기록
+zstandard
+# GPU (cuda) 로 Whisper 를 돌릴 때 (약 1 GB). LD_LIBRARY_PATH 대신 mic._preload_cuda_libs 가 불러옴
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

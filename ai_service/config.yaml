@@ -1,0 +1,19 @@
+# ai_service 설정 (명령줄 값이 우선)
+station_id: ws1                          # 이 마이크가 있는 작업대
+ollama_url: http://localhost:11434
+model: exaone3.5:7.8b                    # 비교: qwen3:14b (그때는 think: false)
+think: null                              # 생각 모드 있는 모델(qwen3)은 false → 빠르게
+llm_timeout: 1.5                         # 넘으면 규칙 결과로 (초)
+main_url: http://localhost:8090/voice_intent   # main_service 받는 주소 (main_service 담당과 맞출 것)
+
+# 호출어 → 로봇. 첫 번째가 대표, 나머지는 받아쓰기 변형 (영어로 받아 적는 경우 포함)
+# 12-10 시나리오: 음성은 모바일만 받음 (오픈암·조립은 main_service 가 모바일 작업 안에서 시킴)
+wake_words:
+  mobile: [핑키야, 핑키, 핑끼야, 핑기야, 빙키야, 핀키야, 핑키아, 핑크야, 인기야, 인키야, 링키야, pinky]
+wake_window: 5.0                         # "핑키야" 만 말하고 이 초 안에 명령해도 받음
+
+# 마이크 (--mic). 모바일 팀원과 같은 무선 마이크 (MATA STUDIO, 48 kHz → 16 kHz 로 바꿈)
+mic_name: MATA                           # 장치 이름 일부 (번호는 USB 뺐다 꽂으면 바뀜). 목록: --list-mics
+stt_model: large-v3-turbo                # 팀원 실기 기준. 느리거나 GPU 안 되면 small + cpu
+stt_device: cuda
+stt_prompt: ''                           # 빈 값 = mic.DEFAULT_PROMPT (명령 단어 힌트)
