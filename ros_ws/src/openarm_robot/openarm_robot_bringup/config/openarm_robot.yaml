@@ -1,0 +1,83 @@
+# 오픈암 모듈 조정값 (노드별). 값은 12-15 실물 orchestrator.py 기준. 바꾼 것만 적어도 됨
+# 저장 자세 파일: poses_file (기본 ~/openarm_poses.yaml). 레포에 남길 때는 config/poses/ 에 복사해서 커밋
+# 학습 모델·녹화 같은 큰 데이터는 레포에 안 둠 (policy_node models_dir)
+
+link_node:
+  ros__parameters:
+    module_id: openarm
+    station_id: ""
+    state_period_s: 1.0                  # ModuleState 주기 (main_service 는 5 s 넘게 안 오면 실패 처리)
+
+mission_node:
+  ros__parameters:
+    parallel: true                       # 겹치기: 2·3단계 양팔 동시, 5단계 오른팔 출발 뒤 왼팔 복귀
+    left_trigger_rad: 0.1                # 오른팔 관절이 이만큼 움직이면 왼팔 복귀 시작
+    left_delay_s: 1.0
+    check_grasp: false                   # 정책 끝 그리퍼 값으로 잡기 실패 판정 (closed_min~max 실측 후 true)
+    closed_min: 0.002
+    closed_max: 0.015
+    release_open: 0.04                   # 전달할 때 왼팔 그리퍼 여는 값 (크게, 한 번에)
+    release_wait_s: 0.5
+    exit_joint: 4                        # left_release_exit 자세가 없을 때 뺄 관절과 각도 (0 = 안 뺌)
+    exit_deg: -10.0
+    exit_vel: 0.3
+    yaw_dir: "-"                         # 5단계 서빙판 회전 방향 (12-15 실물: - 가 바깥쪽)
+    lift: 0.05
+    cart_speed: 0.2
+    pour_hold_s: 1.5
+    pour_vel: 0.3
+    tilt_joint: 7                        # right_decline 이 없을 때만: 이 관절을 tilt_deg 만큼
+    tilt_deg: 45.0
+    ckpt: last                           # 체크포인트 (020000 등)
+    policy_timeout_s: 60.0
+    auto_stop: true
+    until_step: 8                        # 시험용: 4 = 전달까지, 6 = 카트 위까지
+    log_file: ~/openarm_task_log.csv
+    # TaskCommand.tool → 모델 이름 (act_pick_<모델>). 없는 id 는 그대로 모델 이름. 모바일 칸 id 와 맞출 것
+    tool_models: ["driver:screwdriver", "drill:power_drill"]
+
+arm_node:
+  ros__parameters:
+    poses_file: ~/openarm_poses.yaml
+    vel: 0.4                             # 관절 이동 기본 속도 rad/s
+    settle_s: 0.3
+    max_err_deg: 8.0                     # 도착 오차가 넘으면 실패 (cartesian 은 관절 비교 안 함: 7자유도 여유도)
+    grip_step: 0.003
+    grip_dt: 0.15
+    cart_min_frac: 0.97                  # Cartesian 계획 달성률이 이 이상이면 실행 (나머지는 관절 이동)
+    cart_max_step: 0.01                  # Cartesian 보간 간격 m
+    cart_yaw_steps: 6                    # 수평 이동하며 yaw 를 나눠 돌릴 경유점 수
+    # MoveIt 이름 — 교안 openarm_moveit/robot.py 의 Arm(group, tcp_link), BASE_FRAME 과 같게 (실물 첫 실행 전에 확인)
+    base_frame: openarm_body_link0
+    group_left: left_arm
+    group_right: right_arm
+    tcp_left: openarm_left_hand_tcp
+    tcp_right: openarm_right_hand_tcp
+
+policy_node:
+  ros__parameters:
+    workspace: ~/dev_ws/edu_openarm      # 교안 워크스페이스 (openarm_lerobot policy 를 여기서 실행)
+    venv: ~/dev_ws/edu_openarm/.venv_lerobot
+    models_dir: outputs/train            # workspace 기준. act_pick_<tool>/checkpoints/<ckpt>/pretrained_model
+    timeout_s: 60.0
+    min_run_s: 4.0                       # 시작 뒤 이 시간 전에는 자동 정지 안 함
+    still_s: 1.0                         # 잡은 채 팔이 이 시간 멈추면 정지
+    still_rad: 0.03
+    closed_min: 0.002
+    closed_max: 0.015
+    start_delay_s: 15.0                   # policy 를 켠 뒤 Enter(시작)를 보낼 때까지
+    poses_file: ~/openarm_poses.yaml     # ← 여기부터 4줄 추가
+    end_pose_prefix: left_pick_end_
+    end_tol_deg: 8.0
+    grip_hold_s: 1.0
+    own_safety_filter: true              # 정책 실행마다 safety_filter 를 새로 켬 (devices.launch 는 안 켬)
+    safety_filter_cmd: ros2 launch openarm_safety safety_filter.launch.py
+
+perception_node:
+  ros__parameters:
+    device: /dev/v4l/by-path/pci-0000:06:00.3-usb-0:1:1.0-video-index0   # 외부 top 캠 (ABKO, 학습 입력 아님)
+    width: 1280
+    height: 720
+    publish_hz: 5.0
+    jpeg_quality: 80
+

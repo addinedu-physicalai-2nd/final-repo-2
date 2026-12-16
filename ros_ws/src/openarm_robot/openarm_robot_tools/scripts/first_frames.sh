@@ -1,0 +1,72 @@
+#!/bin/bash
+# pick_tool3 모든 에피소드의 첫 장면(top, wrist)을 뽑아 한 장으로 묶기
+set -e
+D=~/.cache/huggingface/lerobot/local/pick_tool3/videos
+O=~/ep_first_frames; rm -rf $O; mkdir -p $O
+ffmpeg -loglevel error -y -ss 0.100 -i $D/observation.images.top/chunk-000/file-000.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep0':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_00.png
+ffmpeg -loglevel error -y -ss 26.800 -i $D/observation.images.top/chunk-000/file-000.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep1':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_01.png
+ffmpeg -loglevel error -y -ss 41.600 -i $D/observation.images.top/chunk-000/file-000.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep2':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_02.png
+ffmpeg -loglevel error -y -ss 0.100 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep3':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_03.png
+ffmpeg -loglevel error -y -ss 18.133 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep4':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_04.png
+ffmpeg -loglevel error -y -ss 35.933 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep5':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_05.png
+ffmpeg -loglevel error -y -ss 51.533 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep6':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_06.png
+ffmpeg -loglevel error -y -ss 69.967 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep7':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_07.png
+ffmpeg -loglevel error -y -ss 86.867 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep8':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_08.png
+ffmpeg -loglevel error -y -ss 103.100 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep9':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_09.png
+ffmpeg -loglevel error -y -ss 118.933 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep10':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_10.png
+ffmpeg -loglevel error -y -ss 138.400 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep11':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_11.png
+ffmpeg -loglevel error -y -ss 150.967 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep12':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_12.png
+ffmpeg -loglevel error -y -ss 164.167 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep13':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_13.png
+ffmpeg -loglevel error -y -ss 177.967 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep14':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_14.png
+ffmpeg -loglevel error -y -ss 191.933 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep15':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_15.png
+ffmpeg -loglevel error -y -ss 209.800 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep16':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_16.png
+ffmpeg -loglevel error -y -ss 229.600 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep17':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_17.png
+ffmpeg -loglevel error -y -ss 246.500 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep18':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_18.png
+ffmpeg -loglevel error -y -ss 261.167 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep19':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_19.png
+ffmpeg -loglevel error -y -ss 275.567 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep20':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_20.png
+ffmpeg -loglevel error -y -ss 299.500 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep21':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_21.png
+ffmpeg -loglevel error -y -ss 318.267 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep22':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_22.png
+ffmpeg -loglevel error -y -ss 334.500 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep23':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_23.png
+ffmpeg -loglevel error -y -ss 349.467 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep24':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_24.png
+ffmpeg -loglevel error -y -ss 363.200 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep25':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_25.png
+ffmpeg -loglevel error -y -ss 374.533 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep26':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_26.png
+ffmpeg -loglevel error -y -ss 387.767 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep27':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_27.png
+ffmpeg -loglevel error -y -ss 399.333 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep28':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_28.png
+ffmpeg -loglevel error -y -ss 412.267 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep29':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_29.png
+ffmpeg -loglevel error -y -ss 425.533 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep30':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_30.png
+ffmpeg -loglevel error -y -ss 444.367 -i $D/observation.images.top/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep31':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/top_31.png
+ffmpeg -loglevel error -y -framerate 1 -i $O/top_%02d.png -vf tile=8x4 -frames:v 1 ~/all_first_top.png
+ffmpeg -loglevel error -y -ss 0.100 -i $D/observation.images.wrist/chunk-000/file-000.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep0':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_00.png
+ffmpeg -loglevel error -y -ss 26.800 -i $D/observation.images.wrist/chunk-000/file-000.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep1':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_01.png
+ffmpeg -loglevel error -y -ss 41.600 -i $D/observation.images.wrist/chunk-000/file-000.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep2':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_02.png
+ffmpeg -loglevel error -y -ss 0.100 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep3':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_03.png
+ffmpeg -loglevel error -y -ss 18.133 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep4':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_04.png
+ffmpeg -loglevel error -y -ss 35.933 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep5':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_05.png
+ffmpeg -loglevel error -y -ss 51.533 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep6':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_06.png
+ffmpeg -loglevel error -y -ss 69.967 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep7':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_07.png
+ffmpeg -loglevel error -y -ss 86.867 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep8':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_08.png
+ffmpeg -loglevel error -y -ss 103.100 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep9':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_09.png
+ffmpeg -loglevel error -y -ss 118.933 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep10':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_10.png
+ffmpeg -loglevel error -y -ss 138.400 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep11':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_11.png
+ffmpeg -loglevel error -y -ss 150.967 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep12':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_12.png
+ffmpeg -loglevel error -y -ss 164.167 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep13':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_13.png
+ffmpeg -loglevel error -y -ss 177.967 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep14':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_14.png
+ffmpeg -loglevel error -y -ss 191.933 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep15':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_15.png
+ffmpeg -loglevel error -y -ss 209.800 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep16':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_16.png
+ffmpeg -loglevel error -y -ss 229.600 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep17':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_17.png
+ffmpeg -loglevel error -y -ss 246.500 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep18':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_18.png
+ffmpeg -loglevel error -y -ss 261.167 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep19':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_19.png
+ffmpeg -loglevel error -y -ss 275.567 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep20':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_20.png
+ffmpeg -loglevel error -y -ss 299.500 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep21':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_21.png
+ffmpeg -loglevel error -y -ss 318.267 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep22':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_22.png
+ffmpeg -loglevel error -y -ss 334.500 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep23':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_23.png
+ffmpeg -loglevel error -y -ss 349.467 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep24':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_24.png
+ffmpeg -loglevel error -y -ss 363.200 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep25':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_25.png
+ffmpeg -loglevel error -y -ss 374.533 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep26':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_26.png
+ffmpeg -loglevel error -y -ss 387.767 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep27':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_27.png
+ffmpeg -loglevel error -y -ss 399.333 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep28':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_28.png
+ffmpeg -loglevel error -y -ss 412.267 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep29':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_29.png
+ffmpeg -loglevel error -y -ss 425.533 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep30':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_30.png
+ffmpeg -loglevel error -y -ss 444.367 -i $D/observation.images.wrist/chunk-000/file-001.mp4 -frames:v 1 -vf "scale=320:180,drawtext=text='ep31':x=6:y=6:fontsize=22:fontcolor=yellow:box=1:boxcolor=black" $O/wrist_31.png
+ffmpeg -loglevel error -y -framerate 1 -i $O/wrist_%02d.png -vf tile=8x4 -frames:v 1 ~/all_first_wrist.png
+echo "done: ~/all_first_top.png ~/all_first_wrist.png"
