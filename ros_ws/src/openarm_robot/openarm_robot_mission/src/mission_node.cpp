@@ -178,7 +178,17 @@ private:
     typename rclcpp_action::ClientGoalHandle<A>::SharedPtr h,
     std::vector<typename rclcpp_action::ClientGoalHandle<A>::SharedPtr> & list, bool check = true)
   {
-    auto f = cli->async_get_result(h);
+    return wait_future<A>(cli->async_get_result(h), h, list, check);
+  }
+
+  // async_get_result 는 goal 하나에 한 번만: 결과를 받으면 client 가 handle 을 잊어서
+  // 두 번째 호출은 "Goal handle is not known to this client." 예외. 받은 future 를 다시 쓴다.
+  template<class A>
+  typename A::Result::SharedPtr wait_future(
+    std::shared_future<typename rclcpp_action::ClientGoalHandle<A>::WrappedResult> f,
+    typename rclcpp_action::ClientGoalHandle<A>::SharedPtr h,
+    std::vector<typename rclcpp_action::ClientGoalHandle<A>::SharedPtr> & list, bool check = true)
+  {
     while (f.wait_for(20ms) != std::future_status::ready) {if (check) {check_cancel();}}
     {
       std::lock_guard<std::mutex> lk(sub_mtx_);
@@ -342,9 +352,9 @@ private:
     c.lift = static_cast<float>(lift_);
     c.speed = static_cast<float>(cart_speed_);
     auto ch = arm_send(c);
+    auto rf = arm_->async_get_result(ch);
     ArmH lh;
     if (parallel_) {
-      auto rf = arm_->async_get_result(ch);
       while (rf.wait_for(50ms) != std::future_status::ready) {
         check_cancel();
         auto qn = q_right();
@@ -357,7 +367,7 @@ private:
         lh = arm_send(G("joint", "left", "left_start"));
       }
     }
-    arm_wait(ch);
+    wait_future<ArmMove>(rf, ch, arm_handles_);
     if (lh) {
       arm_wait(lh);
     } else {
