@@ -60,7 +60,21 @@ def test_pause_resume_wait():
     out = a.on_state(st(state='waiting', message='소켓 없음 플러그 없음  → 대기'))
     assert out == [SAY['resumed'], '소켓이 없어요, 플러그가 없어요. 채워 주세요.']
     assert a.on_state(st(state='waiting', message='소켓 없음 플러그 없음  → 대기')) == []
-    assert a.on_state(st(state='waiting', message='소켓 없음 → 대기')) == ['소켓이 없어요. 채워 주세요.']
+    assert a.on_state(st(state='waiting', message='소켓 없음 → 대기')) == []          # 플러그만 채워짐: 소켓은 이미 말함
+
+
+def test_short_said_once():
+    """부품 부족은 채워질 때까지 한 번만 (대기 → 다시 확인(진행) → 대기 를 반복해도)"""
+    a = Announcer()
+    occ = lambda s, p: {'socket': s, 'plug': p, 'product': [False] * 5}   # noqa: E731
+    T, F = True, False
+    empty = dict(occ_known=True, occ=occ([F] * 5, [T, F, F, F, F]))
+    assert a.on_state(st(state='waiting', message='소켓 없음 → 대기', **empty)) == ['소켓이 없어요. 채워 주세요.']
+    for _ in range(3):
+        assert a.on_state(st(state='running', message='칸 확인', **empty)) == []
+        assert a.on_state(st(state='waiting', message='소켓 없음 → 대기', **empty)) == []
+    a.on_state(st(state='running', occ_known=True, occ=occ([T, F, F, F, F], [T, F, F, F, F])))   # 채움
+    assert a.on_state(st(state='waiting', message='소켓 없음 → 대기', **empty)) == ['소켓이 없어요. 채워 주세요.']   # 다시 떨어지면 다시 말함
 
 
 def test_stock():

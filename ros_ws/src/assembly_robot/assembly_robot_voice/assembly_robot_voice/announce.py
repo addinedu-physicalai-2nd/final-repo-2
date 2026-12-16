@@ -35,6 +35,7 @@ SAY = {
     'plug_one': '플러그가 한 개 남았어요.',
 }
 WHY_MAX = 30
+SHORT = (('no_socket', '소켓 없음'), ('no_plug', '플러그 없음'), ('product_full', '꽉 참'))   # 대기 메시지 속 낱말
 
 
 def short(why):
@@ -55,7 +56,7 @@ class Announcer:
         self.dlv = set()             # 배달 task id
         self.gone = set()            # 취소로 끝난 조립 (남은 하위 작업 취소 이벤트는 다시 말 안 함)
         self.dlv_n = {}
-        self.wait_key = None
+        self.said_short = set()      # 이미 말한 부족 (no_socket / no_plug / product_full) — 채워질 때까지 다시 말 안 함
         self.prev_state = None
         self.left = None             # (소켓 수, 플러그 수, 빈 완성품 칸 수)
 
@@ -142,16 +143,25 @@ class Announcer:
                 out.append(SAY['error'].format(why=short(msg)).strip())
             elif self.prev_state == 'paused' and state in ('running', 'waiting'):
                 out.append(SAY['resumed'])
+        self._clear_short(s, state, msg)
         if state == 'waiting':
-            key = tuple(k for k, w in (('no_socket', '소켓 없음'), ('no_plug', '플러그 없음'), ('product_full', '꽉 참')) if w in msg)
-            if key and key != self.wait_key:
-                out.append(', '.join(SAY[k] for k in key) + SAY['wait_tail'])
-            self.wait_key = key
-        else:
-            self.wait_key = None
+            new = [k for k, w in SHORT if w in msg and k not in self.said_short]
+            if new:
+                out.append(', '.join(SAY[k] for k in new) + SAY['wait_tail'])
+                self.said_short.update(new)
         out += self._stock(s, state)
         self.prev_state = state
         return out
+
+    def _clear_short(self, s, state, msg):
+        """부족이 풀렸으면 다시 말할 수 있게. 대기 ↔ 진행을 오가도(다시 확인할 때마다) 같은 부족은 한 번만 말함
+        풀림: 칸 상태로 채워진 게 보임 (소켓·플러그 1개 이상, 완성품 빈 칸 1개 이상) 또는 대기 메시지에서 그 부족이 빠짐"""
+        occ = s.get('occ') or {}
+        have = {'no_socket': any(occ.get('socket', [])), 'no_plug': any(occ.get('plug', [])),
+                'product_full': not all(occ.get('product', [True]))} if s.get('occ_known') else {}
+        for k, w in SHORT:
+            if k in self.said_short and (have.get(k) or (state == 'waiting' and w not in msg)):
+                self.said_short.discard(k)
 
     def _stock(self, s, state):
         """칸 상태: 소켓·플러그가 한 개 남았을 때, 완성품 칸이 다 찼을 때 (줄어들 때만, 켤 때는 기준만 잡음)"""
