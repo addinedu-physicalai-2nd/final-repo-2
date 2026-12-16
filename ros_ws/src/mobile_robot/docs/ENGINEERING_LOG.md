@@ -1623,3 +1623,38 @@ flowchart TB
   사용자 지적 — 최종 자리에선 id10 이 정답)
 - 카메라 검사 (D111) 는 켠 순간부터 2초만 기다려, 새 노드가 서로 찾는 데 2초 넘게 걸리면 멀쩡한 카메라에서 '0장/초' 로 멈춤 → 첫 영상부터 셈, 최대 8초.
 - 시험: C++ 42 (Stage 6개 추가).
+
+## D128 (12-16 15:30~17:00) 오픈암 자리 조사 — 경로 그리기 페이지, 조사 주행 기록, 천장 마커 자리
+- 사용자가 지도에 통로 경로를 직접 그림 (아티팩트 '오픈암 경로 그리기', `config/routes.yaml`). Nav2 로 따라가기(`drive_route`)는 AMCL 위치가 30~40 cm 틀려
+  통로가 막힌 걸로 보고 23 m 우회 → 키보드 주행 + 기록으로 바꿈 (`survey_snaps` 10 cm 마다 사진·odom·라이다, bag 은 `< /dev/null`).
+- 천장: 아래 카메라(높이 0.61 m, 위로 36°)는 로봇 앞 1.4 m 부터 천장을 봄. 사진에 마커 자리를 투영해 고름 → id1(통로)·id2(최종 앞 2 m) 25 cm.
+  `marker_watch` 로 확인: 꺾기 전 id1 46 px, 최종 자리 id2 43 px (assembly id0 39 px 보다 큼).
+- 도구: `marker_watch`(id·px 1초마다 + 2초마다 사진), `station_snap`(서 있는 자리 정답 기록).
+
+## D129 (12-16 16:45~17:45) 오픈암 가르치기 = 핑키(ros-repo-2 dock_record) 방식 — 사람은 최종 자리에 두기만
+- 사용자 정정: 텔레옵으로 빼지 말고 로봇이 스스로 빠지며 기록. `openarm_teach`: 최종 30장 → 지금 방향 그대로 곧게 후진 (벽에 맞추지 않음, odom 출발선)
+  → 양옆 벽이 3번 연속 안 보이면 라이다로 벽 끝을 재서 몸 앞(0.35 m)이 벽 끝보다 12 cm 뒤까지 → 칸 방향에서 정확히 −90° → 곧게 후진 1.5 m.
+  움직이며 5 Hz 로 odom·라이다 점, 멈춤 4곳(final·corner_in·corner_out·start) 30장. 판단은 `teach_core` (ROS 없음, pytest).
+- 실기 실패에서 찾은 것 (전부 내 코드): ① 바퀴 고리에서 1280×720 사진 마커 찾기 → TF 가 늦게 보여 회전 −155° 까지 넘침 → 사진은 멈춰 찍을 때만
+  ② TF(reliable)가 네트워크로 몰려 와 같은 /tf 의 odom_local 까지 0.5~1.5초 늦음 → 조립대 D106 처럼 /odom 을 best effort 로 직접 (조립대 기록을 먼저 봤어야 함)
+  ③ 두 벽이 8.4°·3.8° 로 달라 '벽 없음' 으로 버림 → 더 곧은 벽 하나로 ④ 서는 순간 몸이 돎 (+0.4° → −1.9°) → 회전을 속도에 비례.
+- 17:37 가르치기: 옆 ±1 mm·방향 ±1°, 벽 끝 78 cm → 24 cm 더, 돈 각도 −89.96°.
+
+## D130 (12-16 17:25) 노트북에서 몰래 돌던 robot_state_publisher — 라이다가 18.5 cm 앞으로 잘못 보였음
+- tf2_echo `base_footprint → laser_link` 가 0.185 m. vic1 URDF 는 0 (바퀴 축 위). 높이 0.237 이 노트북 제조사 사본 값(0.087+0.12+0.03)과 같음 →
+  `ps` 로 찾음: 노트북에 13:46 부터 robot_state_publisher (제조사 URDF) 가 돌며 빅핑키 TF 를 덮어씀. 끈 뒤 0.000·0.242.
+- 데이터로 확인: bag 의 제자리 회전 6곳에서 라이다 위치를 바꿔 겹쳐 보니 0 cm 가 가장 덜 흔들림 (32~39 mm vs 0.185 의 52~57 mm).
+- 영향: Nav2 코스트맵·AMCL 이 같은 TF 를 씀 → 오늘 AMCL 이 제자리 회전으로 안 모이던 것·지도 위 스캔 30~40 cm 밀림의 원인일 수 있음 (다시 확인할 것).
+  가르치기·도킹 코드는 `laser_x`(0.0) 파라미터로 직접 씀. 어디서 켜졌는지는 다음에 Nav2(RViz) 켤 때 다시 보기.
+
+## D131 (12-16 17:40~18:00) 오픈암 첫 도킹(기록 거꾸로) + go_area 를 서버 명령으로 + 빠지기·작업장·말로 대답
+- `openarm_teach -p mode:=dock`: 가르친 길 거꾸로 (앞으로 150 cm → +89° → 앞으로 103 cm). 17:39 성공 — 가르친 최종과 ICP 로 옆 +5.6 cm·앞 1~2 cm·1~3°
+  (odom 만, 보정 없음). 먼 천장 마커(3 m)로 시작점 잡기는 1° 가 5 cm → 52 cm 틀린 보정으로 실패 → 다음은 라이다 teach & repeat
+  (독립 검토: 꺾는 곳 멈춰 ICP, 직선은 옆·방향만 고침, 최종 ICP 반복). 허용 오차는 사용자 결정 대기.
+- `mobile_robot_link` go_area: TaskCommand → go_area 프로그램을 자식으로 (출력 줄로 단계: 빠지기·경로·이동·도착·도킹) → 종료 코드 0 = SUCCEEDED,
+  취소 = 바퀴 잠금 + 자식 Ctrl+C. 되는 자리 `go_areas` (assembly·workspace, openarm 은 도킹 마무리 후). 팔이 나와 있으면 REJECTED.
+- main_service '부품 N개 작업장으로' = go_area(assembly) → deliver → go_area(workspace): 마지막 앞에 '도킹 자리에서 빠지기' 가 모바일 몫 →
+  go_area 가 도킹 성공을 `~/.ros/mobile_dock_state` 에 기억, 다른 자리로 갈 때 `dock_assembly stop_at_start:=true` 로 먼저 곧게 빠짐.
+- 마이크는 5090(ai_service) → 대답은 모바일 스피커: 링크가 /robot/say ("조립대로 갈게요" → "조립대에 도킹했어요"), `stt:=false` 로 노트북 듣기만 끔.
+  모바일 음성 "작업장으로 와" 도 같은 go_area. factory_interfaces 는 팀 e8155c5 (TaskCommand.job_id).
+- 시험: link core 14 (go_area 5 추가), navigation pytest (teach 8). 노트북 빌드·실기 전 커밋 (사용자 결정).

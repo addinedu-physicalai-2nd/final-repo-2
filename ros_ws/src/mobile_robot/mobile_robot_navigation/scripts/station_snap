@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""station_snap: 로봇이 '서 있는 지금 자리'를 정답으로 기록 (바퀴 안 움직임, 12-16 오픈암 가르치기용).
+  ros2 run mobile_robot_navigation station_snap --ros-args -p station:=openarm -p spot:=final
+n 장 동안: 아래 카메라 ArUco(4X4_50, ids) 네 모서리 + 라이다(/scan_filtered) + odom 자세 + camera_info.
+저장: ~/dock_snaps/station_<station>_<spot>.json (같은 이름이 있으면 시각을 붙여 새로 만듦, 덮어쓰지 않음)
+화면: 마커마다 한 변 px·가운데 흔들림(px), 라이다 좌·우·앞 벽 거리.
+"""
+import json
+import math
+import os
+import time
+
+import cv2
+import numpy as np
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import CameraInfo, Image, LaserScan
+from tf2_ros import Buffer, TransformListener
+
+
+def say(icon, text):
+    print(time.strftime('%H:%M:%S'), icon, text, flush=True)
+
+
+def to_gray(m):
+    arr = np.frombuffer(m.data, np.uint8)
+    ch = len(arr) // (m.height * m.width)
+    arr = arr.reshape(m.height, m.width, ch) if ch > 1 else arr.reshape(m.height, m.width)
+    if ch == 1:
+        return arr
+    if m.encoding in ('yuv422_yuy2', 'yuyv'):
+        return cv2.cvtColor(arr, cv2.COLOR_YUV2GRAY_YUYV)
+    return cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY if m.encoding == 'rgb8' else cv2.COLOR_BGR2GRAY)
+
+
+def wall(scan, deg, half=8.0):
+    """로봇 기준 deg 방향(앞 0, 왼 90) ±half° 거리 중앙값. 라이다는 뒤를 보게 달림(+180°)."""
+    a = np.degrees(scan['angle_min'] + np.arange(len(scan['ranges'])) * scan['angle_inc']) + 180.0
+    r = np.array([v if v is not None else np.nan for v in scan['ranges']], float)
+    k = np.abs(((a - deg + 180) % 360) - 180) < half
+    v = r[k]
+    v = v[np.isfinite(v) & (v > 0.15)]
+    return float(np.median(v)) if len(v) else None
+
+
+class Snap(Node):
+    def __init__(self):
+        super().__init__('station_snap')
+        self.station = self.declare_parameter('station', 'openarm').value
+        self.spot = self.declare_parameter('spot', 'final').value
+        self.n = self.declare_parameter('n', 30).value
+        self.ids = list(self.declare_parameter('ids', [1, 2]).value)
+        new = hasattr(cv2.aruco, 'ArucoDetector')
+        d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+        p = cv2.aruco.DetectorParameters() if new else cv2.aruco.DetectorParameters_create()
+        p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        self.detect = cv2.aruco.ArucoDetector(d, p).detectMarkers if new else \
+            (lambda g: cv2.aruco.detectMarkers(g, d, parameters=p))
+        self.tf = Buffer()
+        TransformListener(self.tf, self)
+        self.img = self.scan = self.info = None
+        self.frames = []
+        self.t0 = time.monotonic()
+        self.create_subscription(Image, '/camera/image_raw', lambda m: setattr(self, 'img', m), qos_profile_sensor_data)
+        self.create_subscription(LaserScan, '/scan_filtered', lambda m: setattr(self, 'scan', m), qos_profile_sensor_data)
+        self.create_subscription(CameraInfo, '/camera/camera_info', lambda m: setattr(self, 'info', m), qos_profile_sensor_data)
+        self.create_timer(0.2, self.tick)
+        say('📍', f'{self.station} {self.spot}: 로봇 그대로 두세요 — {self.n}장 기록 (마커 id {self.ids})')
+
+    def odom(self, stamp):
+        for t in (stamp, Time()):
+            try:
+                tr = self.tf.lookup_transform('odom', 'base_footprint', t)
+                q = tr.transform.rotation
+                return [tr.transform.translation.x, tr.transform.translation.y,
+                        math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))]
+            except Exception:
+                continue
+        return None
+
+    def tick(self):
+        if time.monotonic() - self.t0 > 60.0 and len(self.frames) < self.n:
+            say('⛔', f'60초 안에 {len(self.frames)}장뿐 — 카메라·라이다 확인 (터미널 3)')
+            raise SystemExit(1)
+        m, self.img = self.img, None
+        if m is None or self.scan is None:
+            return
+        corners, ids, _ = self.detect(to_gray(m))
+        marks = {}
+        if ids is not None:
+            for i, c in zip(ids.flatten(), corners):
+                if int(i) in self.ids:
+                    marks[int(i)] = c.reshape(4, 2).round(2).tolist()
+        s = self.scan
+        sc = {'stamp': Time.from_msg(s.header.stamp).nanoseconds * 1e-9, 'angle_min': s.angle_min,
+              'angle_inc': s.angle_increment,
+              'ranges': [round(float(r), 4) if math.isfinite(r) else None for r in s.ranges]}
+        self.frames.append({'t': time.time(), 'img_stamp': Time.from_msg(m.header.stamp).nanoseconds * 1e-9,
+                            'odom': self.odom(Time.from_msg(m.header.stamp)), 'markers': marks, 'scan': sc})
+        if len(self.frames) % 10 == 0:
+            say('📸', f'{len(self.frames)}/{self.n}')
+        if len(self.frames) >= self.n:
+            self.finish()
+            raise SystemExit(0)
+
+    def finish(self):
+        out = {'station': self.station, 'spot': self.spot, 'time': time.strftime('%Y-%m-%d %H:%M:%S'),
+               'ids': self.ids, 'frames': self.frames}
+        if self.info:
+            out['camera_info'] = {'width': self.info.width, 'height': self.info.height,
+                                  'k': list(self.info.k), 'd': list(self.info.d)}
+        for i in self.ids:
+            cs = [np.array(f['markers'][i]) for f in self.frames if i in f['markers']]
+            if not cs:
+                say('🔴', f'id{i}: 한 번도 안 보임')
+                continue
+            side = [np.mean([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]) for c in cs]
+            ctr = np.array([c.mean(axis=0) for c in cs])
+            say('🎯', f'id{i}: {len(cs)}/{len(self.frames)}장, 한 변 {np.median(side):.1f}px, '
+                      f'가운데 흔들림 ±{ctr.std(axis=0).max():.2f}px')
+        w = {k: [wall(f['scan'], d) for f in self.frames] for k, d in (('left', 90), ('right', -90), ('front', 0))}
+        med = {k: (float(np.median([x for x in v if x is not None])) if any(x is not None for x in v) else None)
+               for k, v in w.items()}
+        out['walls'] = med
+        say('🛰️', '라이다 벽 ' + ', '.join(f'{k} {v:.3f} m' if v else f'{k} -' for k, v in med.items()))
+        d = os.path.expanduser('~/dock_snaps')
+        os.makedirs(d, exist_ok=True)
+        f = os.path.join(d, f'station_{self.station}_{self.spot}.json')
+        if os.path.exists(f):
+            f = f[:-5] + time.strftime('_%H%M%S') + '.json'
+        with open(f, 'w') as fh:
+            json.dump(out, fh)
+        say('💾', f)
+
+
+def main():
+    rclpy.init()
+    n = Snap()
+    code = 0
+    try:
+        rclpy.spin(n)
+    except SystemExit as e:
+        code = e.code or 0
+    except KeyboardInterrupt:
+        code = 130
+    finally:
+        n.destroy_node()
+        rclpy.try_shutdown()
+    raise SystemExit(code)
+
+
+if __name__ == '__main__':
+    main()

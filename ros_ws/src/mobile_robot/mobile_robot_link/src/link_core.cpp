@@ -28,6 +28,24 @@ std::string LinkCore::stage_name(const std::string & s)
   return it == N.end() ? "" : it->second;
 }
 
+std::string LinkCore::go_area_stage(const std::string & l)
+{
+  if (l.find("↩️") != std::string::npos) {return "빠지기";}                // 도킹해 있던 자리에서 먼저 빠짐 (12-16)
+  if (l.find("🔌") != std::string::npos || l.find("도킹 시작") != std::string::npos) {return "도킹";}
+  if (l.find("✅") != std::string::npos && l.find("도착") != std::string::npos) {return "도착";}
+  if (l.find("🚗") != std::string::npos) {return "이동";}
+  if (l.find("🧭") != std::string::npos) {return "경로";}
+  return "";
+}
+
+std::string LinkCore::area_word(const std::string & a)
+{
+  if (a == "assembly") {return "조립대";}
+  if (a == "workspace") {return "작업장";}
+  if (a == "openarm") {return "오픈암";}
+  return a;
+}
+
 Event LinkCore::make(const std::string & id, uint8_t st, const std::string & stage, float prog, const std::string & msg)
 {
   Event e;
@@ -83,6 +101,8 @@ Out LinkCore::on_command(const Command & c)
     o.events.push_back(make(c.task_id, ev::SUCCEEDED, "", 1.0f, "취소 요청: " + c.target_task_id));
     // 임무 작업은 임무가 멈췄다고 알려 올 때 CANCELED. 받쳐주기·다가가기는 지금 끝 (임무 결과가 없음)
     if (active_->type == "support_tray" || active_->type == "come_to_person") {finish(o, ev::CANCELED, "취소됨");}
+    // go_area: 바퀴 잠금으로 바로 서고, go_area 프로그램에 Ctrl+C (Nav2 목표 취소·도킹 노드 정지) → 끝나면 CANCELED
+    if (active_->type == "go_area") {o.actions.push_back(Action{Action::GO_CANCEL, "", false});}
     return o;
   }
 
@@ -146,7 +166,19 @@ Out LinkCore::on_command(const Command & c)
     o.actions.push_back(lock(false));
     o.actions.push_back(Action{Action::SELECT, "", false});
   } else if (c.type == "go_area") {
-    return reject("go_area(" + c.area + ") 는 아직 없음: 정밀 도킹 개발 중 (D87)");
+    if (c.area.empty()) {return reject("area 없음");}
+    if (!go_areas_.count(c.area)) {
+      std::string have;
+      for (const auto & a : go_areas_) {have += (have.empty() ? "" : ", ") + a;}
+      return reject("go_area(" + c.area + ") 는 아직 없음 (되는 자리: " + have + ")");
+    }
+    if (mission_busy()) {return reject("임무 중(" + mission_ + ")");}
+    // 팔이 밖에 나와 있으면 움직이지 않음 (받치는 중·움직이는 중·멈춤·오류). 팔 노드가 없거나(빈 값) 꺼져 있으면(offline) 감
+    if (!(arm_.empty() || arm_ == "idle" || arm_ == "offline")) {return reject("팔이 제자리가 아님 (" + arm_ + ")");}
+    o.actions.push_back(lock(false));
+    o.actions.push_back(Action{Action::GO_AREA, c.area, false});
+    go_area_ = c.area;
+    o.says.push_back(area_word(c.area) + (c.area == "assembly" ? "로 갈게요." : "으로 갈게요."));
   } else {
     return reject("모르는 type: " + c.type +
              " (fetch_tool / store_tool / support_tray / confirm / arm_home / come_to_person / go_area / cancel)");
@@ -155,7 +187,8 @@ Out LinkCore::on_command(const Command & c)
   last_stage_.clear();
   std::string what = c.type == "fetch_tool" ? "공구 가져오기 " + c.tool :
     c.type == "store_tool" ? "칸에 넣기 " + (c.slot > 0 ? std::to_string(c.slot) + "번 칸" : c.tool) :
-    c.type == "arm_home" ? "팔 제자리로" : c.type == "support_tray" ? "트레이 받쳐 주기" : "사람에게 다가가기";
+    c.type == "arm_home" ? "팔 제자리로" : c.type == "support_tray" ? "트레이 받쳐 주기" :
+    c.type == "go_area" ? "자리 이동 " + c.area : "사람에게 다가가기";
   o.events.push_back(make(c.task_id, ev::ACCEPTED, "", 0.0f, what));
   o.logs.push_back("서버 명령 " + c.task_id + ": " + what);
   return o;
@@ -270,6 +303,34 @@ Out LinkCore::on_service(const std::string & name, bool ok, const std::string & 
   return o;
 }
 
+Out LinkCore::on_go_area_stage(const std::string & stage, const std::string & message)
+{
+  Out o;
+  if (!active_ || active_->finished || active_->type != "go_area") {return o;}
+  if (stage != last_stage_) {
+    last_stage_ = stage;
+    o.events.push_back(make(active_->id, ev::RUNNING, stage, -1.0f, message));
+  }
+  return o;
+}
+
+Out LinkCore::on_go_area_exit(int code, const std::string & last_line)
+{
+  Out o;
+  if (!active_ || active_->finished || active_->type != "go_area") {return o;}
+  const std::string w = area_word(go_area_);
+  if (code == 0) {
+    finish(o, ev::SUCCEEDED, last_stage_ == "도킹" ? "도착·도킹 완료" : "도착");
+    o.says.push_back(w + (last_stage_ == "도킹" ? "에 도킹했어요." : "에 도착했어요."));
+  } else if (active_->cancel_requested) {
+    finish(o, ev::CANCELED, "서버 취소로 멈춤");
+  } else {
+    finish(o, ev::FAILED, last_line.empty() ? "go_area 실패 (종료 코드 " + std::to_string(code) + ")" : last_line);
+    o.says.push_back(w + (go_area_ == "assembly" ? "로" : "으로") + " 못 갔어요.");
+  }
+  return o;
+}
+
 State LinkCore::state() const
 {
   State s;
@@ -281,7 +342,8 @@ State LinkCore::state() const
     s.task_id = active_->id;
     s.queue_len = 1;
     s.message = mission_ == "WAIT_TAKE" ? "사람이 공구를 가져가길 기다림" :
-      active_->type == "support_tray" && arm_ == "supporting" ? "트레이 받치는 중 (됐어로 끝)" : stage_name(mission_);
+      active_->type == "support_tray" && arm_ == "supporting" ? "트레이 받치는 중 (됐어로 끝)" :
+      active_->type == "go_area" ? "자리 이동 " + last_stage_ : stage_name(mission_);
   } else if (arm_ == "error") {
     s.state = ms::ERROR;
     s.message = "팔 오류 (팔 주변 확인 후 제자리로)";

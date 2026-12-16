@@ -17,6 +17,7 @@
   <arg name="stt_device" default="cuda"/>
   <arg name="stt_model" default="large-v3-turbo"/>
   <arg name="tts_engine" default="edge"/>
+  <arg name="stt" default="true"/>   <!-- false = 마이크가 5090(ai_service)에 있을 때 (말하기는 그대로) -->
   <!-- 팔 -->
   <arg name="arm" default="true"/>
   <arg name="seq" default="cycle"/>
@@ -79,6 +80,7 @@
       <arg name="device" value="$(var stt_device)"/>
       <arg name="model" value="$(var stt_model)"/>
       <arg name="tts_engine" value="$(var tts_engine)"/>
+      <arg name="stt" value="$(var stt)"/>
       <arg name="output" value="$(var out)"/>
     </include>
   </group>

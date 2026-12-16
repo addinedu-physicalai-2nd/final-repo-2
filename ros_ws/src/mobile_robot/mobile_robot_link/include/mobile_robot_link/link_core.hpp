@@ -55,8 +55,8 @@ struct State                        // ModuleState
 // 노드가 할 일
 struct Action
 {
-  enum Kind { MISSION, ARM, SELECT, FOLLOW, LOCK } kind;
-  std::string text;                 // MISSION: /mission/request JSON, ARM: support / done / stop
+  enum Kind { MISSION, ARM, SELECT, FOLLOW, LOCK, GO_AREA, GO_CANCEL } kind;
+  std::string text;                 // MISSION: /mission/request JSON, ARM: support / done / stop, GO_AREA: 자리 이름
   bool flag = false;                // FOLLOW·LOCK: true / false
 };
 
@@ -65,6 +65,7 @@ struct Out
   std::vector<Action> actions;
   std::vector<Event> events;
   std::vector<std::string> logs;
+  std::vector<std::string> says;    // 로봇 스피커 (/robot/say). 마이크가 5090 이라 서버 명령의 대답은 모바일이 말함 (12-16)
 };
 
 class LinkCore
@@ -79,11 +80,19 @@ public:
   Out on_follow_state(const std::string & s);
   // 노드가 부른 서비스의 답 (support / done / select / follow)
   Out on_service(const std::string & name, bool ok, const std::string & message);
+  // go_area (12-16): 노드가 돌린 go_area 프로그램의 단계 (이동·도킹 …) 와 끝 (종료 코드 0 = 도착·도킹 완료)
+  Out on_go_area_stage(const std::string & stage, const std::string & message);
+  Out on_go_area_exit(int code, const std::string & last_line);
+  // 도착·도킹까지 되는 자리 (나머지는 REJECTED). 노드 파라미터 go_areas
+  void set_go_areas(const std::set<std::string> & a) {go_areas_ = a;}
 
   State state() const;
   const std::string & module_id() const {return module_id_;}
 
   static std::string stage_name(const std::string & mission_state);   // PICK → 집기 …
+  // go_area 출력 한 줄 → 단계 (없으면 ""): ↩️ 빠지기 · 🧭 경로 · 🚗 이동 · ✅ …도착 · 🔌 도킹
+  static std::string go_area_stage(const std::string & line);
+  static std::string area_word(const std::string & area);   // assembly → 조립대 …
 
 private:
   struct Task
@@ -93,8 +102,8 @@ private:
   };
   std::string module_id_;
   std::optional<Task> active_;
-  std::set<std::string> seen_;
-  std::string mission_ = "IDLE", arm_ = "", follow_ = "", last_stage_;
+  std::set<std::string> seen_, go_areas_{"assembly"};
+  std::string mission_ = "IDLE", arm_ = "", follow_ = "", last_stage_, go_area_;
 
   bool mission_busy() const;
   static Event make(const std::string & id, uint8_t st, const std::string & stage, float prog, const std::string & msg);

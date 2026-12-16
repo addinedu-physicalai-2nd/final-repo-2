@@ -5,6 +5,9 @@
 먼저: navigation.launch (twist_mux 와 같이면 cmd_vel_out:=/cmd_vel_nav), 도킹하는 자리면 docking.launch (mux:=true, 팔 없이).
 판단은 route_core (ROS 없음). 나중에 mobile_robot_link 의 go_area 가 같은 순서를 부름 (끝 = SUCCEEDED, 도킹 자리는 도킹 완료).
 Ctrl+C = Nav2 목표 취소 / 도킹 중이면 도킹 노드에 Ctrl+C 를 넘김 (도킹 노드가 바퀴 0 을 보내고 끝냄).
+도킹 상태 (12-16): 도킹에 성공하면 ~/.ros/mobile_dock_state 에 자리 이름. 다음 go_area 가 다른 자리면 먼저 빠짐
+(dock_<자리> -p stop_at_start:=true = 최종 자리에서 줄 따라 곧게 시작점까지 뒤로) → Nav2. 같은 자리면 이미 도킹 = 바로 성공.
+main_service '부품 N개 작업장으로' = go_area(assembly) → 조립 deliver → go_area(workspace) 의 마지막이 이 빠지기부터 함.
 """
 import os
 import signal
@@ -39,6 +42,8 @@ class GoArea(Node):
         self.skip = self.declare_parameter('via_skip', 0.6).value
         self.dock = self.declare_parameter('dock', True).value
         self.dock_args = self.declare_parameter('dock_args', 'need_arm:=false').value
+        self.undock = self.declare_parameter('undock', True).value
+        self.state_file = os.path.expanduser('~/.ros/mobile_dock_state')
         self.plan_ac = ActionClient(self, ComputePathToPose, 'compute_path_to_pose')
         self.to_ac = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.thru_ac = ActionClient(self, NavigateThroughPoses, 'navigate_through_poses')
@@ -67,6 +72,17 @@ class GoArea(Node):
             say('⛔', f"모르는 자리 '{self.area}' (있는 것: {', '.join(goals)})")
             return 2
         g = goals[self.area]
+        docked = self.dock_state()
+        if docked and docked == self.area and g.get('dock') and self.dock:
+            say('✅', f'이미 {self.area} 에 도킹해 있음 → go_area SUCCEEDED')
+            return 0
+        if docked and self.undock:
+            say('↩️', f'{docked} 도킹 자리에서 먼저 빠짐 (시작점까지 곧게 뒤로)')
+            code = self.run_dock(docked, ['stop_at_start:=true'])
+            if code != 0:
+                say('⛔', f'{docked} 도킹 자리에서 못 빠짐 (종료 코드 {code}) → go_area FAILED')
+                return 1
+            self.set_dock_state('')
         for ac, name in ((self.plan_ac, '경로 계획'), (self.to_ac, 'navigate_to_pose'), (self.thru_ac, 'navigate_through_poses')):
             if not ac.wait_for_server(timeout_sec=10.0):
                 say('⛔', f'Nav2 {name} 서버 없음: navigation.launch 를 켰는지')
@@ -116,16 +132,35 @@ class GoArea(Node):
         # 3) 도킹 자리면 도킹 (도킹 노드 결과 = 종료 코드 0)
         if not (self.dock and g.get('dock')):
             return 0
-        exe = os.path.join(get_package_prefix('mobile_robot_docking'), 'lib', 'mobile_robot_docking', 'dock_' + g['dock'])
-        cmd = [exe, '--ros-args']   # ros2 run 을 거치지 않음 (Ctrl+C 가 도킹 노드에 바로 가게)
-        for a in self.dock_args.split():
+        code = self.run_dock(g['dock'])
+        say('✅' if code == 0 else '⛔', f'도킹 {"완료" if code == 0 else "실패 (종료 코드 %d)" % code} → go_area {"SUCCEEDED" if code == 0 else "FAILED"}')
+        if code == 0:
+            self.set_dock_state(self.area)
+        return 0 if code == 0 else 1
+
+    def run_dock(self, name, extra=()):
+        """dock_<name> 을 자식으로 (ros2 run 을 거치지 않음: Ctrl+C 가 도킹 노드에 바로 가게). 종료 코드"""
+        exe = os.path.join(get_package_prefix('mobile_robot_docking'), 'lib', 'mobile_robot_docking', 'dock_' + name)
+        cmd = [exe, '--ros-args']
+        for a in self.dock_args.split() + list(extra):
             cmd += ['-p', a]
-        say('🔌', '도킹 시작: dock_' + g['dock'] + ' ' + ' '.join(cmd[1:]))
+        say('🔌', '도킹 시작: dock_' + name + ' ' + ' '.join(cmd[1:]))
         self.child = subprocess.Popen(cmd)
         code = self.child.wait()
         self.child = None
-        say('✅' if code == 0 else '⛔', f'도킹 {"완료" if code == 0 else "실패 (종료 코드 %d)" % code} → go_area {"SUCCEEDED" if code == 0 else "FAILED"}')
-        return 0 if code == 0 else 1
+        return code
+
+    def dock_state(self):
+        try:
+            with open(self.state_file) as f:
+                return f.read().strip()
+        except OSError:
+            return ''
+
+    def set_dock_state(self, area):
+        os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
+        with open(self.state_file, 'w') as f:
+            f.write(area)
 
     def through_bt(self):
         """설치된 Nav2 기본 BT 에서 '지남' 반경만 pass_radius 로 바꾼 파일 (~/.ros/go_area_through_poses.xml)"""

@@ -7,8 +7,10 @@
   <arg name="model" default="large-v3-turbo"/>
   <arg name="device" default="cuda"/>
   <arg name="tts_engine" default="edge"/>
+  <!-- stt:=false = 마이크는 5090(ai_service)에 꽂혀 있을 때 (팀 구조): 듣기만 끄고 말하기(tts)·해석은 그대로 (12-16) -->
+  <arg name="stt" default="true"/>
 
-  <group>
+  <group if="$(var stt)">
   <include file="$(find-pkg-share mobile_robot_voice)/launch/stt.launch.xml">
     <arg name="mic_device" value="$(var mic_device)"/>
     <arg name="mic_name" value="$(var mic_name)"/>

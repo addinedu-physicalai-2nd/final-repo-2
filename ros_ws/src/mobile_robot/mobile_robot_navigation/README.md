@@ -63,3 +63,7 @@ amcl 흔들림(±cm·±°) 전후와 고친 양을 보여 줌. amcl 은 움직�
 - 2D Pose Estimate 를 손으로 찍으면 Nav2 도착이 시작점에서 수십 cm·약 10° 틀어짐 (12-16 실기). 도킹이 천장으로 '먼저 시작점으로' 메움 (D127).
 - `localize`(돌며 모으기)는 12-16 실기에서 돌수록 흔들림이 커짐 (±33 → ±41 cm) → amcl 이 라이다로 못 고치는 상태 (원인 미확정: 맵·스캔 버림). 할 일.
 - 바퀴 거리 수정 (hardware/vic1/README.md) 뒤 회전은 실제와 같음.
+
+## survey_snaps (조사 주행 기록) — 오픈암 도킹 자리 잡기 (12-16)
+`ros2 run mobile_robot_navigation survey_snaps` → 10 cm·10° 움직일 때마다 아래 카메라 사진 + odom·map 자세(사진 찍은 시각) + 라이다 스캔 →
+`~/dock_logs/survey_<시각>/` (NNN.jpg, index.jsonl, camera_info.json). 천장 마커 자리·간격, 라이다가 어느 벽을 보나를 분석할 때.

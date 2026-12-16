@@ -72,8 +72,8 @@ TEST(LinkCore, RulesLikeTeam)
   EXPECT_EQ(last_state(c.on_command(cmd("t-3", "fetch_tool"))), lk::ev::REJECTED);             // tool 없음
   EXPECT_EQ(last_state(c.on_command(cmd("t-4", "store_tool"))), lk::ev::REJECTED);             // 칸·공구 둘 다 없음
   auto g = c.on_command(cmd("t-5", "go_area"));
-  EXPECT_EQ(last_state(g), lk::ev::REJECTED);                                                  // 도킹 개발 중
-  EXPECT_NE(g.events.back().message.find("도킹"), std::string::npos);
+  EXPECT_EQ(last_state(g), lk::ev::REJECTED);                                                  // area 없음 (12-16 go_area 연결)
+  EXPECT_NE(g.events.back().message.find("area"), std::string::npos);
   EXPECT_EQ(last_state(c.on_command(cmd("t-6", "fetch_tool", "hammer"))), lk::ev::ACCEPTED);
   auto busy = c.on_command(cmd("t-7", "store_tool", "driver", 1));                               // 모바일은 한 번에 하나
   EXPECT_EQ(last_state(busy), lk::ev::REJECTED);
@@ -205,4 +205,85 @@ TEST(LinkCore, ModuleStateErrorsAndVoiceWork)
   EXPECT_EQ(c.state().task_id, "");
   EXPECT_EQ(last_state(c.on_command(cmd("t-1", "fetch_tool", "driver"))), lk::ev::REJECTED);   // 현장 작업 중 → 바로 이유와 함께 거절
   EXPECT_EQ(last_state(c.on_command(cmd("t-2", "arm_home"))), lk::ev::ACCEPTED);               // 제자리로는 받음 (임무가 멈추고 정리)
+}
+
+// ---------- go_area (12-16): 도착 → 도킹 → SUCCEEDED, 팀 README "SUCCEEDED = 도킹 완료" ----------
+namespace
+{
+lk::Command go(const std::string & id, const std::string & area)
+{
+  lk::Command c = cmd(id, "go_area");
+  c.area = area;
+  return c;
+}
+}  // namespace
+
+TEST(LinkCore, GoAreaAssemblyRunsAndSucceedsAfterDocking)
+{
+  lk::LinkCore c;
+  auto o = c.on_command(go("g-1", "assembly"));
+  EXPECT_TRUE(has_action(o, lk::Action::LOCK, "", 0));
+  EXPECT_TRUE(has_action(o, lk::Action::GO_AREA, "assembly"));
+  EXPECT_EQ(last_state(o), lk::ev::ACCEPTED);
+  ASSERT_EQ(o.says.size(), 1u);
+  EXPECT_EQ(o.says[0], "조립대로 갈게요.");                                  // 마이크는 5090, 대답은 모바일 스피커
+  EXPECT_EQ(c.state().state, lk::ms::RUNNING);
+  o = c.on_go_area_stage("이동", "남은 3.2 m");
+  EXPECT_EQ(last_state(o), lk::ev::RUNNING);
+  EXPECT_EQ(o.events.back().stage, "이동");
+  EXPECT_TRUE(c.on_go_area_stage("이동", "남은 2.9 m").events.empty());        // 같은 단계는 한 번만
+  o = c.on_go_area_stage("도킹", "");
+  EXPECT_EQ(o.events.back().stage, "도킹");
+  o = c.on_go_area_exit(0, "");
+  EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);
+  EXPECT_EQ(o.says.at(0), "조립대에 도킹했어요.");
+  EXPECT_EQ(c.state().state, lk::ms::IDLE);
+}
+
+TEST(LinkCore, GoAreaFailureCarriesLastLine)
+{
+  lk::LinkCore c;
+  c.on_command(go("g-2", "assembly"));
+  auto o = c.on_go_area_exit(1, "⛔ 경로를 못 찾음 (assembly)");
+  EXPECT_EQ(last_state(o), lk::ev::FAILED);
+  EXPECT_NE(o.events.back().message.find("경로를 못 찾음"), std::string::npos);
+}
+
+TEST(LinkCore, GoAreaCancelStopsWheelsAndEndsCanceled)
+{
+  lk::LinkCore c;
+  c.on_command(go("g-3", "assembly"));
+  auto o = c.on_command(cmd("x-1", "cancel", "", -1, "g-3"));
+  EXPECT_TRUE(has_action(o, lk::Action::LOCK, "", 1));
+  EXPECT_TRUE(has_action(o, lk::Action::GO_CANCEL));
+  EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);                              // 취소 요청 자체
+  o = c.on_go_area_exit(130, "");
+  EXPECT_EQ(last_state(o), lk::ev::CANCELED);
+}
+
+TEST(LinkCore, GoAreaRejectsUnknownAreaBusyMissionAndArmOut)
+{
+  lk::LinkCore c;
+  auto o = c.on_command(go("g-4", "openarm"));                              // 오픈암 도킹은 아직 (go_areas 에 없음)
+  EXPECT_EQ(last_state(o), lk::ev::REJECTED);
+  EXPECT_NE(o.events.back().message.find("assembly"), std::string::npos);
+  EXPECT_EQ(last_state(c.on_command(go("g-5", ""))), lk::ev::REJECTED);
+  c.on_arm_state("supporting");
+  EXPECT_EQ(last_state(c.on_command(go("g-6", "assembly"))), lk::ev::REJECTED);
+  c.on_arm_state("idle");
+  c.on_mission_state("PICK");
+  EXPECT_EQ(last_state(c.on_command(go("g-7", "assembly"))), lk::ev::REJECTED);
+  c.on_mission_state("IDLE");
+  c.set_go_areas({"assembly", "openarm"});
+  EXPECT_EQ(last_state(c.on_command(go("g-8", "openarm"))), lk::ev::ACCEPTED);
+}
+
+TEST(LinkCore, GoAreaStageFromOutputLines)
+{
+  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:01 🧭 지금 → node5 → assembly  (경로 120점)"), "경로");
+  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:04 🚗 남은 3.1 m"), "이동");
+  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:20 ✅ assembly 도착 (15초)"), "도착");
+  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:21 🔌 도킹 시작: dock_assembly --ros-args"), "도킹");
+  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:00 ↩️ assembly 도킹 자리에서 먼저 빠짐 (시작점까지 곧게 뒤로)"), "빠지기");
+  EXPECT_EQ(lk::LinkCore::go_area_stage("[dock] 뭔가"), "");
 }

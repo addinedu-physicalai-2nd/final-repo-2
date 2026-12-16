@@ -1,9 +1,19 @@
 # 다음 세션 인수인계 (모바일 로봇 모듈 전체)
 
-마지막 갱신: **2026-12-16 14:15** · 담당: 이준엽 (GitHub `JunYeoby`) · 저장소: `JunYeoby/gongubot_mobile_robot` (노트북 `~/vicpinky_ws/src/vicpinky_voice`)
+마지막 갱신: **2026-12-16 18:00** · 담당: 이준엽 (GitHub `JunYeoby`) · 저장소: `JunYeoby/gongubot_mobile_robot` (노트북 `~/vicpinky_ws/src/vicpinky_voice`)
 **작업 브랜치: `feat/il-mission`** (`feat/il-ros` 에서 땀: 미션에 모방학습 연결, D40 — **실기 확인 전**). `feat/il-ros` 는 로봇에서 확인 끝, main 에 합쳐도 됨
 
 새 세션은 이 문서 → `docs/ENGINEERING_LOG.md`(결정 기록, 모방학습은 D29~D37) 순서로 읽고 시작한다.
+
+## ★ 12-16 18:00 (D128~D131) — 오픈암 가르치기·첫 도킹 성공(옆 +5.6 cm, odom 만), go_area 서버 연결·빠지기·작업장, 라이다 TF 범인 찾음
+- **먼저 빌드 확인** (커밋은 빌드 전): `python -m colcon build --packages-select factory_interfaces mobile_robot_navigation mobile_robot_link mobile_robot_voice mobile_robot_bringup`.
+  factory_interfaces 는 팀 e8155c5 (`git -C ~/team/final-repo-2 checkout e8155c5 -- ros_ws/src/factory_interfaces`).
+- 한 사이클 (서버와): [1] bringup · [3] docking.launch mux:=true · [4] Nav2+RViz · [2] `ros2 launch mobile_robot_voice tts.launch.xml & ros2 run mobile_robot_link link_node`
+  → 5090 ai_service --mic + main_service → "핑키야, 부품 세 개 작업장으로 갖다줘". 혼자 시험은 `ros2 topic pub --once /mobile/task/command …` (link README).
+- 노트북에 robot_state_publisher 가 또 떠 있으면 끄기 (`ps aux | grep robot_state_publisher`) — tf2_echo base_footprint laser_link 가 0.000 이어야 함 (D130).
+- 오픈암: 가르치기 `ros2 run mobile_robot_navigation openarm_teach` (최종 자리에 두기만), 도킹 `-p mode:=dock -p start_fix:=false` (가르친 start 그대로일 때).
+  다음 = 라이다 teach & repeat (꺾는 곳 ICP, `repeat_core.py` 초안 있음) + 허용 오차 정하기 → go_areas 에 openarm.
+- 남은 것: AMCL 다시 확인 (D130 뒤), 로봇 뒤 라이다에 늘 0.38 m (몸 부품?), 카메라 늦음, 도킹 뒤 손으로 옮기면 `rm ~/.ros/mobile_dock_state`.
 
 ## ★ 12-16 14:15 (D125~D127) — Nav2 → 도킹 → SUCCEEDED 실기 성공 (home→assembly, 도킹 −0.2/+1.8 mm/−0.02°). 다음 = 오픈암 도킹
 - 켜는 법 (터미널 1 빅핑키 bringup · 3 도킹 launch mux:=true · 2 Nav2+RViz · 4 실행):

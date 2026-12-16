@@ -148,3 +148,19 @@ def test_set_area_keeps_other_lines_and_dock():
 def test_mean_pose_wraps_angle():
     x, y, yaw = rc.mean_pose([(0, 0, math.pi - 0.01), (2, 2, -math.pi + 0.01)])
     assert (x, y) == (1, 1) and abs(abs(yaw) - math.pi) < 1e-9
+
+
+def test_routes_yaml_points_are_free_and_final_faces_openarm_slot():
+    """그린 경로(routes.yaml): 모든 점이 빈 칸, 마지막 6번은 7번 쪽(28°)을 봄"""
+    import yaml as _y
+    nav = os.path.join(os.path.dirname(__file__), '..', 'mobile_robot_navigation')
+    r = _y.safe_load(open(os.path.join(nav, 'config', 'routes.yaml')))['openarm_survey']
+    assert len(r) == 6 and abs(r[-1]['yaw'] - 0.496) < 1e-6
+    import re as _re
+    d = open(os.path.join(nav, 'maps', 'finalproject_map.pgm'), 'rb').read()
+    m = _re.match(rb'P5\s+(?:#.*\n\s*)*(\d+)\s+(\d+)\s+(\d+)\s', d)
+    w, h = int(m.group(1)), int(m.group(2))
+    px = d[m.end():]
+    for p in r:
+        c, rr = int((p['x'] + 11) / 0.05), int(h - (p['y'] + 6.94) / 0.05)
+        assert px[rr * w + c] == 254, p

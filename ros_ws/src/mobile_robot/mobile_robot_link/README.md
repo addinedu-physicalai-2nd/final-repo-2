@@ -22,3 +22,16 @@
 - 켜기: `robot link:=true` (기본 끔 — 서버·domain_bridge 가 모일 때). 토픽은 `module_id` 파라미터로 `/mobile/...`
 - 빌드에 `factory_interfaces` 필요 (팀 저장소 `ros_ws/src/factory_interfaces`)
 - 아직: `/mobile/slots` (위 카메라 칸 확인), `/mobile/pose`, `go_area` 도킹
+
+## go_area (12-16)
+- `TaskCommand{type:"go_area", area:"assembly"}` → `go_area` 프로그램(mobile_robot_navigation)을 자식으로 돌림:
+  ACCEPTED → RUNNING 경로·이동·도착·도킹 → **SUCCEEDED = 도킹 완료** (종료 코드 0) / FAILED (마지막 ⛔ 줄) / 취소 = 바퀴 잠금 + 자식 Ctrl+C → CANCELED.
+- 되는 자리: 파라미터 `go_areas` (기본 `[assembly, workspace]` — workspace 는 도킹 없이 Nav2 도착 = SUCCEEDED, 오픈암 도킹이 되면 `openarm` 추가). 그 밖 → REJECTED.
+- 팔이 제자리가 아니면(받치는 중·움직이는 중·멈춤·오류) REJECTED. 임무 중이면 REJECTED.
+- 먼저 켤 것: navigation.launch (`cmd_vel_out:=/cmd_vel_nav`), docking.launch (`mux:=true`), RViz 에서 위치 찍기.
+- 혼자 켜기: `ros2 run mobile_robot_link link_node` · 손으로 명령 보내 보기는 README 아래 `ros2 topic pub` 예.
+
+```
+ros2 topic pub --once /mobile/task/command factory_interfaces/msg/TaskCommand "{task_id: 'test-1', job_id: 'G1', module_id: 'mobile', type: 'go_area', area: 'assembly'}"
+ros2 topic echo /mobile/task/event
+```
