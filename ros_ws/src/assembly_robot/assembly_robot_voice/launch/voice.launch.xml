@@ -4,10 +4,11 @@
 <launch>
   <!-- edge: 자연스러운 음성(인터넷 필요, 한 번 만든 문장은 캐시) / espeak: 오프라인 기계음 -->
   <arg name="engine" default="edge"/>
-  <arg name="voice" default="ko-KR-SunHiNeural"/>
+  <!-- 이름이 tts_voice 인 이유: assembly.launch 의 켜기/끄기 arg voice(true/false) 가 include 로 넘어와 덮어쓰지 않게 -->
+  <arg name="tts_voice" default="ko-KR-SunHiNeural"/>
   <node pkg="assembly_robot_voice" exec="announcer_node" name="announcer_node" output="screen"/>
   <node pkg="assembly_robot_voice" exec="tts_node" name="tts_node" output="screen">
     <param name="engine" value="$(var engine)"/>
-    <param name="voice" value="$(var voice)"/>
+    <param name="voice" value="$(var tts_voice)"/>
   </node>
 </launch>
