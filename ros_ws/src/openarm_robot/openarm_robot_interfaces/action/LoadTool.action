@@ -1,0 +1,13 @@
+# 공구 하나를 꺼내 도킹한 모바일(AMR) 칸에 싣기 (mission_node 가 받음, link_node 가 TaskCommand load_tool 을 바꿔 보냄)
+# 순서: 왼팔 ACT 집기 → 양팔 전달 자세 → 서빙판에 놓기 → 오른팔 카트 위로(Cartesian) → 왼팔 복귀 → 붓기 → 복귀
+string task_id           # TaskCommand.task_id (로그용)
+string tool              # 공구 id (config tools: 표에서 모델 경로를 찾음)
+int32 slot -1            # 모바일 칸 번호 (-1 = 오픈암이 정함). 지금은 붓는 칸이 하나라 기록만
+---
+bool ok
+string state             # done / failed / canceled
+string message           # 실패 이유 (사람이 읽는 말)
+---
+string stage             # picking / handover / to_cart / pouring / returning
+int32 step               # 1~8 (orchestrator 단계 번호와 같음)
+float32 progress         # 0~1

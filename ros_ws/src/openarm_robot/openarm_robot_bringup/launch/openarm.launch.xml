@@ -1,0 +1,25 @@
+<!-- 오픈암 모듈 상위 노드 (도메인 51). 장치(bringup·JTC·MoveIt·safety_filter)는 따로:
+       ros2 launch openarm_robot_bringup devices.launch.py
+     장치 launch 를 끄면 팔 토크가 풀림 → 이 launch 만 껐다 켜기 -->
+<launch>
+  <arg name="params" default="$(find-pkg-share openarm_robot_bringup)/config/openarm_robot.yaml"/>
+  <arg name="domain" default="51"/>
+  <arg name="perception" default="false" description="외부 top 캠 노드 (아직 영상만 내보냄)"/>
+  <set_env name="ROS_DOMAIN_ID" value="$(var domain)"/>
+
+  <node pkg="openarm_robot_link" exec="link_node" name="link_node" output="screen">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="openarm_robot_mission" exec="mission_node" name="mission_node" output="screen">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="openarm_robot_arm" exec="arm_node" name="arm_node" output="screen">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="openarm_robot_policy" exec="policy_node" name="policy_node" output="screen">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="openarm_robot_perception" exec="perception_node" name="perception_node" if="$(var perception)">
+    <param from="$(var params)"/>
+  </node>
+</launch>

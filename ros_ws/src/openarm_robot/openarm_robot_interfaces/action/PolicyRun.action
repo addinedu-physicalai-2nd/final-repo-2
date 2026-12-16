@@ -1,0 +1,14 @@
+# 왼팔 ACT 정책 하나 실행 (policy_node 가 받음). 실행 중 왼팔 제어권은 policy 에 있음 (forward + safety_filter)
+string tool               # 공구 id → 모델 outputs/train/act_pick_<tool>/checkpoints/<ckpt>/pretrained_model
+string ckpt "last"
+float32 timeout_sec 60.0  # 0 이하면 노드 기본값
+bool auto_stop true       # 잡은 채 팔이 멈추면 끝 (false 면 timeout 까지)
+---
+bool ok
+string state              # done / failed / timeout / stopped
+string message
+float32 finger            # 끝났을 때 그리퍼 값 (잡기 판정용)
+---
+float32 elapsed_sec
+string phase              # starting / running / stopping
+float32 finger
