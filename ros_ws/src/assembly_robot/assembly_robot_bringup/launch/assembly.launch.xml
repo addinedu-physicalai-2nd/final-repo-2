@@ -5,6 +5,8 @@
   <arg name="params" default="$(find-pkg-share assembly_robot_bringup)/config/assembly_robot.yaml"/>
   <arg name="policy" default="true" description="policy_node 켜기 (정책 서버가 떠 있어야 함)"/>
   <arg name="domain" default="52"/>
+  <arg name="voice" default="true" description="안내 음성 (announcer + tts, assembly_robot_voice)"/>
+  <arg name="tts_engine" default="edge" description="edge (인터넷, 캐시) / espeak (오프라인 기계음)"/>
   <!-- 셀 실물 설정 (티칭·탑캠 칸 위치)은 레포 config/cell/ 에 같이 버전 관리. 다시 티칭하면 그 파일을 덮어쓰고 커밋
        다른 폴더 것을 잠깐 쓰려면 cell_dir:=/경로 -->
   <arg name="cell_dir" default="$(find-pkg-share assembly_robot_bringup)/config/cell"/>
@@ -31,4 +33,7 @@
     <param name="teach_left" value="$(var cell_dir)/teach_left.yaml"/>
     <param name="teach_right" value="$(var cell_dir)/teach_right.yaml"/>
   </node>
+  <include file="$(find-pkg-share assembly_robot_voice)/launch/voice.launch.xml" if="$(var voice)">
+    <arg name="engine" value="$(var tts_engine)"/>
+  </include>
 </launch>

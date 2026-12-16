@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- 조립 셀 안내 음성 (도메인 52). assembly.launch.xml 이 같이 켬 (voice:=false 로 끔)
+     따로 켜기: ROS_DOMAIN_ID=52 ros2 launch assembly_robot_voice voice.launch.xml -->
+<launch>
+  <!-- edge: 자연스러운 음성(인터넷 필요, 한 번 만든 문장은 캐시) / espeak: 오프라인 기계음 -->
+  <arg name="engine" default="edge"/>
+  <arg name="voice" default="ko-KR-SunHiNeural"/>
+  <node pkg="assembly_robot_voice" exec="announcer_node" name="announcer_node" output="screen"/>
+  <node pkg="assembly_robot_voice" exec="tts_node" name="tts_node" output="screen">
+    <param name="engine" value="$(var engine)"/>
+    <param name="voice" value="$(var voice)"/>
+  </node>
+</launch>

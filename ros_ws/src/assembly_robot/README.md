@@ -14,6 +14,7 @@ assembly_robot/
 ├─ assembly_robot_policy/        [Python] ③ ACT 정책 실행 (추론 서버는 scripts/, il_venv)
 ├─ assembly_robot_perception/    [C++]    ③ 카메라 3대 영상, 탑캠 칸 판정
 ├─ assembly_robot_tools/         [Python] 옆: robot_cli, 녹화·변환 스크립트
+├─ assembly_robot_voice/         [Python] 옆: 안내 음성 (mission 이벤트 → /robot/say → 스피커)
 ├─ docs/  scripts/  tests/
 ```
 

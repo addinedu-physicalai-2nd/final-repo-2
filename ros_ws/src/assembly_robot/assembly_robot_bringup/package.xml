@@ -15,6 +15,7 @@
   <exec_depend>assembly_robot_perception</exec_depend>
   <exec_depend>assembly_robot_policy</exec_depend>
   <exec_depend>assembly_robot_arm_control</exec_depend>
+  <exec_depend>assembly_robot_voice</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

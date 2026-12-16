@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>assembly_robot_voice</name>
+  <version>0.0.1</version>
+  <description>조립 셀 안내 음성: mission 이벤트·상태 → 문장(/robot/say) → 노트북 스피커 (모바일 tts_node 와 같은 방식)</description>
+  <maintainer email="todo@todo.com">team</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
