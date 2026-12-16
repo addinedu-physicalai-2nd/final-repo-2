@@ -1,0 +1,59 @@
+# domain_bridge: 5090 (main_service, 도메인 50) ↔ 모듈 노트북 (오픈암 51 · 조립 52 · 모바일 53)
+# factory_interfaces 토픽만 넘긴다. 카메라·관절·임무 토픽은 모듈 안에 남는다.
+#   명령   50 → 모듈 : /<module>/task/command
+#   보고   모듈 → 50 : /<module>/task/event, /<module>/state
+#   칸     53 → 50   : /mobile/slots      52 → 50 : /assembly/tray
+# QoS 는 적지 않음 = 보내는 쪽 publisher 에 자동으로 맞춤 (state·slots·tray 의 transient_local 도 그대로 넘어감)
+# 5090 과 노트북이 같은 네트워크(서브넷)에 있어야 서로 찾는다.
+name: factory_bridge
+
+topics:
+  # ---- 조립 셀 (52)
+  /assembly/task/command:
+    type: factory_interfaces/msg/TaskCommand
+    from_domain: 50
+    to_domain: 52
+  /assembly/task/event:
+    type: factory_interfaces/msg/TaskEvent
+    from_domain: 52
+    to_domain: 50
+  /assembly/state:
+    type: factory_interfaces/msg/ModuleState
+    from_domain: 52
+    to_domain: 50
+  /assembly/tray:
+    type: factory_interfaces/msg/AssemblyTrayState
+    from_domain: 52
+    to_domain: 50
+
+  # ---- 모바일 (53)
+  /mobile/task/command:
+    type: factory_interfaces/msg/TaskCommand
+    from_domain: 50
+    to_domain: 53
+  /mobile/task/event:
+    type: factory_interfaces/msg/TaskEvent
+    from_domain: 53
+    to_domain: 50
+  /mobile/state:
+    type: factory_interfaces/msg/ModuleState
+    from_domain: 53
+    to_domain: 50
+  /mobile/slots:
+    type: factory_interfaces/msg/MobileSlotState
+    from_domain: 53
+    to_domain: 50
+
+  # ---- 오픈암 (51)
+  /openarm/task/command:
+    type: factory_interfaces/msg/TaskCommand
+    from_domain: 50
+    to_domain: 51
+  /openarm/task/event:
+    type: factory_interfaces/msg/TaskEvent
+    from_domain: 51
+    to_domain: 50
+  /openarm/state:
+    type: factory_interfaces/msg/ModuleState
+    from_domain: 51
+    to_domain: 50

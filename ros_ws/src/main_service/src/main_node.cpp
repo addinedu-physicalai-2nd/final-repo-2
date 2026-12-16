@@ -1,0 +1,178 @@
+// main_service (5090, 도메인 50): 음성 의도를 받아 모듈들에 작업을 시키고 결과를 모은다.
+//
+//   ai_service ─HTTP─▶ ClientLinkManager ─take()─▶ main_node ─submit()─▶ JobManager (작업 순서)
+//                      (/voice_intent, /api/state)                         │ send
+//   모듈 ◀─TaskCommand── FleetLinkManager ◀──────────────────────────────────┘
+//   모듈 ──TaskEvent · ModuleState · Slots · Tray──▶ FleetLinkManager ─on_event / on_slots─▶ JobManager
+//   기록: 위 흐름마다 DBManager::record_* (지금은 꺼짐, MySQL 붙일 자리)
+//
+// main_node 는 네 객체를 만들고 서로 잇기만 한다. JobManager 는 executor 스레드(구독·타이머)에서만 만짐
+#include "main_service/client_link_manager.hpp"
+#include "main_service/db_manager.hpp"
+#include "main_service/fleet_link_manager.hpp"
+#include "main_service/job_manager.hpp"
+#include "main_service/json.hpp"
+
+#include <rclcpp/rclcpp.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <deque>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace main_service
+{
+
+namespace
+{
+double mono()
+{
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::string clock_str(const char * fmt)
+{
+  const std::time_t t = std::time(nullptr);
+  std::tm tm{};
+  localtime_r(&t, &tm);
+  char buf[32];
+  std::strftime(buf, sizeof(buf), fmt, &tm);
+  return buf;
+}
+}  // namespace
+
+class MainNode : public rclcpp::Node
+{
+public:
+  MainNode()
+  : Node("main_service")
+  {
+    const auto modules = declare_parameter<std::vector<std::string>>(
+      "modules", {"mobile", "assembly", "openarm"});
+    const auto http_host = declare_parameter<std::string>("http_host", "0.0.0.0");
+    const int http_port = static_cast<int>(declare_parameter<int>("http_port", 8090));
+    JobConfig cfg;
+    cfg.assembly_area = declare_parameter<std::string>("assembly_area", cfg.assembly_area);
+    cfg.openarm_area = declare_parameter<std::string>("openarm_area", cfg.openarm_area);
+    cfg.resend_s = declare_parameter<double>("resend_s", cfg.resend_s);
+    cfg.resend_max = static_cast<int>(declare_parameter<int>("resend_max", cfg.resend_max));
+    cfg.slot_confirm_timeout_s = declare_parameter<double>("slot_confirm_timeout_s", cfg.slot_confirm_timeout_s);
+    cfg.max_count = static_cast<int>(declare_parameter<int>("max_count", cfg.max_count));
+    cfg.n_slots = static_cast<int>(declare_parameter<int>("mobile_slots", cfg.n_slots));
+    cfg.slots_init = declare_parameter<std::vector<std::string>>("mobile_slots_init", std::vector<std::string>{});
+    for (auto & [type, sec] : cfg.step_timeout_s) {            // yaml: step_timeout: {go_area: 180, ...}
+      sec = declare_parameter<double>("step_timeout." + type, sec);
+    }
+    cfg.default_step_timeout_s = declare_parameter<double>("step_timeout.default", cfg.default_step_timeout_s);
+    cfg.module_silence_s = declare_parameter<double>("module_silence_s", cfg.module_silence_s);
+    cfg.id_prefix = "c" + clock_str("%m%d%H%M%S") + "-";    // task_id = c<켠 시각>-<번호>: 다시 켜도 안 겹침 (모듈은 같은 id 를 무시)
+    DBConfig dbc;
+    dbc.enabled = declare_parameter<bool>("db_enabled", dbc.enabled);
+    dbc.host = declare_parameter<std::string>("db_host", dbc.host);
+    dbc.port = static_cast<int>(declare_parameter<int>("db_port", dbc.port));
+    dbc.database = declare_parameter<std::string>("db_name", dbc.database);
+    dbc.user = declare_parameter<std::string>("db_user", dbc.user);
+    if (const char * pw = std::getenv("MAIN_DB_PASSWORD")) {   // 비밀번호는 설정 파일 말고 환경변수로
+      dbc.password = pw;
+    }
+
+    auto log = [this](const std::string & s) {this->log(s);};
+    db_ = std::make_unique<DBManager>(dbc, log);
+    jm_ = std::make_unique<JobManager>(cfg,
+        [this](const Cmd & c) {
+          db_->record_command(c);
+          fleet_->send(c);
+        }, log);
+    jm_->set_on_job([this](const Job & j) {db_->record_job(j);});
+    fleet_ = std::make_unique<FleetLinkManager>(*this, modules,
+        [this](const Event & e) {
+          db_->record_event(e);
+          jm_->on_event(e, mono());
+        },
+        [this](const std::string & m, int st, const std::string & tid, const std::string & msg) {
+          jm_->on_module_state(m, st, tid, msg, mono());
+        },
+        [this](const std::vector<std::string> & slot_tool, bool known, int) {
+          db_->record_slots(slot_tool, known);
+          jm_->on_slots(slot_tool, known, mono());
+        }, log, mono);
+    client_ = std::make_unique<ClientLinkManager>(http_host, http_port, log,
+        [this](const std::string & why) {
+          RCLCPP_FATAL(get_logger(), "%s", why.c_str());
+          rclcpp::shutdown();
+        });
+
+    db_->connect();
+    client_->start();
+    timer_ = create_wall_timer(50ms, [this] {step();});
+  }
+
+  ~MainNode() override
+  {
+    client_->stop();
+  }
+
+private:
+  void step()
+  {
+    const std::deque<Intent> got = client_->take();
+    const double t = mono();
+    for (const auto & in : got) {
+      log("음성 [" + in.source + "] \"" + in.text + "\" → " + in.module + "/" + in.action +
+        (in.tool.empty() ? "" : " " + in.tool) + (in.count > 0 ? " " + std::to_string(in.count) + "개" : ""));
+      const std::string job = jm_->submit(in, t);
+      db_->record_intent(in, job);
+    }
+    jm_->tick(t);
+    if (++n_step_ % 4 == 0 || !got.empty()) {               // 상태 문자열은 0.2 s 마다
+      client_->set_state(build_state(t));
+    }
+  }
+
+  std::string build_state(double t) const
+  {
+    std::ostringstream o;
+    o << "{\"jobs\":" << jm_->to_json() << ",\"modules\":" << fleet_->modules_json(t) <<
+      ",\"mobile_product_count\":" << fleet_->product_count() << ",\"assembly_tray\":" << fleet_->tray_json() <<
+      ",\"db\":" << (db_->enabled() ? "true" : "false") << ",\"log\":[";
+    for (size_t i = 0; i < log_.size(); ++i) {
+      o << (i ? "," : "") << json_esc(log_[i]);
+    }
+    o << "]}";
+    return o.str();
+  }
+
+  void log(const std::string & s)
+  {
+    RCLCPP_INFO(get_logger(), "%s", s.c_str());
+    log_.push_back(clock_str("%H:%M:%S ") + s);
+    if (log_.size() > 100) {
+      log_.pop_front();
+    }
+  }
+
+  std::unique_ptr<DBManager> db_;
+  std::unique_ptr<JobManager> jm_;
+  std::unique_ptr<FleetLinkManager> fleet_;
+  std::unique_ptr<ClientLinkManager> client_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  std::deque<std::string> log_;
+  size_t n_step_ = 0;
+};
+
+}  // namespace main_service
+
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<main_service::MainNode>();
+  rclcpp::spin(node);
+  rclcpp::shutdown();
+  return 0;
+}
