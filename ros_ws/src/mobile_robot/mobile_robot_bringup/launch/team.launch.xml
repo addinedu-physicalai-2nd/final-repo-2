@@ -11,6 +11,10 @@
   <arg name="rviz" default="True"/>
   <arg name="tts_engine" default="edge"/>
   <arg name="go_areas" default="[assembly, workspace]"/>
+  <arg name="arm" default="true"/>      <!-- 받쳐줘(support_tray)·됐어(confirm → 트레이 정리): 팔 (OMX, ros2_control). 팔 없이 = arm:=false -->
+  <arg name="follow" default="true"/>   <!-- 이리 와 (come_to_person): 앞 카메라(노트북 내장) + 다가가기 -->
+  <arg name="front_camera_name" default="Integrated Camera"/>
+  <arg name="front_video_device" default=""/>
 
   <!-- 아래 카메라 + 정밀 도킹 + twist_mux·wheel_guard (바퀴 명령 중재) -->
   <group>
@@ -35,6 +39,37 @@
     <include file="$(find-pkg-share mobile_robot_voice)/launch/tts.launch.xml">
       <arg name="engine" value="$(var tts_engine)"/>
     </include>
+  </group>
+
+  <!-- 팔: /arm/support·/arm/done·/arm/stop 서비스, /arm/state (robot.launch 와 같은 설정). 켤 때 토크가 켜지므로 팔을 제자리에 두고 켤 것.
+       팔이 움직이는 동안은 wheel_guard 가 바퀴를 잠금 (도킹 launch 의 wheel_guard, 팔 상태가 오면 규칙대로) -->
+  <group if="$(var arm)">
+    <include file="$(find-pkg-share mobile_robot_arm)/launch/arm.launch.xml">
+      <arg name="output" value="screen"/>
+      <arg name="server_output" value="screen"/>
+    </include>
+  </group>
+
+  <!-- 이리 와: 앞 카메라(노트북 내장)로 손 든 사람 → /person/select·/person/target, 다가가기 → /cmd_vel_follow (twist_mux).
+       robot.launch 와 같은 설정 (아래 Lenovo 는 도킹이 쓰므로 손 카메라 노드는 안 켬) -->
+  <group if="$(var follow)">
+    <node pkg="mobile_robot_perception" exec="raised_hand_node" name="front_camera_node" output="screen">
+      <param name="source" value="device"/>
+      <param name="camera_name" value="$(var front_camera_name)"/>
+      <param name="video_device" value="$(var front_video_device)"/>
+      <param name="rotate180" value="false"/>
+      <param name="model" value="yolo11n-pose.pt"/>
+      <param name="select_window" value="8.0"/>
+      <param name="start_active" value="true"/>
+      <param name="diag_name" value="perception_front"/>
+      <remap from="/person/wrists" to="/front/person/wrists"/>
+      <remap from="/person/debug_image/compressed" to="/front/person/debug_image/compressed"/>
+      <remap from="/camera/image/compressed" to="/front/camera/image/compressed"/>
+    </node>
+    <node pkg="mobile_robot_approach" exec="approach_node" name="approach_node" output="screen">
+      <param from="$(find-pkg-share mobile_robot_bringup)/config/mobile_robot.yaml"/>
+      <param name="cmd_topic" value="/cmd_vel_follow"/>
+    </node>
   </group>
 
   <!-- 팀 서버 연결: /mobile/task/command → go_area 등, 결과 /mobile/task/event · /mobile/state -->
