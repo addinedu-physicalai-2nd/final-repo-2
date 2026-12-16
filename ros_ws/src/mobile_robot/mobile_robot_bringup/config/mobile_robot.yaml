@@ -1,0 +1,19 @@
+# 이동 로봇 조정값 (robot.launch.xml 이 읽음). 값을 바꾸면 다시 빌드해야 적용됨
+#   (빌드 없이 시험: 이 파일을 복사해 고친 뒤  robot params_file:=$HOME/my_params.yaml)
+# 켜고 끄는 것(arm, follow, hand_give, dry_run, verbose …)은 launch 인자로 그대로.
+# 바퀴 중재 숫자는 안전 설정이라 따로: mobile_robot_safety/config/twist_mux.yaml
+
+# camera_x = 카메라 렌즈의 앞뒤 위치 [m] (base_link = 바퀴 축 가운데 기준, 앞 +). 카메라가 둘이라 노드마다 따로
+
+approach_node:                 # 이리 와: 앞 카메라(노트북)
+  ros__parameters:
+    camera_x: 0.25             # 11-27 이리 와 실기에서 쓴 값 (HANDOFF: camera_x:=0.25, "다 너무 잘 된다")
+
+mission_node:                  # 손 건네기: 손 카메라(로봇 몸 아래 Lenovo)
+  ros__parameters:
+    camera_x: -0.25
+    take_timeout: 30.0         # 내밀고 사람이 가져가길 기다리는 시간 [s]
+    slots: ['driver', 'hammer']   # 적재표 (경로 이름 pick_slot1·pick_slot2). 시연 전 실제로 놓인 대로. 팀 시스템이 칸을 보내면 그게 우선 (D40)
+    grasp_min: 48.2            # 그리퍼 위치가 이 이상이면 잡았음 (빈손 47.5, 드라이버 48.8~50.5)
+    pull_delta: 0.6            # 당김: 내민 직후 자세에서 관절이 움직인 양
+    cur_delta: 25              # 당김: 관절 모터 전류 변화 [mA]

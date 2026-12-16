@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<launch>
+  <arg name="output" default="screen"/>
+  <!-- 카메라: 이름으로 찾음 (예: "Integrated Camera", "Lenovo FHD Webcam"). 경로를 주면 그걸 먼저 (source=topic 은 경로 필요) -->
+  <arg name="camera_name" default="Integrated Camera"/>
+  <arg name="video_device" default=""/>
+  <arg name="hfov_deg" default="70.0"/>
+  <arg name="rotate180" default="false"/>
+  <!-- device: 인식 노드가 카메라를 직접 읽음 (기본, 빠름). topic: usb_cam 이 원본 영상을 뿌림 (예전) -->
+  <arg name="source" default="device"/>
+  <arg name="threshold" default="0.3"/>
+  <!-- 0 = 항상 대상 고르기 (책상 테스트). 실제 운용은 예: 8.0 -->
+  <arg name="select_window" default="0.0"/>
+  <arg name="model" default="yolo11n-pose.pt"/>
+
+  <node pkg="usb_cam" exec="usb_cam_node_exe" name="camera" output="$(var output)" if="$(eval '\'$(var source)\' == \'topic\'')">
+    <param name="video_device" value="$(var video_device)"/>
+    <param name="image_width" value="640"/>
+    <param name="image_height" value="480"/>
+    <param name="framerate" value="30.0"/>
+    <param name="pixel_format" value="mjpeg2rgb"/>
+    <param name="camera_name" value="front_camera"/>
+    <param name="frame_id" value="front_camera"/>
+    <remap from="image_raw" to="/camera/image_raw"/>
+    <remap from="image_raw/compressed" to="/camera/image_raw/compressed"/>
+    <remap from="camera_info" to="/camera/camera_info"/>
+  </node>
+
+  <node pkg="mobile_robot_perception" exec="raised_hand_node" name="raised_hand_node" output="$(var output)">
+    <param name="hfov_deg" value="$(var hfov_deg)"/>
+    <param name="threshold" value="$(var threshold)"/>
+    <param name="select_window" value="$(var select_window)"/>
+    <param name="model" value="$(var model)"/>
+    <param name="rotate180" value="$(var rotate180)"/>
+    <param name="source" value="$(var source)"/>
+    <param name="camera_name" value="$(var camera_name)"/>
+    <param name="video_device" value="$(var video_device)"/>
+  </node>
+</launch>

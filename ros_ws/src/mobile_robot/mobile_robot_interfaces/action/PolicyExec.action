@@ -1,0 +1,37 @@
+# 정책 잡기 실행 (12-10, C++ 전환 ②). 파이썬 정책 노드가 팔을 빌린 뒤 C++ policy_executor 에 맡김.
+# C++ 가 45 Hz(배속 곱)로 ActionChunk 의 지금 동작을 따라가며 파이썬 il_grasp 와 같은 안전 검사
+# (깊이 자르기·너무 깊음·너무 멂·시간 초과·새 묶음 없음·멈춰) 와 쥠 고정(닫기 연달아 latch_n 번)을 함.
+# 들어 올리기·빈손 확인·정리는 파이썬이 그대로 (팔 움직임 길이 같음).
+float64[] p3               # 칸 위 (joint1~5) [rad]
+float64[] p4
+float64[] start            # 실제로 선 자세
+float64 deep
+float64 deep_stop
+float64 far
+float64 run_max
+float64 speed
+float64 grip_open
+float64 grip_firm
+float64 step               # 정책 한 스텝당 관절 최대 이동 [rad]
+int32 sub                  # 정책 한 스텝당 틱 수
+float64 fps
+int32 latch_n
+float64 after_grip
+float64 grace              # 새 묶음이 이만큼 넘게 없으면 slow
+---
+string reason              # held(쥐고 after_grip 지남) / too_deep / too_far / timeout / slow / stopped / error
+string message
+float64[] q_grasp          # 쥠 고정 순간의 팔 자세 (held 일 때)
+bool latched
+int32 n_actions
+int32 chunks
+int32 future_used          # 새 묶음 없이 '앞으로 할 동작'으로 넘어간 스텝 수
+int32 clamped
+float64 depth_max
+float64 depth_stop
+float64 tick_max_ms        # 가장 오래 걸린 틱 (C++ 루프가 끊겼나)
+float64 late_max_ms        # 가장 늦게 깬 시간
+---
+bool latched
+int32 n_actions
+float32 elapsed_sec

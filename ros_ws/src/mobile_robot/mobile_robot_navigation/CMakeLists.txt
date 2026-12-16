@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.8)
+project(mobile_robot_navigation)
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+ament_python_install_package(${PROJECT_NAME})          # route_core (ROS 없는 판단, go_area 가 씀)
+install(DIRECTORY maps launch params config DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/go_area scripts/save_area scripts/localize scripts/survey_snaps scripts/drive_route scripts/marker_watch scripts/station_snap scripts/openarm_teach DESTINATION lib/${PROJECT_NAME})
+ament_package()

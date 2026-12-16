@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""조사 주행 기록 (12-16, 오픈암 도킹 자리 잡기): 로봇이 dist(10 cm) 가거나 turn(10°) 돌 때마다
+아래 카메라 사진 1장 + 그때 자세(odom·map) + 라이다 스캔 1장을 저장. 시간이 아니라 '움직인 만큼' 찍어서 천천히 가도 간격이 같고 파일이 작음.
+  ros2 run mobile_robot_navigation survey_snaps                         # ~/dock_logs/survey_<시각>/
+  ros2 run mobile_robot_navigation survey_snaps --ros-args -p dist:=0.05 -p turn_deg:=5.0
+저장: NNN.jpg + index.jsonl (사진 시각·odom/map 자세·스캔) + camera_info.json. Ctrl+C 로 끝.
+분석(천장 어디가 보이나 → 천장 마커 자리·간격, 라이다가 어느 벽을 보나)은 따로.
+"""
+import json
+import math
+import os
+import sys
+import time
+
+import numpy as np
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
+from rclpy.time import Time
+from sensor_msgs.msg import CameraInfo, Image, LaserScan
+from tf2_ros import Buffer, TransformListener
+
+try:
+    import cv2
+except ImportError:          # venv 에 없으면 npy 로 저장
+    cv2 = None
+
+
+def say(icon, text):
+    print(time.strftime('%H:%M:%S'), icon, text, flush=True)
+
+
+def yaw_of(q):
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+class Survey(Node):
+    def __init__(self):
+        super().__init__('survey_snaps')
+        self.dist = self.declare_parameter('dist', 0.10).value
+        self.turn = math.radians(self.declare_parameter('turn_deg', 10.0).value)
+        self.base = self.declare_parameter('base_frame', 'base_footprint').value
+        out = self.declare_parameter('out', '').value or os.path.expanduser(
+            '~/dock_logs/survey_' + time.strftime('%m%d_%H%M%S'))
+        os.makedirs(out, exist_ok=True)
+        self.out = out
+        self.idx = open(os.path.join(out, 'index.jsonl'), 'a')
+        self.buf = Buffer()
+        TransformListener(self.buf, self)
+        self.img = self.scan = None
+        self.info_saved = False
+        self.last = None
+        self.n = 0
+        self.create_subscription(Image, '/camera/image_raw', self.on_img, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, '/scan_filtered', lambda m: setattr(self, 'scan', m), qos_profile_sensor_data)
+        self.create_subscription(CameraInfo, '/camera/camera_info', self.on_info, qos_profile_sensor_data)
+        self.create_timer(0.1, self.tick)
+        say('🎥', f'조사 기록 시작 → {out} ({self.dist * 100:.0f} cm·{math.degrees(self.turn):.0f}° 마다)')
+
+    def on_info(self, m):
+        if self.info_saved:
+            return
+        with open(os.path.join(self.out, 'camera_info.json'), 'w') as f:
+            json.dump({'width': m.width, 'height': m.height, 'k': list(m.k), 'd': list(m.d), 'frame': m.header.frame_id}, f)
+        self.info_saved = True
+
+    def on_img(self, m):
+        self.img = m
+
+    def pose(self, frame, stamp=None):
+        try:
+            t = self.buf.lookup_transform(frame, self.base, stamp or Time())
+        except Exception:
+            try:
+                t = self.buf.lookup_transform(frame, self.base, Time())   # 그 시각이 없으면 최신
+            except Exception:
+                return None
+        p = t.transform.translation
+        return [round(p.x, 4), round(p.y, 4), round(yaw_of(t.transform.rotation), 5)]
+
+    def tick(self):
+        if self.img is None:
+            return
+        od = self.pose('odom')
+        if od is None:
+            return
+        if self.last is not None:
+            d = math.hypot(od[0] - self.last[0], od[1] - self.last[1])
+            a = abs(math.atan2(math.sin(od[2] - self.last[2]), math.cos(od[2] - self.last[2])))
+            if d < self.dist and a < self.turn:
+                return
+        self.save(od)
+
+    def save(self, od):
+        m = self.img
+        stamp = Time.from_msg(m.header.stamp)
+        od_cap = self.pose('odom', stamp) or od          # 사진을 찍은 시각의 자세 (늦게 온 사진과 짝)
+        mp = self.pose('map', stamp)
+        name = f'{self.n:04d}'
+        arr = np.frombuffer(m.data, np.uint8)
+        try:
+            ch = len(arr) // (m.height * m.width)
+            arr = arr.reshape(m.height, m.width, ch) if ch > 1 else arr.reshape(m.height, m.width)
+            if cv2 is not None:
+                if m.encoding == 'rgb8':
+                    arr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                elif m.encoding in ('yuv422_yuy2', 'yuyv'):
+                    arr = cv2.cvtColor(arr, cv2.COLOR_YUV2BGR_YUYV)
+                cv2.imwrite(os.path.join(self.out, name + '.jpg'), arr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            else:
+                np.save(os.path.join(self.out, name + '.npy'), arr)
+        except Exception as e:
+            say('⚠️', f'사진 저장 실패 ({m.encoding} {m.width}x{m.height}): {e}')
+            return
+        rec = {'i': self.n, 't': time.time(), 'img_stamp': stamp.nanoseconds * 1e-9, 'encoding': m.encoding,
+               'odom': od_cap, 'map': mp}
+        s = self.scan
+        if s is not None:
+            rec['scan'] = {'stamp': Time.from_msg(s.header.stamp).nanoseconds * 1e-9, 'frame': s.header.frame_id,
+                           'angle_min': s.angle_min, 'angle_inc': s.angle_increment,
+                           'ranges': [round(r, 3) if math.isfinite(r) else None for r in s.ranges]}
+        self.idx.write(json.dumps(rec) + '\n')
+        self.idx.flush()
+        self.last = od
+        self.n += 1
+        late = self.get_clock().now().nanoseconds * 1e-9 - rec['img_stamp']
+        say('📸', f'{name}  odom ({od_cap[0]:+.2f}, {od_cap[1]:+.2f}, {math.degrees(od_cap[2]):+.0f}°)'
+            + (f'  map ({mp[0]:+.2f}, {mp[1]:+.2f}, {math.degrees(mp[2]):+.0f}°)' if mp else '  map 없음')
+            + ('' if s is not None else '  스캔 없음') + (f'  📷 {late:.2f}초 늦음' if late > 0.5 else ''))
+
+    def close(self):
+        self.idx.close()
+        say('📝', f'{self.n}장 → {self.out}')
+
+
+def main():
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    n = Survey()
+    try:
+        rclpy.spin(n)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        n.close()
+        n.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+    sys.exit(0)
+
+
+if __name__ == '__main__':
+    main()

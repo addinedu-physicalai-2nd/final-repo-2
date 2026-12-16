@@ -1,0 +1,23 @@
+# 아래 카메라 (Lenovo FHD Webcam) 1280x720 보정 — 2026-12-14 18:03, camera_calibration 체커보드 9x7 (칸 24 mm 실측), 66장.
+# 원본(돌리지 않은) 영상 기준. 거꾸로 단 것은 TF 의 roll 180° 로 (D99). 쓰는 곳: usb_cam camera_info_url, track_marker.
+# 노트북 기본 위치: ~/.ros/camera_info/hand_cam.yaml (usb_cam camera_name:=hand_cam 이면 자동으로 읽음)
+image_width: 1280
+image_height: 720
+camera_name: hand_cam
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [748.00713706092642, 0, 618.79312149093585, 0, 746.3042617818993, 372.14494679786293, 0, 0, 1]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.0389399183778232, -0.046092242699503204, -0.011218838787656286, 0.0021855865290970763, 0]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [699.6912841796875, 0, 617.9006489917665, 0, 0, 736.88909912109375, 365.83938124294764, 0, 0, 0, 1, 0]

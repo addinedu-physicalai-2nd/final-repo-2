@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+build/
+install/
+log/
+
+# 실행·측정하다 남는 기록 (보관은 ~/handover_logs, ~/robot_logs). 문서용 사진은 docs/ 에 올려도 됨
+*.csv
+/*.jpg
+/*.png
+mobile_robot_*/**/*.jpg
+mobile_robot_*/**/*.png

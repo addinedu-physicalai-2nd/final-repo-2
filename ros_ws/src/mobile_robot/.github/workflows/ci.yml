@@ -1,0 +1,66 @@
+# 올릴 때마다 자동 검사: (1) 단위 테스트 (ROS·팔 없이) (2) ROS 2 Jazzy 에서 colcon 빌드 + 파라미터 파일 확인
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'          # ROS 2 Jazzy 와 같은 파이썬
+      - run: pip install pytest numpy pyyaml opencv-python-headless
+      - run: python -m compileall -q mobile_robot_* scripts tests
+      - run: python -m pytest -q tests
+
+  build:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/gongubot_mobile_robot
+      - name: colcon build (전 패키지)
+        shell: bash
+        run: |
+          apt-get update -qq && apt-get install -y -qq python3-colcon-common-extensions ros-jazzy-twist-mux > /dev/null
+          source /opt/ros/jazzy/setup.bash
+          colcon build --event-handlers console_direct- 2>&1 | tail -20
+          test -f install/mobile_robot_bringup/share/mobile_robot_bringup/config/mobile_robot.yaml
+          test -f install/mobile_robot_safety/share/mobile_robot_safety/config/twist_mux.yaml
+      - name: 실행 이름 확인 (ros2 pkg executables)
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash && source install/setup.bash
+          for p in mobile_robot_tools mobile_robot_calibration mobile_robot_mission mobile_robot_approach mobile_robot_safety; do
+            ros2 pkg executables $p
+          done
+          ros2 pkg executables twist_mux
+      - name: 팔 ros2_control URDF (xacro → check_urdf, 로보티즈 팔 모양 패키지와 함께)
+        shell: bash
+        run: |
+          apt-get install -y -qq ros-jazzy-xacro liburdfdom-tools git > /dev/null
+          git clone -q --depth 1 -b jazzy https://github.com/ROBOTIS-GIT/open_manipulator.git /tmp/om
+          mkdir -p /tmp/omws/src && cp -r /tmp/om/open_manipulator_description /tmp/omws/src/
+          source /opt/ros/jazzy/setup.bash
+          (cd /tmp/omws && colcon build --packages-select open_manipulator_description > /dev/null)
+          source /tmp/omws/install/setup.bash && source install/setup.bash
+          X=install/mobile_robot_arm_control/share/mobile_robot_arm_control/urdf/mobile_robot_arm.urdf.xacro
+          for mock in true false; do for tq in false true; do
+            xacro $X use_mock_hardware:=$mock torque:=$tq > /tmp/arm.urdf
+            check_urdf /tmp/arm.urdf > /tmp/cu.txt && head -2 /tmp/cu.txt
+          done; done
+          test "$(xacro $X torque:=false | grep -c '<param name="Torque Enable">0</param>')" = 6
+          test "$(xacro $X torque:=true | grep -c '<param name="Torque Enable">1</param>')" = 6
+      - name: 팔 드라이버 + 우리 패치 (힘 유지) 빌드
+        shell: bash
+        run: |
+          apt-get install -y -qq ros-jazzy-ros2-control ros-jazzy-dynamixel-sdk ros-jazzy-dynamixel-interfaces > /dev/null
+          git clone -q --depth 1 -b jazzy https://github.com/ROBOTIS-GIT/dynamixel_hardware_interface.git /tmp/dhiws/src/dynamixel_hardware_interface
+          cd /tmp/dhiws/src/dynamixel_hardware_interface && git apply $GITHUB_WORKSPACE/src/gongubot_mobile_robot/mobile_robot_arm_control/patches/dhi-torque-off-on-stop.patch
+          source /opt/ros/jazzy/setup.bash
+          cd /tmp/dhiws && colcon build --event-handlers console_direct- 2>&1 | tail -5
+          test -f install/dynamixel_hardware_interface/lib/libdynamixel_hardware_interface.so

@@ -1,0 +1,73 @@
+<?xml version='1.0'?>
+<!--
+  vic1 Nav2 (팀 맵 + nav2_params_vic1.yaml), 도메인 53 은 ~/.bashrc (README).  D125
+  제조사 vicpinky_navigation/bringup_launch.xml 을 감싸지 않고 노드를 직접 켬 (Nav2 공식 navigation_launch.py 와 같은 연결):
+    - 제조사 launch 기본(use_composition True)은 controller 가 /cmd_vel 로 바로 보내 velocity_smoother 가 빠져 있었음
+      (출발·멈춤이 툭툭 끊긴 원인), use_composition False 쪽은 수명 관리자 이름이 둘 다 lifecycle_manager_navigation 로 겹침.
+  바퀴 명령: controller·behavior → /cmd_vel_nav_raw → velocity_smoother(가속·감속 한도) → $(var cmd_vel_out)
+    cmd_vel_out 기본 /cmd_vel (Nav2 만 시험). 바퀴 중재(twist_mux, docking.launch mux:=true 또는 robot)와 같이 쓸 땐 cmd_vel_out:=/cmd_vel_nav
+    (mobile_robot_safety/config/twist_mux.yaml 의 nav 입력, 우선 10 — 팔 작업·"멈춰" 잠금에 막힘)
+-->
+<launch>
+  <set_env name="RCUTILS_LOGGING_BUFFERED_STREAM" value="1"/>
+  <arg name="map" default="$(find-pkg-share mobile_robot_navigation)/maps/finalproject_map.yaml"/>
+  <arg name="params_file" default="$(find-pkg-share mobile_robot_navigation)/params/nav2_params_vic1.yaml"/>
+  <arg name="cmd_vel_out" default="/cmd_vel"/>
+  <arg name="use_sim_time" default="False"/>
+  <arg name="autostart" default="True"/>
+  <arg name="log_level" default="info"/>
+  <arg name="rviz" default="False"/>   <!-- True = RViz 도 같이 (vicpinky_navigation nav2_view) — 터미널 하나 아낌 -->
+
+  <!-- 위치 (지도 + amcl) -->
+  <node pkg="nav2_map_server" exec="map_server" name="map_server" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="yaml_filename" value="$(var map)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+  <node pkg="nav2_amcl" exec="amcl" name="amcl" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+  <node pkg="nav2_lifecycle_manager" exec="lifecycle_manager" name="lifecycle_manager_localization" output="screen">
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <param name="autostart" value="$(var autostart)"/>
+    <param name="node_names" value="['map_server', 'amcl']"/>
+  </node>
+
+  <!-- 주행 -->
+  <node pkg="nav2_controller" exec="controller_server" name="controller_server" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <remap from="cmd_vel" to="/cmd_vel_nav_raw"/>
+  </node>
+  <node pkg="nav2_planner" exec="planner_server" name="planner_server" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+  <node pkg="nav2_behaviors" exec="behavior_server" name="behavior_server" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <remap from="cmd_vel" to="/cmd_vel_nav_raw"/>
+  </node>
+  <node pkg="nav2_bt_navigator" exec="bt_navigator" name="bt_navigator" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+  <node pkg="nav2_waypoint_follower" exec="waypoint_follower" name="waypoint_follower" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+  <node pkg="nav2_velocity_smoother" exec="velocity_smoother" name="velocity_smoother" output="screen" args="--ros-args --log-level $(var log_level)">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <remap from="cmd_vel" to="/cmd_vel_nav_raw"/>
+    <remap from="cmd_vel_smoothed" to="$(var cmd_vel_out)"/>
+  </node>
+  <node pkg="nav2_lifecycle_manager" exec="lifecycle_manager" name="lifecycle_manager_navigation" output="screen">
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <param name="autostart" value="$(var autostart)"/>
+    <param name="node_names" value="['controller_server', 'planner_server', 'behavior_server', 'bt_navigator', 'waypoint_follower', 'velocity_smoother']"/>
+  </node>
+
+  <include file="$(find-pkg-share vicpinky_navigation)/launch/nav2_view.launch.xml" if="$(var rviz)"/>
+</launch>

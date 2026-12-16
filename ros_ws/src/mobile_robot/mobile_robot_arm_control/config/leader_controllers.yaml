@@ -1,0 +1,7 @@
+# 리더 팔 (읽기만, D30): 관절 상태만 내보냄
+/**:
+  controller_manager:
+    ros__parameters:
+      update_rate: 100
+      joint_state_broadcaster:
+        type: joint_state_broadcaster/JointStateBroadcaster

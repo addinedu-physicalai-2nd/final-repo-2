@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""위치(amcl) 다듬기 (D125): 2D Pose Estimate 로 대충 찍은 뒤, 제자리 한 바퀴로 라이다를 여러 방향에서 보여 amcl 을 모음.
+  ros2 run mobile_robot_navigation localize                       # 25 cm 뒤로 → 모일 때까지 한 바퀴씩 (최대 3바퀴)
+  ros2 run mobile_robot_navigation localize --ros-args -p back:=0.0 -p max_spins:=2
+모였다 = 흔들림(amcl 공분산) x·y ±xy_ok(8 cm) 안, 방향 ±yaw_ok(3°) 안. 못 모이면 실패(종료 코드 1) → 2D Pose Estimate 다시
+Nav2 behavior_server 의 BackUp·Spin (몸 테두리 충돌 검사 켬) 을 부름 → 바퀴는 velocity_smoother → cmd_vel_out (twist_mux 거침).
+amcl 은 움직여야(0.25 m·0.2 rad 마다) 갱신됨 → 서 있는 채로는 아무리 기다려도 안 모임. 그래서 실무도 '찍고 → 조금 돌리기'.
+"""
+import math
+import sys
+import time
+
+import rclpy
+from action_msgs.msg import GoalStatus
+from builtin_interfaces.msg import Duration
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from nav2_msgs.action import BackUp, Spin
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.signals import SignalHandlerOptions
+
+
+def say(icon, text):
+    print(time.strftime('%H:%M:%S'), icon, text, flush=True)
+
+
+class Localize(Node):
+    def __init__(self):
+        super().__init__('localize')
+        self.back = self.declare_parameter('back', 0.25).value      # 테이블 앞이면 먼저 뒤로 (돌 때 모서리가 안 닿게)
+        self.turns = self.declare_parameter('turns', 1.0).value
+        self.max_spins = self.declare_parameter('max_spins', 3).value
+        self.xy_ok = self.declare_parameter('xy_ok', 0.08).value * 100      # cm
+        self.yaw_ok = self.declare_parameter('yaw_ok', 3.0).value           # 도
+        self.pose = None
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', lambda m: setattr(self, 'pose', m), qos)
+        self.back_ac = ActionClient(self, BackUp, 'backup')
+        self.spin_ac = ActionClient(self, Spin, 'spin')
+        self.gh = None
+
+    def wait(self, fut, timeout=None):
+        t0 = time.monotonic()
+        while rclpy.ok() and not fut.done():
+            rclpy.spin_once(self, timeout_sec=0.1)
+            if timeout and time.monotonic() - t0 > timeout:
+                return None
+        return fut.result()
+
+    def spread(self):
+        t0 = time.monotonic()
+        while self.pose is None and time.monotonic() - t0 < 3.0:
+            rclpy.spin_once(self, timeout_sec=0.1)
+        if self.pose is None:
+            return None
+        c = self.pose.pose.covariance
+        p = self.pose.pose.pose
+        yaw = math.atan2(2 * p.orientation.w * p.orientation.z, 1 - 2 * p.orientation.z ** 2)
+        return (math.sqrt(max(c[0], 0)) * 100, math.sqrt(max(c[7], 0)) * 100, math.degrees(math.sqrt(max(c[35], 0))),
+                p.position.x, p.position.y, yaw)
+
+    def show(self, icon, title, quiet=False):
+        s = self.spread()
+        if s is None:
+            if not quiet:
+                say('⚠️', 'amcl_pose 를 못 받음 — Nav2 가 켜져 있고 2D Pose Estimate 를 찍었는지')
+            return None
+        say(icon, f'{title}: 흔들림 x ±{s[0]:.1f} cm · y ±{s[1]:.1f} cm · 방향 ±{s[2]:.1f}°  (x {s[3]:.3f}, y {s[4]:.3f}, '
+            f'방향 {math.degrees(s[5]):.1f}°)')
+        return s
+
+    def run_action(self, ac, goal, name, timeout):
+        if not ac.wait_for_server(timeout_sec=5.0):
+            say('⛔', f'Nav2 {name} 서버 없음 (navigation.launch 의 behavior_server)')
+            return False
+        self.gh = self.wait(ac.send_goal_async(goal), 5.0)
+        if not self.gh or not self.gh.accepted:
+            say('⛔', f'{name} 거절됨')
+            return False
+        res = self.wait(self.gh.get_result_async(), timeout)
+        self.gh = None
+        if not res or res.status != GoalStatus.STATUS_SUCCEEDED:
+            say('⛔', f'{name} 실패 (상태 {res.status if res else "?"}) — 주변이 막혔으면 넓은 곳에서')
+            return False
+        return True
+
+    def run(self):
+        before = self.show('📍', '처음', quiet=True)     # 2D Pose Estimate 직후엔 amcl 이 아직 안 보냈을 수 있음 → 돌면서 받음
+        if before is None:
+            say('📍', '처음: amcl 값 아직 없음 (서 있으면 안 보냄) → 돌면서 받음')
+        if self.back > 0:
+            g = BackUp.Goal()
+            g.target.x = float(self.back)
+            g.speed = 0.05
+            g.time_allowance = Duration(sec=15)
+            say('↩', f'{self.back * 100:.0f} cm 뒤로 (돌 때 앞이 안 닿게)')
+            if not self.run_action(self.back_ac, g, 'BackUp', 20.0):
+                return 1
+        after = before
+        for i in range(1, int(self.max_spins) + 1):
+            g = Spin.Goal()
+            g.target_yaw = float(2 * math.pi * self.turns)
+            g.time_allowance = Duration(sec=int(40 * self.turns) + 10)
+            say('🔄', f'제자리 {self.turns:g}바퀴 ({i}/{self.max_spins}, 라이다로 사방을 보여 amcl 을 모음)')
+            if not self.run_action(self.spin_ac, g, 'Spin', 40 * self.turns + 15):
+                return 1
+            time.sleep(1.0)
+            prev, after = after, self.show('✅', f'{i}바퀴 뒤')
+            if after is None:
+                return 1
+            if prev is not None:
+                say('📐', f'이번에 amcl 이 고친 양: {math.hypot(after[3] - prev[3], after[4] - prev[4]) * 100:.1f} cm · '
+                    f'방향 {math.degrees(math.atan2(math.sin(after[5] - prev[5]), math.cos(after[5] - prev[5]))):+.1f}°')
+            if max(after[0], after[1]) <= self.xy_ok and after[2] <= self.yaw_ok:
+                say('🎯', f'모임 (±{max(after[0], after[1]):.1f} cm · ±{after[2]:.1f}° ≤ ±{self.xy_ok:.0f} cm · ±{self.yaw_ok:.0f}°)')
+                return 0
+        say('⛔', f'{self.max_spins}바퀴 돌아도 안 모임 → RViz 에서 라이다 점이 벽과 맞게 2D Pose Estimate 다시 (맵과 실제가 다른 곳이면 넓은 곳에서)')
+        return 1
+
+    def stop(self):
+        if self.gh:
+            say('🛑', '취소')
+            self.wait(self.gh.cancel_goal_async(), 3.0)
+
+
+def main():
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    n = Localize()
+    code = 1
+    try:
+        code = n.run()
+    except KeyboardInterrupt:
+        n.stop()
+        code = 130
+    finally:
+        n.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+    sys.exit(code)
+
+
+if __name__ == '__main__':
+    main()

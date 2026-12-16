@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<!-- 팔 한 번에. backend 로 고름 (D23·D24):
+     lerobot      (예전) arm_server (LeRobot venv 파이썬, 소켓) + arm_bridge (ROS)
+                  arm_server 는 python -I 로 실행: ROS 가 잡아 둔 PYTHONPATH(파이썬 3.12)가 3.10 venv 에 섞이지 않게
+     ros2_control (기본)  arm_control (로보티즈 드라이버 + 우리 설정, 힘 켜고 경로 컨트롤러까지) + arm_node -->
+<launch>
+  <arg name="backend" default="ros2_control"/>
+  <arg name="output" default="screen"/>
+  <!-- 팔 서버는 따로: robot 명령은 화면으로 받아 안전에 관한 줄(힘 OFF/유지, 거부, 부딪힘)만 남김 -->
+  <arg name="server_output" default="$(var output)"/>
+  <arg name="il_python" default="$(env HOME)/venv/il/bin/python"/>
+  <arg name="seq" default="cycle"/>
+  <arg name="support_end" default="6"/>
+  <arg name="speed" default="1.5"/>
+  <arg name="port" default="/dev/omx_follower"/>
+  <!-- teleop:=true = 모방학습 녹화 때와 같은 모터 설정 (속도 상한 0, 팔꿈치 P1500). 정책으로 잡을 때 (D40). 기본은 예전 그대로 -->
+  <arg name="teleop" default="false"/>
+  <!-- 팔 노드: arm_node = C++ (12-14, 기본) / arm_node_py = 예전 파이썬 (되돌리기). 이름·토픽·서비스·파라미터 같음 -->
+  <arg name="arm_node" default="arm_node"/>
+
+  <group if="$(eval '\'$(var backend)\' == \'lerobot\'')">
+    <executable cmd="$(var il_python) -I -u $(find-pkg-share mobile_robot_arm)/scripts/arm_server.py --seq $(var seq) --support-end $(var support_end) --speed $(var speed)"
+                name="arm_server" output="$(var server_output)"/>
+    <node pkg="mobile_robot_arm" exec="arm_bridge" name="arm_bridge" output="$(var output)"/>
+  </group>
+
+  <group if="$(eval '\'$(var backend)\' == \'ros2_control\'')">
+    <include file="$(find-pkg-share mobile_robot_arm_control)/launch/arm_control.launch.py">
+      <arg name="port" value="$(var port)"/>
+      <arg name="torque" value="true"/>
+      <arg name="motion" value="true"/>
+      <arg name="teleop" value="$(var teleop)"/>
+      <arg name="output" value="$(var output)"/>
+    </include>
+    <!-- arm_node 는 robot 설정(own_log)을 따름: 안전에 관한 줄은 사건(/robot/event 등)으로 화면에 나옴 -->
+    <node pkg="mobile_robot_arm" exec="$(var arm_node)" name="arm_node" output="$(var output)">
+      <param name="seq" value="$(var seq)"/>
+      <param name="support_end" value="$(var support_end)"/>
+      <param name="speed" value="$(var speed)"/>
+    </node>
+  </group>
+</launch>

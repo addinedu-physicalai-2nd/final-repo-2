@@ -1,0 +1,20 @@
+# 팔 동작 하나 (arm_node 가 받아서 ros2_control arm_controller 로). 셋 중 하나:
+#   seq          저장된 경로 이름 (~/tray_seq.json). reverse = 거꾸로, start = 몇 번 점부터 (1 부터), end = 몇 번 점까지 (0 = 끝까지)
+#   waypoints    계산한 자세 (손 높이 건네기). 찍어 둔 give_grid·give 범위 ± 여유 안일 때만
+#   open_here    그 자리에서 그리퍼만 스르르 열기
+#   (setup: 보정 도구가 높이를 찾을 때만. 평소 임무는 false)
+# after: 끝난 뒤 상태. holding = 그 자리에서 힘 유지 / idle = home 이면 힘 OFF
+string seq
+bool reverse
+int32 start 1
+int32 end 0       # 모방학습: pick_slot<N> 을 칸 위(3번)까지만 (D40)
+ArmWaypoint[] waypoints
+bool open_here
+bool setup         # 보정 도구(give_sweep)용: waypoints 범위를 give 자세 ± 60 (pan·roll ±3) 으로 넓힘
+string after "holding"
+---
+bool ok
+string state      # 끝난 뒤 팔 상태: holding / idle / stopped / error (INTERFACES.md 4장)
+string message    # 거절·멈춤 이유 (사람이 읽는 말)
+---
+string state      # 시작하면 moving_run

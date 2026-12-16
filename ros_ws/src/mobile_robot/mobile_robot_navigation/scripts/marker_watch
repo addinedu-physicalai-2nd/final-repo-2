@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""marker_watch: 아래 카메라(/camera/image_raw)에 보이는 ArUco(4X4_50) id·한 변 px 를 1초마다 한 줄로 보여줌.
+천장 마커를 붙인 뒤 '이 자리에서 보이나·얼마나 크게' 확인용 (12-16, 오픈암 A·B).
+  ros2 run mobile_robot_navigation marker_watch
+2초마다 (안 보일 때도) 표시 그린 사진을 ~/dock_logs/marker_watch_<MMDD_HHMMSS>/ 에 저장 (나중에 같이 확인).
+50 px 이상이면 ✅, 35~50 px 🟡(읽히지만 흔들림 큼), 그 아래 🔴.
+"""
+import json
+import os
+import time
+
+import cv2
+import numpy as np
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+
+
+def say(icon, text):
+    print(time.strftime('%H:%M:%S'), icon, text, flush=True)
+
+
+def to_bgr(m):
+    arr = np.frombuffer(m.data, np.uint8)
+    ch = len(arr) // (m.height * m.width)
+    arr = arr.reshape(m.height, m.width, ch) if ch > 1 else arr.reshape(m.height, m.width)
+    if m.encoding == 'rgb8':
+        return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+    if m.encoding in ('yuv422_yuy2', 'yuyv'):
+        return cv2.cvtColor(arr, cv2.COLOR_YUV2BGR_YUYV)
+    if ch == 1:
+        return cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+    return arr
+
+
+class Watch(Node):
+    def __init__(self):
+        super().__init__('marker_watch')
+        new = hasattr(cv2.aruco, 'ArucoDetector')          # OpenCV 4.7+ / 예전 API 둘 다
+        d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50) if hasattr(cv2.aruco, 'getPredefinedDictionary') \
+            else cv2.aruco.Dictionary_get(cv2.aruco.DICT_4X4_50)
+        p = cv2.aruco.DetectorParameters() if new else cv2.aruco.DetectorParameters_create()
+        p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        self.detect = cv2.aruco.ArucoDetector(d, p).detectMarkers if new else \
+            (lambda g: cv2.aruco.detectMarkers(g, d, parameters=p))
+        self.out = os.path.expanduser(time.strftime('~/dock_logs/marker_watch_%m%d_%H%M%S'))
+        os.makedirs(self.out, exist_ok=True)
+        self.img = None
+        self.n = 0
+        self.t_save = 0.0
+        self.create_subscription(Image, '/camera/image_raw', lambda m: setattr(self, 'img', m), qos_profile_sensor_data)
+        self.create_timer(1.0, self.tick)
+        say('👀', f'아래 카메라 마커 보기 시작 → {self.out}')
+
+    def tick(self):
+        m, self.img = self.img, None
+        if m is None:
+            say('📷', '카메라 사진 없음 (터미널 3 docking.launch 켜졌는지)')
+            return
+        bgr = to_bgr(m)
+        corners, ids, _ = self.detect(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+        found = []
+        if ids is None:
+            say('·', '마커 없음')
+            self.keep(bgr, None, None, found)
+            return
+        for i, c in zip(ids.flatten(), corners):
+            c = c.reshape(4, 2)
+            side = float(np.mean([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]))
+            u, v = c.mean(axis=0)
+            found.append({'id': int(i), 'px': round(side, 1), 'u': round(float(u)), 'v': round(float(v))})
+        found.sort(key=lambda f: f['id'])
+        txt = '  '.join(f"{'✅' if f['px'] >= 50 else '🟡' if f['px'] >= 35 else '🔴'} id{f['id']} {f['px']:.0f}px" for f in found)
+        say('🎯', txt)
+        self.keep(bgr, corners, ids, found)
+
+    def keep(self, bgr, corners, ids, found):
+        """2초마다 사진 + 숫자 저장 (마커 없을 때도: 왜 안 보였는지 나중에 확인)"""
+        if time.monotonic() - self.t_save > 2.0:
+            self.t_save = time.monotonic()
+            if ids is not None:
+                cv2.aruco.drawDetectedMarkers(bgr, corners, ids)
+            name = f'{self.n:04d}'
+            cv2.imwrite(os.path.join(self.out, name + '.jpg'), bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            with open(os.path.join(self.out, 'index.jsonl'), 'a') as f:
+                f.write(json.dumps({'i': self.n, 't': time.time(), 'markers': found}) + '\n')
+            self.n += 1
+
+
+def main():
+    rclpy.init()
+    n = Watch()
+    try:
+        rclpy.spin(n)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        say('🛑', f'끝 (사진 {n.n}장)')
+        n.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

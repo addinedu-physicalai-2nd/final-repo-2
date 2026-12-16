@@ -1,0 +1,43 @@
+# 팔 ros2_control 컨트롤러. 켤 때는 joint_state_broadcaster 만 (읽기만), arm/gripper 는 launch 에서 motion:=true 일 때만.
+/**:
+  controller_manager:
+    ros__parameters:
+      update_rate: 100  # Hz
+      joint_state_broadcaster:
+        type: joint_state_broadcaster/JointStateBroadcaster
+      # 팔과 그리퍼는 경로 컨트롤러를 따로 (D24 검토): 경로 컨트롤러는 멈춤·취소·중단 때 '지금 잰 자세'를 붙잡는데,
+      # 그리퍼가 같이 있으면 공구에 막힌 위치를 붙잡아 쥐는 힘이 0 이 됨 → 공구가 빠짐. 따로 두면 팔이 멈춰도 그리퍼는 계속 꽉.
+      arm_controller:
+        type: joint_trajectory_controller/JointTrajectoryController
+      gripper_controller:
+        type: joint_trajectory_controller/JointTrajectoryController
+
+/**:
+  arm_controller:
+    ros__parameters:
+      joints: [joint1, joint2, joint3, joint4, joint5]
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      allow_partial_joints_goal: true
+      # 따라가는 오차가 0.35 rad 를 넘으면 멈춤 (부딪힘·막힘, 예전 팔 서버 12 단위와 비슷).
+      # 도착 허용(goal)은 0 = 컨트롤러가 안 봄: 12-07 3단계 실기에서 끝에 처짐만큼(≈3°) 남아 '도착 실패'로 중단 →
+      # 중단되면 컨트롤러가 '잰 자세'를 붙잡아 더 처짐. 도착 확인은 arm_node 가 함 (쥐기 전 1 단위까지 기다림)
+      constraints:
+        stopped_velocity_tolerance: 0.0
+        goal_time: 0.0
+        joint1: {trajectory: 0.35, goal: 0.0}
+        joint2: {trajectory: 0.35, goal: 0.0}
+        joint3: {trajectory: 0.35, goal: 0.0}
+        joint4: {trajectory: 0.35, goal: 0.0}
+        joint5: {trajectory: 0.35, goal: 0.0}
+
+/**:
+  gripper_controller:
+    ros__parameters:
+      joints: [gripper_joint_1]
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      constraints:                       # 0 = 안 봄: 공구에 막혀 목표(꽉 쥐기 10)까지 못 가는 게 정상
+        stopped_velocity_tolerance: 0.0
+        goal_time: 0.0
+        gripper_joint_1: {trajectory: 0.0, goal: 0.0}

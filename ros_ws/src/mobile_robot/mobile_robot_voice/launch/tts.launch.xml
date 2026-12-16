@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<launch>
+  <arg name="output" default="screen"/>
+  <!-- edge: 자연스러운 음성(인터넷 필요, 한 번 만든 문장은 캐시) / espeak: 오프라인 기계음 -->
+  <arg name="engine" default="edge"/>
+  <arg name="voice" default="ko-KR-SunHiNeural"/>
+
+  <node pkg="mobile_robot_voice" exec="tts_node" name="tts_node" output="$(var output)">
+    <param name="engine" value="$(var engine)"/>
+    <param name="voice" value="$(var voice)"/>
+  </node>
+</launch>
