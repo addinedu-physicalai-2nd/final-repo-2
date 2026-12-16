@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- 빅핑키(vic1) ROS 2 통신 = 노트북과 랜선(192.168.100.x)으로만. 와이파이는 ssh·인터넷용 (12-16 D126)
+     ignore_non_matching_locators + netmask_filter: 노트북이 알려 온 와이파이·docker·tailscale 주소로는 안 보냄 (중복 없앰)
+     빅핑키 ~/fastdds_lan.xml 로 복사, ~/.bashrc 의 robot-lan 블록이 랜선이 꽂혀 있을 때만 씀 (bashrc_robot_lan.sh) -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>lan_udp</transport_id>
+      <type>UDPv4</type>
+      <netmask_filter>ON</netmask_filter>
+      <interfaceWhiteList>
+        <address>192.168.100.2</address>
+        <address>127.0.0.1</address>
+      </interfaceWhiteList>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>shm</transport_id>
+      <type>SHM</type>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="lan_only" is_default_profile="true">
+    <rtps>
+      <ignore_non_matching_locators>true</ignore_non_matching_locators>
+      <netmask_filter>ON</netmask_filter>
+      <userTransports>
+        <transport_id>lan_udp</transport_id>
+        <transport_id>shm</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

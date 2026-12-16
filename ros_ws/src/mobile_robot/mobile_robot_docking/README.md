@@ -36,6 +36,11 @@ ros-repo-2 `scan_match`) 실제 자리를 따로 잼 → 로그 🛰️·jsonl `
 D119: 최소 회전 반경 `min_radius` 0.5 m (가는 중 한쪽 바퀴 축 회전 없음), 천장은 방향만, 앞뒤 한도 `tol_along` 2 cm·중간점 `mid_tol_along` 3 cm.
 D120: 보이면 그대로 들어가기 (`live_approach`, 옆 `live_max_lat` 3 cm 안이면 안 섬), 시작점 줄 치우침 학습 (~/dock_snaps/dock_bias_<자리>.json, `reset_bias:=true`).
 D121 (기본 `smooth_approach`): 시작점 천장 30장 → 최종까지 한 번에 (멈춤·제자리 회전·후진 없음), 옆 `tol_xy` 3 cm·각도 1°, 실패면 처음부터 한 번 더.
+D127 먼저 시작점으로 (go_area 와 같이): Nav2 도착이 천장으로 잰 시작점에서 앞 5 cm·뒤 30 cm·옆 10 cm(`stage_ahead`·`stage_behind`·`stage_lat`) 넘게
+벗어나면 ① 테이블 쪽이면 몸 방향 그대로 똑바로 천천히 뒤로(시작점 25 cm 뒤까지, 테이블 근처에서 제자리 회전 없음) ② 시작점을 향해 돌고 → 곧게 → 줄 방향
+③ 그 전 천장 방향은 버리고 다시 재서 한 번에 들어가기. 1.5 m(`stage_max`) 넘으면 실패 (Nav2 자리 확인). Nav2 opennav_docking 의 staging 과 같은 생각.
+`-p stop_at_start:=true` = 시작점까지만: 최종 자리(id10 보임)면 id10 줄 따라 똑바로 66.8 cm 뒤로 → 천장 id0 확인 → 섬 (go_area 자리 저장용,
+`save_area -p name:=assembly -p back:=0.15`). 카메라 검사는 첫 영상부터 셈 (켠 뒤 `cam_wait_sec` 8초까지 기다림, 새 노드가 서로 찾는 데 2초 넘게 걸려서).
 카메라 감시: `/camera/camera_info` 가 `cam_min_hz`(5)장/초보다 느리게 1초 넘으면 '📷' 로 멈춤 (0 이면 끔).
 라이다 파라미터: `scan_topic`(/scan_filtered), `base_frame`(base_link), `lidar_r_min`(0.30 m, 몸·전선 뺌), `scan_r`(1.0 m, D110: 1 m 밖 사람은 안 봄).
 

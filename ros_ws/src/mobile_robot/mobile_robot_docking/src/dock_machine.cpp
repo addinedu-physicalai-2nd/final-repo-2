@@ -598,6 +598,12 @@ void DockMachine::begin_run()
   mid_th_.clear();
   if (p_.repeat > 1) {say("🔁", fmt("%d/%d번째", run_, p_.repeat));}
   start_goal_.reset();
+  if (p_.stop_at_start && run_ == 1) {          // 시작점까지만 (D127): 먼저 최종 자리인지 id10 으로 봄
+    say("🔙", "시작점까지만: 최종 자리면 id10 으로 줄을 잡고 똑바로 뒤로 (id10 → 천장 id0)");
+    start_measure("table", p_.table_frames, 3.0, p_.table_settle);
+    s_ = S::UndockMeasure;
+    return;
+  }
   if (!p_.skip_align || run_ > 1) {
     if (p_.use_dock_server || !p_.has_start_ceiling) {
       say("🧭", "1/5 천장 마커로 시작점 정렬 (Nav2 도킹 서버)");
@@ -609,6 +615,7 @@ void DockMachine::begin_run()
     const int nf = p_.smooth_approach ? p_.ceil_frames : 15;
     say("🧭", fmt("1/5 천장 마커로 시작점 확인 (멈춘 채 %d장)", nf));
     align_try_ = 0;
+    stage_try_ = 0;
     start_measure("ceiling", nf, p_.smooth_approach ? 5.0 : 3.0);
     s_ = S::AlignMeasure;
     return;
@@ -862,6 +869,27 @@ void DockMachine::tick(const Input & in)
       start_goal_ = goal;
       const auto o = lane_offset(p, goal);
       if (p_.smooth_approach) {                  // 한 번에 들어가기 (D121): 방향이 크게 틀렸을 때만 제자리 회전, 나머진 가는 길이 맞춤
+        // 먼저 시작점으로 (D127): 시작점에서 멀면 (Nav2 도착 오차) 그 자리에서 바로 들어가지 않음
+        const double ahead = -o[0];              // + = 시작점보다 테이블 쪽
+        if (std::hypot(o[0], o[1]) > p_.stage_max) {
+          say("⛔", fmt("1/5 시작점에서: 앞뒤 %+.1f cm, 옆 %+.1f cm → 시작점에서 너무 멂 (%.1f m 넘음, Nav2 도착 자리 확인)",
+            ahead * 100, o[1] * 100, p_.stage_max));
+          end_run(false, "시작점에서 너무 멂");
+          return;
+        }
+        const double behind_tol = p_.stop_at_start ? p_.stage_ahead : p_.stage_behind;   // 시작점까지만이면 뒤도 5 cm
+        if (ahead > p_.stage_ahead || -ahead > behind_tol || std::fabs(o[1]) > p_.stage_lat) {
+          say("📏", fmt("1/5 시작점에서: 앞뒤 %+.1f cm, 옆 %+.1f cm, 방향 %+.1f° → 먼저 시작점으로%s", ahead * 100, o[1] * 100,
+            deg(o[2]), ahead > p_.stage_ahead ? " (테이블 쪽이라 똑바로 뒤로 먼저)" : ""));
+          if (stage_try_ >= p_.stage_tries) {
+            end_run(false, fmt("시작점에 못 맞춤 (%d번)", p_.stage_tries));
+            return;
+          }
+          ++stage_try_;
+          stage_step_ = 0;
+          s_ = S::Stage;
+          return;
+        }
         const bool turn = std::fabs(o[2]) > rad(p_.smooth_turn_deg) && align_try_ < 1;
         say("📏", fmt("1/5 시작점에서: 앞뒤 %+.1f cm, 옆 %+.1f cm, 방향 %+.1f°%s", -o[0] * 100, o[1] * 100, deg(o[2]),
           turn ? " → 방향이 커서 한 번 돌고 다시 잼" : ""));
@@ -873,6 +901,12 @@ void DockMachine::tick(const Input & in)
           align_side_ = false;
           align_along_ = false;
           align_step_ = 3;
+          return;
+        }
+        if (p_.stop_at_start) {                  // 시작점에서 서기 (D127): go_area 자리 저장용 — 들어가지 않고 성공으로 끝
+          say("🅿", fmt("시작점에 섬 (앞뒤 %+.1f cm, 옆 %+.1f cm, 방향 %+.1f°) → 들어가지 않고 끝 (stop_at_start)",
+            ahead * 100, o[1] * 100, deg(o[2])));
+          finish(true, "");
           return;
         }
         start_to_mid();
@@ -938,7 +972,85 @@ void DockMachine::tick(const Input & in)
           return;
         }
       }
+      if (p_.smooth_approach) {ceil_th_.clear();}   // 크게 돈 뒤엔 돌기 전 방향을 버림 (D127)
       start_measure("ceiling", p_.smooth_approach ? p_.ceil_frames : 15, p_.smooth_approach ? 5.0 : 3.0);
+      s_ = S::AlignMeasure;
+      return;
+    }
+    case S::UndockMeasure: {
+      if (!measure_result()) {                  // 최종 자리가 아님 → 천장으로 먼저 시작점으로
+        say("🔎", "id10 이 안 보임 (최종 자리 아님) → 천장으로 시작점 찾기");
+        align_try_ = 0;
+        stage_try_ = 0;
+        start_measure("ceiling", p_.ceil_frames, 5.0);
+        s_ = S::AlignMeasure;
+        return;
+      }
+      const SE2 p = pose();
+      fin_ = goal_from_marker(p, *measure_result(), p_.final_rec, c_.cam, cam_q_);
+      const auto o = lane_offset(p, fin_);
+      say("📏", fmt("최종 자리에서: 앞뒤 %+.1f mm, 옆 %+.1f mm, 각도 %+.2f° → 이 줄 따라 똑바로 %.1f cm 뒤로 (천천히)",
+        -o[0] * 1000, o[1] * 1000, deg(o[2]), p_.s_start * 100));
+      start_lane(fin_, false, p_.s_start, 1.3, 6.0, std::nullopt, c_.speed_enter);
+      s_ = S::UndockBack;
+      return;
+    }
+    case S::UndockBack:
+      start_measure("ceiling", p_.ceil_frames, 5.0);
+      s_ = S::UndockCeil;
+      return;
+    case S::UndockCeil: {
+      if (!measure_result()) {
+        say("⛔", "시작점에서 천장 id0 이 안 보임 → 저장하지 말 것 (천장 마커·조명 확인)");
+        finish(false, "시작점에서 천장 id0 이 안 보임");
+        return;
+      }
+      const SE2 p = pose();
+      const auto o = lane_offset(p, held_goal(p, *measure_result(), p_.start_ceiling, ceil_th_));
+      say("🅿", fmt("시작점에 섬 (천장 id0 으로 확인: 앞뒤 %+.1f cm, 옆 %+.1f cm, 방향 %+.1f°) → 이 자리를 저장", -o[0] * 100,
+        o[1] * 100, deg(o[2])));
+      finish(true, "");
+      return;
+    }
+    case S::Stage: {
+      // 먼저 시작점으로 (D127): ① 시작점보다 앞(테이블 쪽)이거나 바로 뒤면 몸 방향 그대로 똑바로 stage_back 뒤까지
+      // ② 시작점을 향해 돌고 → 곧게 → 줄 방향으로 돎 (D112 go_to 와 같음, 시작점 뒤라 테이블에서 떨어져 돎) ③ 천장 다시 재기
+      const SE2 & g = *start_goal_;
+      const SE2 p = pose();
+      const auto o = lane_offset(p, g);          // o[0] + = 시작점 뒤
+      if (stage_step_ == 0) {
+        stage_step_ = 1;
+        if (o[0] < 0.6 * p_.stage_back) {
+          say("↩", fmt("똑바로 뒤로 %.0f cm (시작점 %.0f cm 뒤까지)", (p_.stage_back - o[0]) * 100, p_.stage_back * 100));
+          start_lane(p, false, p_.stage_back - o[0], 1.6, 0.0, std::nullopt, c_.speed_enter);   // 테이블 밑일 수 있어 천천히 (들어가는 속도)
+          return;
+        }
+      }
+      if (stage_step_ == 1) {
+        if (std::fabs(o[1]) > 0.5 * p_.stage_lat || o[0] > (p_.stop_at_start ? p_.stage_ahead : p_.stage_behind)) {
+          stage_h_ = std::atan2(g.y - p.y, g.x - p.x);
+          stage_step_ = 2;
+          start_turn(stage_h_);
+          return;
+        }
+        stage_step_ = 3;
+      }
+      if (stage_step_ == 2) {
+        stage_step_ = 3;
+        start_lane(se2(g.x, g.y, stage_h_), true, 0.0, 1.6, 0.0, std::nullopt, c_.speed_far);
+        return;
+      }
+      if (stage_step_ == 3) {
+        stage_step_ = 4;
+        if (std::fabs(wrap(p.th - g.th)) > rad(0.5)) {
+          start_turn(g.th);
+          return;
+        }
+      }
+      // 움직이기 전(크게 틀어진 채) 잰 천장 방향은 버림 (D127, 12-16 14:01 실기: +19.6° 틀어진 채 잰 방향이 평균에 섞여
+      // 옆 −31.8 → +17.7 cm 로 넘어가고 들어가다 끝에서 id10 놓침). 줄 방향으로 선 뒤 잰 것만으로 방향 고정 + 돈 만큼 쌓인 odom 오차도 끊음
+      ceil_th_.clear();
+      start_measure("ceiling", p_.ceil_frames, 5.0);
       s_ = S::AlignMeasure;
       return;
     }
@@ -1138,6 +1250,7 @@ void DockMachine::tick(const Input & in)
       return;
     case S::RetryBack:
       align_try_ = 0;
+      stage_try_ = 0;
       start_measure("ceiling", p_.ceil_frames, 5.0);
       s_ = S::AlignMeasure;
       return;

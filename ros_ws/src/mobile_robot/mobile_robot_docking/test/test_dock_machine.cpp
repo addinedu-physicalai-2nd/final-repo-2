@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -1108,4 +1109,126 @@ TEST(Smooth, NoJoltWhenSlowingAndLearnsSideBias)
   std::printf(" / 배운 치우침 %+.1f mm, 한 틱 최대 감속 %.1f mm/s\n", *m.bias_result() * 1000, worst * 1000);
   EXPECT_NEAR(std::fabs(*m.bias_result()), 0.027, 0.012);   // 천장 줄 어긋남(2.7 cm)을 배움
   for (const auto & r : m.all_results()) {EXPECT_LT(std::fabs(r.lat_mm), 30.0);}
+}
+
+
+// ---------------- D127: Nav2 가 시작점에서 멀리 내려 줘도 (먼저 시작점으로 → 한 번에 들어가기) ----------------
+namespace
+{
+struct StageCase {double ahead, lat, yaw_deg;};
+// 시작점(가르친 자리) 기준: ahead + = 테이블 쪽(앞), lat + = 왼쪽
+md::DockMachine * run_stage(Sim & sim, const md::TeachResult &, md::DockParams & p, std::unique_ptr<md::DockMachine> & hold)
+{
+  p.smooth_approach = true;
+  p.tol_xy = 0.03;
+  hold = std::make_unique<md::DockMachine>(common(0.03), p, sim.logger());
+  sim.run(*hold, 600.0);
+  return hold.get();
+}
+}  // namespace
+
+TEST(Stage, FarFromStartStillDocks)
+{
+  // 12-16 실기: go_area(Nav2) 도착 자리가 시작점에서 −71.9 cm·옆 −11.8 cm·−6.0° → '최종에서 id10 안 보임',
+  //             +51.5 cm(시작점보다 테이블 쪽)·옆 +19.1 cm·+4.3° → '중간점 근처에서 id10 안 잡힘'
+  const auto t = teach();
+  for (const StageCase c : {StageCase{-0.719, -0.118, -6.0}, StageCase{0.515, 0.191, 4.3}, StageCase{0.20, -0.12, 0.0},
+         StageCase{-0.40, 0.15, 8.0}}) {
+    Sim sim(md::se2(-t.s_start + c.ahead, c.lat, c.yaw_deg * kPi / 180));
+    auto p = dock_params(t, 1, false);
+    std::unique_ptr<md::DockMachine> hold;
+    auto * m = run_stage(sim, t, p, hold);
+    if (!m->ok()) {sim.dump();}
+    ASSERT_TRUE(m->ok()) << m->why() << " ahead " << c.ahead << " lat " << c.lat;
+    EXPECT_TRUE(sim.logged("먼저 시작점으로")) << c.ahead;
+    EXPECT_LT(std::fabs(sim.world.pose.th * 180 / kPi - 0.2), 1.0) << c.ahead;   // 각도 ±1°
+    EXPECT_LT(std::fabs(sim.world.pose.y + 0.001), 0.03) << c.ahead;            // 옆 ±3 cm
+    std::printf("    시작점에서 %+.0f cm·옆 %+.0f cm·%+.1f° → %.0f초, 실제 옆 %+.1f mm·각도 %+.2f°\n", c.ahead * 100, c.lat * 100,
+      c.yaw_deg, m->all_results()[0].sec, (sim.world.pose.y + 0.001) * 1000, sim.world.pose.th * 180 / kPi - 0.2);
+  }
+}
+
+TEST(Stage, AheadOfStartBacksOutStraightBeforeTurning)
+{
+  // 시작점보다 테이블 쪽이면 테이블 밑일 수 있음 → 몸 방향 그대로 똑바로 뒤로 빠진 뒤에만 돎 (테이블 근처에서 제자리 회전 금지)
+  const auto t = teach();
+  Sim sim(md::se2(-t.s_start + 0.515, 0.191, 4.3 * kPi / 180));
+  auto p = dock_params(t, 1, false);
+  std::unique_ptr<md::DockMachine> hold;
+  auto * m = run_stage(sim, t, p, hold);
+  ASSERT_TRUE(m->ok()) << m->why();
+  // 처음 돌기(제자리, |v|<1 mm/s·|w|>0.05) 전에 이미 시작점 뒤에 있었어야 함
+  for (size_t i = 0; i < sim.cmds.size(); ++i) {
+    if (std::fabs(sim.cmds[i][1]) < 0.001 && std::fabs(sim.cmds[i][2]) > 0.05) {
+      double x_at = 0;
+      for (const auto & h : sim.true_hist) {if (h.first <= sim.cmds[i][0]) {x_at = h.second.x;}}
+      EXPECT_LT(x_at, -t.s_start + 0.01) << "시작점보다 앞에서 제자리 회전 (t " << sim.cmds[i][0] << ")";
+      break;
+    }
+  }
+}
+
+TEST(Stage, NearStartKeepsOneContinuousMotion)
+{
+  // 평소(시작점 근처, 옆 4 cm·4°)엔 먼저 가기 없이 예전처럼 한 번에 (D121 그대로)
+  const auto t = teach();
+  Sim sim(md::se2(-t.s_start, 0.04, 4.0 * kPi / 180));
+  auto p = dock_params(t, 1, false);
+  std::unique_ptr<md::DockMachine> hold;
+  auto * m = run_stage(sim, t, p, hold);
+  ASSERT_TRUE(m->ok()) << m->why();
+  EXPECT_FALSE(sim.logged("먼저 시작점으로"));
+}
+
+TEST(Stage, TooFarGivesUp)
+{
+  // 1.5 m 넘게 떨어지면 도킹으로 메우지 않고 실패 (Nav2 다시 보내기는 위쪽 go_area 몫)
+  const auto t = teach();
+  Sim sim(md::se2(-t.s_start - 1.6, 0.0, 0.0));
+  auto p = dock_params(t, 1, false);
+  std::unique_ptr<md::DockMachine> hold;
+  auto * m = run_stage(sim, t, p, hold);
+  EXPECT_FALSE(m->ok());
+  EXPECT_TRUE(sim.logged("시작점에서 너무 멂"));
+}
+
+TEST(Stage, StopAtStartEndsAtTaughtStart)
+{
+  // go_area 자리 저장용 (D127): 테이블 쪽·옆으로 벗어난 데서 시작점까지만 가서 섬 → 그 자리를 save_area 로 저장
+  const auto t = teach();
+  for (const StageCase c : {StageCase{0.66, 0.05, 2.0}, StageCase{-0.01, 0.287, 10.4}}) {
+    Sim sim(md::se2(-t.s_start + c.ahead, c.lat, c.yaw_deg * kPi / 180));
+    auto p = dock_params(t, 1, false);
+    p.stop_at_start = true;
+    std::unique_ptr<md::DockMachine> hold;
+    auto * m = run_stage(sim, t, p, hold);
+    if (!m->ok()) {sim.dump();}
+    ASSERT_TRUE(m->ok()) << m->why();
+    EXPECT_TRUE(sim.logged("시작점에 섬"));
+    EXPECT_LT(std::hypot(sim.world.pose.x + t.s_start, sim.world.pose.y), 0.06) << c.ahead;   // 시작점 6 cm 안
+    EXPECT_LT(std::fabs(sim.world.pose.th * 180 / kPi), 1.5) << c.ahead;
+    std::printf("    시작점까지만: %+.0f cm·옆 %+.0f cm → 시작점에서 %.1f cm·%+.2f°\n", c.ahead * 100, c.lat * 100,
+      100 * std::hypot(sim.world.pose.x + t.s_start, sim.world.pose.y), sim.world.pose.th * 180 / kPi);
+  }
+}
+
+TEST(Stage, StopAtStartFromFinalBacksStraightAlongId10Line)
+{
+  // 사용자 (12-16 13:34): 최종 자리(id10 보임)에서 똑바로 뒤로 빼 천장 id0 이 보이는 시작점까지 → 거기를 assembly 로 저장
+  const auto t = teach();
+  Sim sim(md::se2(0.004, -0.003, 0.4 * kPi / 180));     // 도킹 끝난 자리
+  auto p = dock_params(t, 1, false);
+  p.stop_at_start = true;
+  std::unique_ptr<md::DockMachine> hold;
+  auto * m = run_stage(sim, t, p, hold);
+  if (!m->ok()) {sim.dump();}
+  ASSERT_TRUE(m->ok()) << m->why();
+  EXPECT_TRUE(sim.logged("이 줄 따라 똑바로"));
+  EXPECT_TRUE(sim.logged("시작점에 섬"));
+  EXPECT_FALSE(sim.logged("먼저 시작점으로"));            // 천장 돌아가기 없이 id10 줄로만
+  const auto mo = motion_between(sim, 0.0, 1e9);
+  EXPECT_EQ(mo.pivots, 0);                                 // 제자리 회전 없음
+  EXPECT_LT(std::hypot(sim.world.pose.x + t.s_start, sim.world.pose.y), 0.02);
+  std::printf("    최종 → 시작점: %.1f cm 차이·%+.2f°\n", 100 * std::hypot(sim.world.pose.x + t.s_start, sim.world.pose.y),
+    sim.world.pose.th * 180 / kPi);
 }

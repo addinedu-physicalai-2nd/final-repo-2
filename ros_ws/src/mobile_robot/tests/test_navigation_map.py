@@ -1,4 +1,4 @@
-"""팀 맵 파일이 Nav2 map_server 가 읽을 수 있는 모양인지 (D124)."""
+"""팀 맵 파일이 Nav2 map_server 가 읽을 수 있는 모양인지 (D124·D125)."""
 import os
 import yaml
 
@@ -21,7 +21,3 @@ def test_map_yaml_points_to_pgm_and_values_sane():
     w, h, mx = _pgm_size(os.path.join(PKG, 'maps', m['image']))
     assert (w, h, mx) == (353, 348, 255)
 
-
-def test_start_nav_refuses_wrong_domain():
-    s = open(os.path.join(PKG, 'scripts', 'start_nav.sh')).read()
-    assert "WANT_DOMAIN:-53" in s

@@ -336,6 +336,15 @@ struct DockParams
   int ceil_frames{30};
   double smooth_turn_deg{15.0}, smooth_k_lat{4.0}, finish_turn_min_deg{0.7};
   int smooth_tries{2};       // 최종에서 옆이 맞으면 이 각까지 제자리 회전으로 마무리 (D118)
+  // 먼저 시작점으로 (D127): Nav2(go_area) 도착은 지도 위치(amcl) 오차만큼 시작점에서 벗어남 (12-16 실기 −72 cm·+52 cm, 옆 12~19 cm).
+  // 한 번에 들어가기는 시작점 근처(옆 4~10 cm)를 가정 → 천장으로 잰 시작점에서 이만큼 넘게 벗어나면 먼저 시작점으로 간 뒤 다시 잼.
+  // 시작점보다 테이블 쪽이면 테이블 밑일 수 있어 몸 방향 그대로 똑바로 stage_back 뒤까지 빠진 뒤에만 돎 (Nav2 opennav_docking 의
+  // staging pose 와 같은 생각: 지도로는 대충, 마지막은 표식 기준으로)
+  double stage_ahead{0.05}, stage_behind{0.30}, stage_lat{0.10}, stage_back{0.25}, stage_max{1.5};
+  int stage_tries{2};
+  // 시작점까지만 (D127, save_area 로 go_area 자리를 저장할 때): 최종 자리(id10 보임)면 id10 으로 줄을 잡고 그 줄 따라 똑바로
+  // 천천히 s_start 만큼 뒤로 → 천장 id0 로 확인하고 섬 (가르치기 후진과 같은 길). id10 이 안 보이면 천장으로 먼저 시작점으로
+  bool stop_at_start{false};
   double bias_gain{0.3};     // 줄 치우침 학습 반영 비율 (D123: 0.6 은 판마다 ±14 mm 우연 오차까지 따라가 -50→-39→-53 mm 로 출렁임)
   double table_settle{0.15};
   // 반복 측정 중 '목표 밖'(위치는 잼)이면 기록만 하고 다음 판 계속 (D111). 마커를 못 본 실패는 위치를 몰라 멈춤
@@ -377,7 +386,7 @@ protected:
   void tick(const Input & in) override;
 
 private:
-  enum class S {Ready, Align, AlignMeasure, AlignMove, ToMid, Seek, MidMeasure, MidFix, Calib, Enter, FinMeasure, Retreat, FinishTurn,
+  enum class S {Ready, UndockMeasure, UndockBack, UndockCeil, Align, AlignMeasure, AlignMove, Stage, ToMid, Seek, MidMeasure, MidFix, Calib, Enter, FinMeasure, Retreat, FinishTurn,
     FinishAlong, RetryBack,
     Verify, VerifyLidar, Undock, Pause, Done};
   void on_abort(const std::string & why) override;
@@ -423,6 +432,8 @@ private:
   bool verify_good_{false};
   std::optional<SE2> start_goal_;     // 천장으로 잰 시작점 (odom). 있으면 중간점까지 이 줄로
   int align_try_{0}, align_step_{0};
+  int stage_try_{0}, stage_step_{0};   // 먼저 시작점으로 (D127)
+  double stage_h_{0};
   bool align_turn_{false}, align_side_{false}, align_along_{false}, align_fwd_{true};
   ScanRef lidar_ref_;
   bool has_lidar_ref_{false};

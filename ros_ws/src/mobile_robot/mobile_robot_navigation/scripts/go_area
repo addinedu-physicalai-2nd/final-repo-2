@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""go_area 시험 실행 (D125): 지금 자리 → (경로가 node5·6 부근이면 찍고) → 자리 → dock 이 있는 자리면 도킹까지.
+  ros2 run mobile_robot_navigation go_area --ros-args -p area:=assembly
+  ros2 run mobile_robot_navigation go_area --ros-args -p area:=assembly -p dock:=false   # 도킹 없이 Nav2 만
+먼저: navigation.launch (twist_mux 와 같이면 cmd_vel_out:=/cmd_vel_nav), 도킹하는 자리면 docking.launch (mux:=true, 팔 없이).
+판단은 route_core (ROS 없음). 나중에 mobile_robot_link 의 go_area 가 같은 순서를 부름 (끝 = SUCCEEDED, 도킹 자리는 도킹 완료).
+Ctrl+C = Nav2 목표 취소 / 도킹 중이면 도킹 노드에 Ctrl+C 를 넘김 (도킹 노드가 바퀴 0 을 보내고 끝냄).
+"""
+import os
+import signal
+import subprocess
+import sys
+import time
+
+import rclpy
+from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import ComputePathToPose, NavigateThroughPoses, NavigateToPose
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
+
+from mobile_robot_navigation import route_core as rc
+
+
+def say(icon, text):
+    print(time.strftime('%H:%M:%S'), icon, text, flush=True)
+
+
+class GoArea(Node):
+    def __init__(self):
+        super().__init__('go_area')
+        share = get_package_share_directory('mobile_robot_navigation')
+        self.area = self.declare_parameter('area', '').value
+        self.file = self.declare_parameter('areas_file', os.path.join(share, 'config', 'areas.yaml')).value
+        self.radius = self.declare_parameter('via_radius', 1.5).value      # 경로가 이 안으로 지나가면 경유점을 넣음
+        self.pass_r = self.declare_parameter('pass_radius', 0.3).value     # 경유점에 이만큼 다가가야 '지남' (Nav2 기본 0.7)
+        self.skip = self.declare_parameter('via_skip', 0.6).value
+        self.dock = self.declare_parameter('dock', True).value
+        self.dock_args = self.declare_parameter('dock_args', 'need_arm:=false').value
+        self.plan_ac = ActionClient(self, ComputePathToPose, 'compute_path_to_pose')
+        self.to_ac = ActionClient(self, NavigateToPose, 'navigate_to_pose')
+        self.thru_ac = ActionClient(self, NavigateThroughPoses, 'navigate_through_poses')
+        self.gh = None
+        self.child = None
+
+    def pose(self, x, y, yaw):
+        p = PoseStamped()
+        p.header.frame_id = 'map'
+        p.header.stamp = self.get_clock().now().to_msg()
+        p.pose.position.x, p.pose.position.y = float(x), float(y)
+        p.pose.orientation.z, p.pose.orientation.w = rc.yaw_to_quat(yaw)
+        return p
+
+    def wait(self, fut, timeout=None):
+        t0 = time.monotonic()
+        while rclpy.ok() and not fut.done():
+            rclpy.spin_once(self, timeout_sec=0.1)
+            if timeout and time.monotonic() - t0 > timeout:
+                return None
+        return fut.result()
+
+    def run(self):
+        goals, vias = rc.split_areas(rc.load_areas(self.file))
+        if self.area not in goals:
+            say('⛔', f"모르는 자리 '{self.area}' (있는 것: {', '.join(goals)})")
+            return 2
+        g = goals[self.area]
+        for ac, name in ((self.plan_ac, '경로 계획'), (self.to_ac, 'navigate_to_pose'), (self.thru_ac, 'navigate_through_poses')):
+            if not ac.wait_for_server(timeout_sec=10.0):
+                say('⛔', f'Nav2 {name} 서버 없음: navigation.launch 를 켰는지')
+                return 1
+        # 1) 지금 자리에서 경로 한 번 → 경유점 고르기
+        req = ComputePathToPose.Goal()
+        req.goal = self.pose(g['x'], g['y'], g['yaw'])
+        req.use_start = False
+        h = self.wait(self.plan_ac.send_goal_async(req), 10.0)
+        if not h or not h.accepted:
+            say('⛔', '경로 계획 요청이 거절됨')
+            return 1
+        res = self.wait(h.get_result_async(), 15.0)
+        if not res or res.status != GoalStatus.STATUS_SUCCEEDED or not res.result.path.poses:
+            say('⛔', f'경로를 못 찾음 ({self.area}) — RViz 에서 위치(2D Pose Estimate)를 찍었는지')
+            return 1
+        path = [(p.pose.position.x, p.pose.position.y) for p in res.result.path.poses]
+        names = rc.pick_vias(path, vias, path[0], self.radius, self.skip, (g['x'], g['y']))
+        say('🧭', ' → '.join(['지금'] + names + [self.area]) + f'  (경로 {len(path)}점)')
+        # 2) 가기 (경유점이 있으면 서지 않고 지나감)
+        if names:
+            goal = NavigateThroughPoses.Goal()
+            goal.poses = [self.pose(*p) for p in rc.through_poses(names, vias, g)]
+            goal.behavior_tree = self.through_bt()
+            ac = self.thru_ac
+        else:
+            goal = NavigateToPose.Goal()
+            goal.pose = self.pose(g['x'], g['y'], g['yaw'])
+            ac = self.to_ac
+        last = [0.0]
+
+        def fb(m):
+            if time.monotonic() - last[0] > 3.0:
+                last[0] = time.monotonic()
+                say('🚗', f'남은 {m.feedback.distance_remaining:.1f} m')
+        self.gh = self.wait(ac.send_goal_async(goal, feedback_callback=fb), 10.0)
+        if not self.gh or not self.gh.accepted:
+            say('⛔', 'Nav2 가 목표를 거절함')
+            return 1
+        t0 = time.monotonic()
+        res = self.wait(self.gh.get_result_async())
+        self.gh = None
+        if not res or res.status != GoalStatus.STATUS_SUCCEEDED:
+            say('⛔', f'Nav2 실패 (상태 {res.status if res else "?"}) — 터미널의 Nav2 경고 확인')
+            return 1
+        say('✅', f'{self.area} 도착 ({time.monotonic() - t0:.0f}초)')
+        # 3) 도킹 자리면 도킹 (도킹 노드 결과 = 종료 코드 0)
+        if not (self.dock and g.get('dock')):
+            return 0
+        exe = os.path.join(get_package_prefix('mobile_robot_docking'), 'lib', 'mobile_robot_docking', 'dock_' + g['dock'])
+        cmd = [exe, '--ros-args']   # ros2 run 을 거치지 않음 (Ctrl+C 가 도킹 노드에 바로 가게)
+        for a in self.dock_args.split():
+            cmd += ['-p', a]
+        say('🔌', '도킹 시작: dock_' + g['dock'] + ' ' + ' '.join(cmd[1:]))
+        self.child = subprocess.Popen(cmd)
+        code = self.child.wait()
+        self.child = None
+        say('✅' if code == 0 else '⛔', f'도킹 {"완료" if code == 0 else "실패 (종료 코드 %d)" % code} → go_area {"SUCCEEDED" if code == 0 else "FAILED"}')
+        return 0 if code == 0 else 1
+
+    def through_bt(self):
+        """설치된 Nav2 기본 BT 에서 '지남' 반경만 pass_radius 로 바꾼 파일 (~/.ros/go_area_through_poses.xml)"""
+        src = os.path.join(get_package_share_directory('nav2_bt_navigator'), 'behavior_trees',
+                           'navigate_through_poses_w_replanning_and_recovery.xml')
+        dst = os.path.join(os.path.expanduser('~/.ros'), 'go_area_through_poses.xml')
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(src) as f, open(dst, 'w') as o:
+            o.write(rc.bt_with_pass_radius(f.read(), self.pass_r))
+        return dst
+
+    def stop(self):
+        if self.child and self.child.poll() is None:
+            say('🛑', '도킹 노드에 Ctrl+C')
+            self.child.send_signal(signal.SIGINT)
+            try:
+                self.child.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                self.child.kill()
+        if self.gh:
+            say('🛑', 'Nav2 목표 취소')
+            self.wait(self.gh.cancel_goal_async(), 3.0)
+
+
+def main():
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl+C 를 직접 받아 Nav2 목표를 취소한 뒤 끔
+    n = GoArea()
+    code = 1
+    try:
+        code = n.run()
+    except KeyboardInterrupt:
+        n.stop()
+        code = 130
+    finally:
+        n.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+    sys.exit(code)
+
+
+if __name__ == '__main__':
+    main()

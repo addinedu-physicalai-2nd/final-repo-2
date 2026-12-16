@@ -138,7 +138,11 @@ public:
     const auto cam_info_topic = declare_parameter<std::string>("cam_info_topic", "/camera/camera_info");
     t_cam_sub_ = steady_now();
     sub_cam_ = create_subscription<sensor_msgs::msg::CameraInfo>(cam_info_topic, rclcpp::SensorDataQoS(),
-        [this](sensor_msgs::msg::CameraInfo::ConstSharedPtr) {cam_rx_.push_back(steady_now());});
+        [this](sensor_msgs::msg::CameraInfo::ConstSharedPtr) {
+          cam_rx_.push_back(steady_now());
+          if (t_cam_first_ < 0) {t_cam_first_ = cam_rx_.back();}
+        });
+    cam_wait_ = declare_parameter<double>("cam_wait_sec", 8.0);   // 켠 뒤 첫 영상을 기다리는 한도 (D126)
     sub_arm_ = create_subscription<std_msgs::msg::String>("/arm/state", 10,
         [this](std_msgs::msg::String::ConstSharedPtr m) {in_.arm = m->data;});
     pub_cmd_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel_dock", 10);
@@ -219,8 +223,13 @@ protected:
   {
     in_.now = steady_now();
     while (!cam_rx_.empty() && cam_rx_.front() < in_.now - 2.0) {cam_rx_.pop_front();}
-    // 켠 뒤 2초는 셀 수가 모자라 모름(-1)
-    in_.cam_hz = in_.now - t_cam_sub_ < 2.0 ? -1.0 : static_cast<double>(cam_rx_.size()) / 2.0;
+    // 첫 영상이 온 뒤 2초는 셀 수가 모자라 모름(-1). 첫 영상은 cam_wait_ 초까지 기다리고, 그래도 없으면 0 (= 멈춤).
+    // D126: 켠 순간부터 2초만 기다리면, 노드끼리 서로 찾는 시간(12-16 실기 2초 넘음)에 걸려 카메라가 멀쩡한데 멈춤
+    if (t_cam_first_ < 0) {
+      in_.cam_hz = in_.now - t_cam_sub_ < cam_wait_ ? -1.0 : 0.0;
+    } else {
+      in_.cam_hz = in_.now - t_cam_first_ < 2.0 ? -1.0 : static_cast<double>(cam_rx_.size()) / 2.0;
+    }
     const Output o = machine()->step(in_);
     in_.table.clear();
     in_.ceiling.clear();
@@ -248,6 +257,8 @@ protected:
   rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr sub_cam_;
   std::deque<double> cam_rx_;
   double t_cam_sub_{0};
+  double t_cam_first_{-1};   // 첫 camera_info 를 받은 시각 (-1 = 아직)
+  double cam_wait_{8.0};
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr pub_cmd_;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr pub_det_;
   rclcpp::TimerBase::SharedPtr timer_;

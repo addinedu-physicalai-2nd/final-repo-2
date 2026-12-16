@@ -1584,3 +1584,42 @@ flowchart TB
 - 도착 오차 10 cm 는 도킹 시작점 오차로 충분 (12-15 20:37 실기: 시작점 옆 4~10 cm 어긋나도 천장 마커로 다시 잡음) → go_area = Nav2 로 시작점 → 도킹.
 - 구역 이름(openarm_l·openarm_r·대기(충전) 도킹)은 팀원이 정하면 맞춤. 실기 확인 전.
 - 시험: 가짜 원본으로 수정본 스크립트 (바뀐 줄·중복 거부), 도메인 60 거부, pytest 맵 2개.
+
+## D125 (12-16 09:50~14:10) Nav2 를 실무 방식으로 + go_area (경유점·도킹까지) — 실기로 Nav2 → 도킹 → SUCCEEDED
+- 설정 파일을 패키지에 (`params/nav2_params_vic1.yaml`, launch 기본값): 제조사 원본 + 팀원 3가지(ObstacleFootprint·도착 오차 0.10) — make_nav2_safe.sh·start_nav.sh 지움.
+  시험이 '정한 곳 말고 바뀐 값' 을 막음 (원본과 YAML 비교).
+- 부드럽게·1.5배 (사용자): 제조사 bringup_launch 기본(composition)은 controller 가 /cmd_vel 로 바로 보내 **velocity_smoother 가 빠져 있었음**
+  (출발·멈춤이 툭툭), 다른 쪽(use_composition False)은 수명 관리자 이름이 둘 다 lifecycle_manager_navigation 으로 겹침 →
+  우리 launch 가 Nav2 노드를 직접 켬 (Nav2 공식 navigation_launch 와 같은 연결): controller·behavior → /cmd_vel_nav_raw → smoother → cmd_vel_out
+  (기본 /cmd_vel, twist_mux 와 같이면 /cmd_vel_nav). 최고 0.15 → 0.225 m/s, 가속 0.3·감속 0.4 m/s², 회전 0.8 rad/s², OPEN_LOOP.
+- go_area (`scripts/go_area`, 판단은 ROS 없는 `route_core.py`): 경로를 한 번 받아 경유점(node5·6, 좁은 문·U턴 앞)에서 1.5 m 안으로 지나가면 경로 순서대로 넣어
+  NavigateThroughPoses. Nav2 기본 BT 는 경유점 0.7 m 안이면 '지남' → 모서리를 자름 → 설치된 BT 에서 RemovePassedGoals radius 만 0.3 m 로 바꿔 넘김.
+  dock 이 있는 자리(assembly)는 도착 뒤 dock_assembly, 그 종료 코드 = 결과 (나중에 link 의 SUCCEEDED). 팀 맵으로 경로를 흉내 내 home↔workspace = node5→node6 확인.
+- 자리 (`config/areas.yaml`): 팀원 좌표, openarm_l·r 은 벽에서 몸 20 cm 띄움 → 12-16 팀 결정으로 오픈암 자리 하나(`openarm`, 임시).
+  assembly = 도킹 시작점(천장 측정)에서 15 cm 뒤 = Nav2 대기 자리. `save_area`(로봇 자리 2초 평균, 움직이면 안 저장, `back`), `localize`(돌며 amcl 모으기).
+- 실기 (14:08~14:09): home → assembly Nav2 15초 → 도착이 시작점 뒤 30·옆 12 cm·8.2° → 먼저 시작점으로(D127) 14초 → 한 번에 → **앞뒤 −0.2·옆 +1.8 mm·−0.02°**, 28초.
+- 남은 것: Nav2 도착 오차 (amcl, D126), go_area 를 link 에 연결 (main_service TaskCommand), 오픈암 도킹.
+- 시험: pytest 310, C++ 42 (gtest, 노트북 밖에서도 빌드해 확인).
+
+## D126 (12-16 11:20~14:05) 와이파이 TF 끊김 → 로봇 안은 유선 + 바퀴 사이 거리 0.475 → 0.505
+- 11:20 실기: go_area 가 Nav2 'Transform data too old (map→odom)' 로 실패. 재 보니 시계 차 0.035초·라이다 0.137초·odom 0.065초로 평균은 정상인데
+  TF 전체 최대 늦음 1.77·2.31초 (와이파이로 빅핑키 TF 가 가끔 몰려 옴, D102 와 같은 계열) → amcl 이 스캔을 버림 → map→odom 이 1.2초 넘게 안 바뀜.
+- 실무: 로봇 안 컴퓨터끼리는 유선, 밖은 와이파이. 노트북 eno1 192.168.100.1 ↔ 빅핑키 eth0 .2 (게이트웨이 없음), 빅핑키 Fast DDS 를 랜으로만
+  (interfaceWhiteList + ignore_non_matching_locators + netmask_filter — 처음엔 노트북 와이파이 주소로도 똑같이 보내 랜 610·와이파이 609 KB → 4 KB).
+  ping 0.23 ms, 라이다 흔들림 0.017 → 0.001초. 빅핑키 .bashrc 가 선이 있으면 랜, 없으면 와이파이 (hardware/vic1). amcl transform_tolerance 2.0 은 와이파이용으로 남김.
+- 바퀴 거리: Nav2 한 바퀴(odom 360°) 가 실제 338° (도킹 시작에서 +22.3°), amcl 이 돌수록 흔들림이 커짐 → 빅핑키 WHEEL_BASE 0.475 를 실제 회전으로
+  잰 0.505 로 (도킹 id10 회전 보정 ×0.94, D113·D114 / UMBmark). 도킹 쪽 보정 파일은 뺌 (두 번 고치지 않게). 14:04·14:09 도킹 0.6·0.2 mm 로 확인.
+- 남은 것: 2D Pose Estimate 뒤 돌기(localize)로도 amcl 이 안 모임 (±33 → ±41 cm) — 라이다로 못 고치는 상태, 원인 미확정 (맵·스캔 버림). 카메라 늦음 0.4~1초 (어제 0.3 아래).
+
+## D127 (12-16 12:50~14:07) 도킹이 시작점을 스스로 맞춤 (먼저 시작점으로 · 시작점까지만 · 방향 다시 재기 · 카메라 기다림)
+- 12:47·12:54 실기: Nav2 도착이 시작점에서 −72 / +52 cm (테이블 쪽), 옆 12~19 cm → 한 번에 들어가기(D121, 시작점 근처 가정)가 '최종에서 id10 안 보임',
+  '중간점 근처에서 id10 안 잡힘'. 가짜 로봇에 그대로 넣으니 실기와 같은 줄로 실패 (재현).
+- 고침 (Nav2 opennav_docking 의 staging 과 같은 생각: 지도로는 대충, 마지막은 표식): 천장으로 잰 시작점에서 앞 5·뒤 30·옆 10 cm 넘으면
+  ① 테이블 쪽이면 몸 방향 그대로 똑바로 천천히 뒤로 (테이블 근처 제자리 회전 금지, 시험으로 확인) ② 시작점을 향해 돌고·곧게·돌기 ③ 다시 재기. 1.5 m 넘으면 실패.
+  실기 13:20 (−66 cm) · 13:25 (+32 cm, 테이블 쪽) · 13:29 (옆 +29 cm·10°) 모두 성공 (옆 27·−19·−7 mm).
+- 14:01 실패: +19.6° 틀어진 채 잰 천장 방향이 그 판의 방향 평균(D114)에 섞여 시작점 가기가 옆으로 50 cm 넘어가고 끝에서 id10 놓침 →
+  움직인 뒤엔 그 전 방향을 버리고 줄 방향으로 서서 잰 것만 (14:09 성공 −0.2/+1.8 mm).
+- `stop_at_start` (사용자): 최종 자리에서 id10 줄 따라 똑바로 66.8 cm 뒤로 → 천장 id0 확인 → 섬 → save_area 로 go_area 자리 저장. (처음엔 천장부터 보게 짜서
+  사용자 지적 — 최종 자리에선 id10 이 정답)
+- 카메라 검사 (D111) 는 켠 순간부터 2초만 기다려, 새 노드가 서로 찾는 데 2초 넘게 걸리면 멀쩡한 카메라에서 '0장/초' 로 멈춤 → 첫 영상부터 셈, 최대 8초.
+- 시험: C++ 42 (Stage 6개 추가).

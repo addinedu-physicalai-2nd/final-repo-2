@@ -101,6 +101,7 @@ flowchart LR
 |---|---|---|---|---|
 | `/cmd_vel_teleop` | Twist | 키보드 등 → twist_mux | 수동 조작 (우선순위 100) | 🟢 |
 | `/cmd_vel_nav` | Twist | Nav2 → twist_mux | 지도 이동 (우선순위 10, Nav2 출력을 여기로) | 🟢 |
+| `/cmd_vel_nav_raw` | Twist | Nav2 controller·behavior → velocity_smoother | Nav2 안쪽 (다듬기 전). 밖에서 쓰지 말 것 — 다듬은 출력은 `/cmd_vel` 또는 `/cmd_vel_nav` (navigation.launch `cmd_vel_out`, 12-16 D125) | 🟡 |
 | `/cmd_vel_brake` | Twist | wheel_guard → twist_mux | 잠기는 순간 0 (255, **다른 노드 사용 금지**) | 🔴 |
 | `/wheel_lock/stop`, `/wheel_lock/arm_moving`, `/wheel_lock/arm_busy` | Bool | wheel_guard → twist_mux | 잠금 (20Hz, 끊기면 잠긴 것으로) | 🔴 |
 | `/cmd_vel_mux/active` | String | wheel_guard → mission_node | `"통과입력 막힌이유"` 예: `"mission arm_moving(follow)"` | 🟢 |

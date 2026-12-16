@@ -56,6 +56,14 @@ public:
     p.live_approach = declare_parameter<bool>("live_approach", p.live_approach);
     p.smooth_approach = declare_parameter<bool>("smooth_approach", p.smooth_approach);   // D121 한 번에 들어가기 (false = D120)
     p.live_max_lat = declare_parameter<double>("live_max_lat", p.live_max_lat);
+    // D127 먼저 시작점으로: Nav2 도착 자리가 시작점에서 앞 5 cm·뒤 30 cm·옆 10 cm 넘게 벗어나면 먼저 시작점으로 (1.5 m 넘으면 실패)
+    p.stage_ahead = declare_parameter<double>("stage_ahead", p.stage_ahead);
+    p.stage_behind = declare_parameter<double>("stage_behind", p.stage_behind);
+    p.stage_lat = declare_parameter<double>("stage_lat", p.stage_lat);
+    p.stage_back = declare_parameter<double>("stage_back", p.stage_back);
+    p.stage_max = declare_parameter<double>("stage_max", p.stage_max);
+    p.stage_tries = static_cast<int>(declare_parameter<int64_t>("stage_tries", p.stage_tries));
+    p.stop_at_start = declare_parameter<bool>("stop_at_start", p.stop_at_start);   // 시작점까지만 가서 섬 (save_area 용)
     bias_path_ = home_dir("dock_snaps") + "/dock_bias_" + station_ + ".json";
     try {
       if (std::filesystem::exists(bias_path_)) {

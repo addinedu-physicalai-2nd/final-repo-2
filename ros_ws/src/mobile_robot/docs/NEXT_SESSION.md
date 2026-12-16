@@ -1,9 +1,17 @@
 # 다음 세션 인수인계 (모바일 로봇 모듈 전체)
 
-마지막 갱신: **2026-12-16 00:15** · 담당: 이준엽 (GitHub `JunYeoby`) · 저장소: `JunYeoby/gongubot_mobile_robot` (노트북 `~/vicpinky_ws/src/vicpinky_voice`)
+마지막 갱신: **2026-12-16 14:15** · 담당: 이준엽 (GitHub `JunYeoby`) · 저장소: `JunYeoby/gongubot_mobile_robot` (노트북 `~/vicpinky_ws/src/vicpinky_voice`)
 **작업 브랜치: `feat/il-mission`** (`feat/il-ros` 에서 땀: 미션에 모방학습 연결, D40 — **실기 확인 전**). `feat/il-ros` 는 로봇에서 확인 끝, main 에 합쳐도 됨
 
 새 세션은 이 문서 → `docs/ENGINEERING_LOG.md`(결정 기록, 모방학습은 D29~D37) 순서로 읽고 시작한다.
+
+## ★ 12-16 14:15 (D125~D127) — Nav2 → 도킹 → SUCCEEDED 실기 성공 (home→assembly, 도킹 −0.2/+1.8 mm/−0.02°). 다음 = 오픈암 도킹
+- 켜는 법 (터미널 1 빅핑키 bringup · 3 도킹 launch mux:=true · 2 Nav2+RViz · 4 실행):
+  [2] `ros2 launch mobile_robot_navigation navigation.launch.xml cmd_vel_out:=/cmd_vel_nav rviz:=True` → 2D Pose Estimate
+  [4] `ros2 run mobile_robot_navigation go_area --ros-args -p area:=assembly` (도킹까지), `-p area:=workspace -p dock:=false` (node5·6 경유)
+- 노트북↔빅핑키 랜선 (hardware/vic1): 선을 꽂거나 뺀 뒤엔 빅핑키 새 터미널에서 bringup. 빅핑키 WHEEL_BASE 0.505 (도킹 회전 보정 파일 없음).
+- 오픈암: 자리 하나(`openarm`, 임시 좌표). 순서 = 마커(천장 id1·근접 마커) 붙이기 → dock_teach 로 가르치기 → 도킹 시험 → stop_at_start + save_area 로 openarm 저장 → areas.yaml 에 dock: openarm.
+- 할 일: amcl 이 돌아도 안 모임(D126), 카메라 늦음 0.4~1초, go_area 를 link 에 (main_service TaskCommand → SUCCEEDED), 라이다 바깥 측정 계속 '못 믿음'.
 
 ## ★ 12-16 00:15 (D124) — 팀 맵 + Nav2 수정본 설정 → `mobile_robot_navigation` (도메인 53, 팀원 묶음은 60 이라 고침)
 - 다음 (학원): vic1·노트북 도메인 53 확인 → `ros2 run mobile_robot_navigation make_nav2_safe.sh` → bringup → `start_nav.sh` → RViz 위치 찍고 문 통과.
