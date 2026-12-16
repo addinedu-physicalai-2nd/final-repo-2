@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!-- 팀 서버와 한 사이클 (12-16): 노트북 터미널 하나로 도킹 + Nav2(RViz) + 말하기 + 서버 연결.
+     빅핑키는 따로 bringup. 보통은 scripts/team_up.sh (별칭 gongubot) 가 카메라를 찾아 이걸 켬.
+       ros2 launch mobile_robot_bringup team.launch.xml video_device:=/dev/videoN
+     마이크는 5090(ai_service) → 노트북은 듣기(stt) 없음, 대답만 tts. 켠 뒤 RViz 에서 2D Pose Estimate. -->
+<launch>
+  <arg name="video_device"/>
+  <arg name="dock_params" default="$(env HOME)/dock_snaps/docking_assembly.yaml"/>
+  <arg name="rviz" default="True"/>
+  <arg name="tts_engine" default="edge"/>
+  <arg name="go_areas" default="[assembly, workspace]"/>
+
+  <!-- 아래 카메라 + 정밀 도킹 + twist_mux·wheel_guard (바퀴 명령 중재) -->
+  <include file="$(find-pkg-share mobile_robot_docking)/launch/docking.launch.xml">
+    <arg name="video_device" value="$(var video_device)"/>
+    <arg name="mux" value="true"/>
+    <arg name="params_file" value="$(var dock_params)"/>
+  </include>
+
+  <!-- Nav2 (바퀴 명령은 twist_mux 의 nav 칸으로) -->
+  <include file="$(find-pkg-share mobile_robot_navigation)/launch/navigation.launch.xml">
+    <arg name="cmd_vel_out" value="/cmd_vel_nav"/>
+    <arg name="rviz" value="$(var rviz)"/>
+  </include>
+
+  <!-- 말하기 (서버 명령의 대답·임무 안내) -->
+  <include file="$(find-pkg-share mobile_robot_voice)/launch/tts.launch.xml">
+    <arg name="engine" value="$(var tts_engine)"/>
+  </include>
+
+  <!-- 팀 서버 연결: /mobile/task/command → go_area 등, 결과 /mobile/task/event · /mobile/state -->
+  <node pkg="mobile_robot_link" exec="link_node" name="mobile_robot_link" output="screen">
+    <param name="go_areas" value="$(var go_areas)"/>
+  </node>
+</launch>
