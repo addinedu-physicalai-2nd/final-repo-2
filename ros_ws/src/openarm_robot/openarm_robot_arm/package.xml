@@ -3,25 +3,25 @@
 <package format="3">
   <name>openarm_robot_arm</name>
   <version>0.0.1</version>
-  <description>③ 기술층: 저장 자세 이동·Cartesian·붓기·그리퍼·컨트롤러 전환 (ArmMove action 서버)</description>
+  <description>③ 기술층: 저장 자세 이동·Cartesian(move_group 서비스)·붓기·그리퍼·컨트롤러 전환, ArmMove action 서버 (C++)</description>
   <maintainer email="todo@todo.com">team</maintainer>
   <license>Apache-2.0</license>
 
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>trajectory_msgs</exec_depend>
-  <exec_depend>control_msgs</exec_depend>
-  <exec_depend>controller_manager_msgs</exec_depend>
-  <exec_depend>builtin_interfaces</exec_depend>
-  <exec_depend>openarm_robot_interfaces</exec_depend>
-  <exec_depend>openarm_robot_tools</exec_depend>
-  <exec_depend>ament_index_python</exec_depend>
-  <exec_depend>python3-numpy</exec_depend>
-  <exec_depend>python3-yaml</exec_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <test_depend>python3-pytest</test_depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>sensor_msgs</depend>
+  <depend>trajectory_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>control_msgs</depend>
+  <depend>controller_manager_msgs</depend>
+  <depend>moveit_msgs</depend>
+  <depend>builtin_interfaces</depend>
+  <depend>openarm_robot_interfaces</depend>
+  <depend>yaml-cpp</depend>
 
   <export>
-    <build_type>ament_python</build_type>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

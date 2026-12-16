@@ -45,6 +45,14 @@ arm_node:
     grip_step: 0.003
     grip_dt: 0.15
     cart_min_frac: 0.97                  # Cartesian 계획 달성률이 이 이상이면 실행 (나머지는 관절 이동)
+    cart_max_step: 0.01                  # Cartesian 보간 간격 m
+    cart_yaw_steps: 6                    # 수평 이동하며 yaw 를 나눠 돌릴 경유점 수
+    # MoveIt 이름 — 교안 openarm_moveit/robot.py 의 Arm(group, tcp_link), BASE_FRAME 과 같게 (실물 첫 실행 전에 확인)
+    base_frame: world
+    group_left: left_arm
+    group_right: right_arm
+    tcp_left: openarm_left_hand_tcp
+    tcp_right: openarm_right_hand_tcp
 
 policy_node:
   ros__parameters:
@@ -67,4 +75,5 @@ perception_node:
     width: 1280
     height: 720
     publish_hz: 5.0
+    jpeg_quality: 80
 

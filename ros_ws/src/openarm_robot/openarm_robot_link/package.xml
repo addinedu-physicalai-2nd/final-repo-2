@@ -3,17 +3,18 @@
 <package format="3">
   <name>openarm_robot_link</name>
   <version>0.0.1</version>
-  <description>① 입구층: main_service TaskCommand → LoadTool action, TaskEvent·ModuleState 보고</description>
+  <description>① 입구층: main_service TaskCommand → LoadTool action, TaskEvent·ModuleState 보고 (C++)</description>
   <maintainer email="todo@todo.com">team</maintainer>
   <license>Apache-2.0</license>
 
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>factory_interfaces</exec_depend>
-  <exec_depend>openarm_robot_interfaces</exec_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <test_depend>python3-pytest</test_depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>factory_interfaces</depend>
+  <depend>openarm_robot_interfaces</depend>
 
   <export>
-    <build_type>ament_python</build_type>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

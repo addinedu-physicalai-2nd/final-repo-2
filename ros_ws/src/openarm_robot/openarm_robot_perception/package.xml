@@ -3,17 +3,17 @@
 <package format="3">
   <name>openarm_robot_perception</name>
   <version>0.0.1</version>
-  <description>③ 기술층: 외부 top 캠 영상 (공구 확인은 TODO)</description>
+  <description>③ 기술층: 외부 top 캠 JPEG 영상 (C++, OpenCV)</description>
   <maintainer email="todo@todo.com">team</maintainer>
   <license>Apache-2.0</license>
 
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>python3-opencv</exec_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <test_depend>python3-pytest</test_depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>libopencv-dev</depend>
 
   <export>
-    <build_type>ament_python</build_type>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
