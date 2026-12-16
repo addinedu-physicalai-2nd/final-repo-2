@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>assembly_robot_link</name>
+  <version>0.0.1</version>
+  <description>① 입구층: Local HMI 웹 (탑캠 실시간 + 작업 사이클 상태 + 명령), 명령 중계. 서버 연결 (factory_interfaces: 작업 명령·결과·상태·트레이)</description>
+  <maintainer email="todo@todo.com">team</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>assembly_robot_interfaces</depend>
+  <depend>factory_interfaces</depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

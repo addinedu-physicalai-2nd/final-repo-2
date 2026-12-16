@@ -1,0 +1,65 @@
+# 조립 셀 조정값 (노드별). 기본값은 omx_cell_infer.py 와 같음. 바꾼 것만 적어도 됨
+# 티칭·탑캠 칸 위치 파일은 config/cell/ (launch 인자 cell_dir). 녹화·모델 같은 큰 데이터는 레포에 안 둠
+link_node:
+  ros__parameters:
+    port: 8080                           # Local HMI: 브라우저 http://<노트북 IP>:8080
+
+mission_node:
+  ros__parameters:
+    # 기본은 명령 대기: /mission/command 'assemble [작업ID]' 마다 조립 1개 (자동 반복은 'start')
+    pipeline: true              # 겹치기: 오른팔이 완성품 놓는 동안 왼팔이 다음 소켓 미리 집기
+    pick_order: [1, 2, 3, 4, 5] # 소켓·플러그 집는 칸 순서
+    order: [1, 2, 3, 4, 5]      # 완성품 채우는 칸 순서
+    combine_timeout: 25.0
+    place_timeout: 25.0
+
+arm_node:
+  ros__parameters:
+    # teach_left / teach_right 는 launch 가 config/cell/ 로 넣어줌
+    dom_left: 96
+    dom_right: 97
+    socket_z: "76"                       # 소켓 쥐는 높이: "teach" / "median" / "mean" / mm (12-09 실물: 75 → 76)
+    socket_slot_dz: [0.0, 0.0, 2.0, 1.0, 1.0]   # 칸별 높이 보정 mm (+위). 12-15: 4·5 +1
+    socket_slot_dr: [0.0, 0.0, 0.0, 0.0, 0.0]   # 칸별 깊이 보정 mm (+바깥)
+    plug_z: "teach"
+    plug_dz: -1.0                        # 플러그 쥐는 높이 보정 mm (12-09 실물: -3 → -1)
+    plug_slot_dz: [0.0, 0.0, 0.0, 1.0, 0.0]     # 칸별 추가 보정 mm (+위, plug_dz 에 더함). 12-15: 4 +1 → 37.6
+    pull_lift: 0.020                     # 소켓 쥔 뒤 수직으로 드는 높이 m (원본 0.012, 트레이 턱 걸림 줄이기)
+    ik_fast: 2.2                         # 공중 이동 속도 배율
+    ik_speed: 1.5                        # 닿는 구간 속도 배율
+    deliver_speed: 0.25                  # 배달: 완성품 칸 위 ↔ 드롭 직선 최고 속도 (m/s, 배율 안 곱함)
+    g_open_l: 0.28
+    g_open_r: 0.88
+    g_miss_l: 0.06
+    g_miss_r: 0.05
+    squeeze: 0.03
+    min_dist: 0.045
+    ins_extra: 0.0                       # 결합 IK: 녹화 결합 위치보다 더 누르는 양 (m). 12-09 실물: 0.002 → 0.0 (5/5 성공, 결합 1 s 단축)
+    ins_above: 0.008                     # 결합 IK: 꽂기 시작 높이 (결합 위치 위, m)
+    ins_speed: 0.01                      # 결합 IK: 꽂는 속도 (m/s)
+
+perception_node:
+  ros__parameters:
+    # slots_cfg (omx_slot_cam.py calib 결과) 는 launch 가 config/cell/slots_cam.yaml 로 넣어줌
+    source: topic                        # 탑캠은 policy_node 가 넘겨줌. policy_node 없이 쓸 때는 device (+ cam_* 경로)
+
+policy_node:
+  ros__parameters:
+    port: 6000                           # scripts/omx_policy_server.py (il_venv)
+    cameras: own                         # 카메라 3대를 정책 노드가 직접 읽음 (원본과 같게, ROS 안 거침)
+    cam_top: /dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._HCAM01Q_SN0001-video-index0
+    cam_left_wrist: /dev/v4l/by-path/pci-0000:05:00.4-usb-0:1.4:1.0-video-index0
+    cam_right_wrist: /dev/v4l/by-path/pci-0000:05:00.4-usb-0:1.1:1.0-video-index0
+    width: 640
+    height: 480
+    fps: 30
+    record_top: ''                       # 탑캠 녹화 폴더 (예: /home/<사용자>/omx/videos_top). 비우면 robot_cli record start 로만
+    record_top_set: 5                    # 몇 사이클을 한 파일로
+    # teach_left / teach_right 는 launch 가 config/cell/ 로 넣어줌
+    # 결합 기준 E (m) = 결합 끝난 순간 (오른팔 손끝 - 왼팔 손끝), 녹화 성공분 중앙값. 0,0,0 이면 티칭값 (결합 IK 넘기기 안 함)
+    # 녹화 원본은 허깅페이스 insert_ref_dataset. 다시 구하기 (il_venv): python assembly_robot_tools/scripts/omx_insert_ref.py --write
+    insert_ref_dataset: nuntasha/omx_episodes_bi_v4
+    insert_ref_E: [-0.01473, 0.00592, 0.03345]   # hf:nuntasha/omx_episodes_bi_v4@8f3e26e 성공 51개 중앙값 (2026-12-10)
+    release: auto                        # auto: 꽂힘 분류기 있으면 vision, 없으면 manual(robot_cli release)
+    crop_top: [30, 0, 610, 296]          # bi 정책 탑캠 자르기 (학습 때와 같게)
+    crop_place: [0, 0, 348, 320]

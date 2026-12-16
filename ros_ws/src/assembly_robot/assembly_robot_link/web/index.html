@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OMX 조립 셀 · Local HMI</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  /* 팔레트 Frost and slate (taste-skill deal: hardware). 화면은 거의 무채색, 색은 상태에만:
+     학습 정책 = teal(accent), IK = 잉크, 주의 = 호박색, 경보 = 빨강 */
+  :root {
+    --ground: #ecf0f2; --panel: #f7f9fa; --white: #ffffff;
+    --ink: #1f3038; --muted: #5d6b72; --faint: #8b989e;
+    --line: #d3dade; --line2: #b9c3c8;
+    --accent: #0d7480; --accent-dk: #0a5d67; --accent-tint: #e3f0f1;
+    --ok: #2e7d4f; --warn: #a85d00; --warn-tint: #fbf1e3; --alarm: #b42318; --alarm-tint: #fbeae8;
+    --r-card: 10px; --r-ctl: 6px;
+    --ease: cubic-bezier(.2,.8,.2,1);
+    --mono: "Geist Mono", ui-monospace, "D2Coding", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); color: var(--ink);
+    font-family: "Pretendard Variable", "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
+    font-size: 14px; -webkit-font-smoothing: antialiased; }
+  .kpi b, .chip, .log, #clock, .controls input.count { font-family: var(--mono); }
+  body { font-variant-numeric: tabular-nums; }
+  .app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 52px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+    font-size: 13px; font-weight: 500; color: var(--ink); background: var(--white); }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--muted)); }
+  .spacer { flex: 1; }
+  .kpi { display: flex; gap: 20px; font-size: 13px; color: var(--muted); }
+  .kpi span { display: inline-flex; align-items: baseline; gap: 6px; }
+  .kpi b { color: var(--ink); font-size: 15px; font-weight: 500; }
+  .conn { width: 8px; height: 8px; border-radius: 2px; background: var(--alarm); display: inline-block; margin-right: 6px; vertical-align: 1px; }
+  .conn.on { background: var(--ok); }
+
+  main { display: grid; grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
+  .left { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, .85fr); gap: 12px; min-height: 0; }
+  .right { display: grid; grid-template-rows: minmax(0, 1.5fr) auto minmax(0, .7fr); gap: 12px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .card h2 { margin: 0 0 10px; flex: none; font-size: 13px; color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 14px; }
+
+  .cam { position: relative; flex: 1; min-height: 0; aspect-ratio: 4 / 3; max-width: 100%; align-self: center; background: #10181c; border-radius: 6px; overflow: hidden; }
+  .cam img { width: 100%; height: 100%; object-fit: contain; display: block; color: transparent; }
+  .cam .nosig { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #9aa6ab; font-size: 13px; }
+
+  .traysvg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
+  .traysvg .body { fill: none; stroke: #e1e6e9; stroke-linecap: round; stroke-linejoin: round; }
+  .traysvg .s { stroke-width: 2; transition: fill .2s var(--ease), stroke .2s var(--ease); }
+  .traysvg .ring { fill: none; stroke-width: 3; }
+  .traysvg .num { fill: var(--muted); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+  .traysvg .glab { fill: var(--muted); font-size: 13px; font-weight: 500; }
+  .traysvg .arm { fill: var(--faint); font-size: 12px; text-anchor: middle; }
+  .traysvg .pinky { fill: var(--white); stroke: var(--line2); stroke-width: 1.5; stroke-dasharray: 5 4; transition: stroke .2s; }
+  .traysvg .pinky.on { stroke: var(--ink); stroke-dasharray: none; }
+  .traysvg .pinky.busy { stroke: var(--accent); stroke-width: 2; }
+  .traysvg .pdot { fill: transparent; stroke: var(--line2); stroke-width: 1.5; transition: fill .2s, stroke .2s; }
+  .traysvg .pdot.full { fill: var(--accent); stroke: var(--accent); }
+  .traysvg .arrow { fill: var(--line2); font-size: 15px; text-anchor: middle; dominant-baseline: central; }
+  .traysvg .arrow.on { fill: var(--accent); }
+  .key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .key i.ik { background: var(--ink); } .key i.act { background: var(--accent); }
+  .key i.ring { border: 2px solid var(--accent); border-radius: 50%; width: 11px; height: 11px; }
+
+  /* 상태 다이어그램 */
+  .flow svg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
+  .box rect { fill: var(--white); stroke: var(--line2); stroke-width: 1.25; transition: fill .2s var(--ease), stroke .2s var(--ease); }
+  .box text { fill: var(--ink); font-size: 18px; font-weight: 600; text-anchor: middle; }
+  .box .tag { font-family: var(--mono); font-size: 12.5px; font-weight: 500; fill: var(--faint); text-anchor: start; }
+  .box.act .tag { fill: var(--accent); }
+  .box .sub { fill: var(--muted); font-size: 14px; font-weight: 400; }
+  .box.done rect { fill: var(--ground); stroke: var(--line); }
+  .box.done text { fill: var(--muted); }
+  .box.active rect { stroke-width: 2; }
+  .box.active.ik rect, .box.active.plain rect { stroke: var(--ink); }
+  .box.active.act rect { stroke: var(--accent); fill: var(--accent-tint); }
+  .box.active.alert rect { stroke: var(--alarm); fill: var(--alarm-tint); }
+  .box.hold rect { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 6 4; fill: var(--warn-tint); }
+  .edge path { fill: none; stroke: #d5dcdf; stroke-width: 2; stroke-linecap: round; }
+  .edge path.f { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 99999; stroke-dashoffset: 99999; }
+  .edge .lbl { fill: var(--muted); font-size: 12.5px; }
+  .pulse { fill: var(--ink); }
+
+  /* 제어: 버튼 한 가지 모양, 채운 버튼은 조립 요청 하나 */
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { height: 34px; padding: 0 14px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
+    font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover { transform: translateY(-1px); border-color: var(--muted); background: #f1f4f5; }
+    button.primary:not(:disabled):hover { background: var(--accent-dk); border-color: var(--accent-dk); }
+    button.danger:not(:disabled):hover { background: var(--alarm-tint); border-color: var(--alarm); }
+  }
+  button:not(:disabled):active { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--alarm); border-color: var(--alarm); font-weight: 600; padding: 0 18px; }
+  button.auto-on, button.auto-on:hover { background: var(--ink) !important; border-color: var(--ink) !important; color: #fff; }
+  input { height: 34px; background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 10px; font: inherit; font-size: 13px; width: 132px; }
+  .controls input.count { width: 58px; font-family: var(--mono); }
+  .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; align-items: center; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--white); }
+  .chip.cur { border-color: var(--accent); color: var(--accent); }
+  .info { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 12px; border-top: 1px solid var(--line); }
+  .info div { padding: 10px 12px 2px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); }
+  .info div:first-child { border-left: 0; padding-left: 0; }
+  .info b { display: block; color: var(--ink); font-size: 16px; font-weight: 500; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log { flex: 1; min-height: 0; overflow: auto; font-size: 12px; line-height: 1.6; }
+  .log .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log .t { color: var(--faint); margin-right: 10px; }
+  .log .mission { color: var(--ink); }
+  .log .arm { color: var(--muted); }
+  .log .r.minor { opacity: .5; }
+  .log .cmd { color: var(--accent); }
+  .banner { display: none; position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 2; padding: 9px 12px; border-radius: 6px;
+    font-size: 13px; font-weight: 500; color: var(--ink); border-left: 3px solid; }
+  .banner.show { display: block; }
+  .banner.paused { background: var(--alarm-tint); border-color: var(--alarm); }
+  .banner.waiting { background: var(--warn-tint); border-color: var(--warn); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>OMX 양팔 조립 셀</h1><span class="sub">현장 HMI</span>
+    <span id="statePill" class="pill" style="--c:var(--muted)">연결 중</span>
+    <span id="modePill" class="pill" style="--c:var(--muted)">명령 모드</span>
+    <span id="dPill" class="pill" style="--c:var(--accent);display:none"></span>
+    <div class="spacer"></div>
+    <div class="kpi">
+      <span>완료<b id="kDone">0</b></span><span>실패<b id="kFail">0</b></span>
+      <span>사이클<b id="kCycle">0</b></span><span>최근 사이클<b id="kLast">-</b></span>
+    </div>
+    <span class="sub"><span id="conn" class="conn"></span><span id="clock"></span></span>
+  </header>
+
+  <main>
+    <section class="left">
+      <div class="card">
+        <h2>탑캠</h2>
+        <div class="cam">
+          <img id="cam" src="/stream.mjpg" alt="탑캠">
+          <div class="nosig" id="nosig">영상 없음 (policy_node 카메라 확인)</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>트레이 <span class="key"><i class="ring"></i>지금 쓰는 칸</span></h2>
+        <svg id="trays" class="traysvg" aria-label="트레이 (탑캠 배치)"></svg>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="card flow">
+        <h2>작업 사이클 <span class="key"><i class="ik"></i>IK 이동</span><span class="key"><i class="act"></i>학습 정책 (ACT)</span></h2>
+        <div id="banner" class="banner"></div>
+        <svg id="flow" viewBox="0 36 1090 318" aria-label="작업 사이클 상태 다이어그램">
+          <g id="edges"></g>
+          <g id="boxes"></g>
+          <circle id="pulse" class="pulse" r="4" cx="-50" cy="-50"/>
+        </svg>
+      </div>
+
+      <div class="card">
+        <h2>제어</h2>
+        <div class="controls">
+          <input id="taskId" placeholder="작업 ID (선택)" title="비우면 자동 이름 (T1, H1 …). 서버·로그에 이 이름으로 남음">
+          <input id="taskN" class="count" type="number" min="1" max="10" value="1" title="몇 개 (2개 이상은 작업 하나로 묶임)">
+          <button class="primary" onclick="assemble()">조립 요청</button>
+          <button id="autoBtn" onclick="toggleAuto()" title="부품이 있는 동안 계속 조립. 켜져 있을 때 누르면 끔">자동 반복</button>
+          <button onclick="cmd('resume')">재개</button>
+          <button onclick="cmd('cancel')" title="기다리는 작업 취소. 결합·놓기(학습 정책) 중이거나 정지 중이면 지금 작업도 바로 취소 (그리퍼 열고 준비 자세로)">취소</button>
+          <button id="relLeft" onclick="cmd('release')" title="결합 중 왼팔 놓기 강제 (결합할 때만)" disabled>왼팔 놓기</button>
+          <button id="relRight" onclick="cmd('open right')" title="오른팔 그리퍼 열기 (완성품·플러그가 끼었을 때). 정지·멈춤·대기 상태에서만" disabled>오른팔 놓기</button>
+          <div class="spacer"></div>
+          <button class="danger" onclick="cmd('stop')" title="지금 단계를 마치고 멈춤 (부품은 쥔 채로). 재개 = 이어서, 취소 = 그리퍼 열고 끝">정지</button>
+        </div>
+        <div class="info">
+          <div>지금 작업<b id="iTask">-</b></div>
+          <div>단계 경과<b id="iStep">-</b></div>
+          <div>정책 상태<b id="iPhase">-</b></div>
+          <div>대기 작업<b id="iQueueN">0</b></div>
+        </div>
+        <div class="queue" id="queue" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h2>로그</h2>
+        <div class="log" id="log"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+// ---------------------------------------------------------------- 다이어그램 정의
+// 서버 작업이면 작업 번호(job_id, 예 D1)로 보임. 조립을 여러 개 나눈 것은 D1 2/3 처럼. 없으면 mission id 그대로
+function J(s, id) {
+  const j = s.jobs && s.jobs[id];
+  if (!j) return id;
+  const k = id.lastIndexOf('/');
+  return k > 0 ? `${j} ${id.slice(k + 1)}` : j;
+}
+// 단계 번호는 mission_node 와 같음: 0 대기, 1 판정, 2 집기, 3 결합, 4 칸 위로, 5 놓기, 6 준비/다음, 7 부품 대기, 8 멈춤, 9 배달
+// 배달은 사이클 옆 가지: 결합 끝·칸 위에서 바로 실을 때는 선으로 들어오고, 트레이에서 꺼낼 때는 박스만 켜짐
+const BOX = {
+  0: { x: 10,  y: 50,  t: '명령 대기', tag: '', kind: 'plain' },
+  1: { x: 235, y: 50,  t: '탑캠 판정', tag: '', kind: 'plain' },
+  2: { x: 460, y: 50,  t: '집기', tag: 'IK', kind: 'ik' },
+  3: { x: 685, y: 50,  t: '결합', tag: 'ACT', kind: 'act' },
+  4: { x: 685, y: 250, t: '칸 위로', tag: 'IK', kind: 'ik' },
+  5: { x: 460, y: 250, t: '놓기', tag: 'ACT', kind: 'act' },
+  6: { x: 235, y: 250, t: '다음 / 복귀', tag: 'IK', kind: 'ik' },
+  9: { x: 910, y: 150, t: '배달', tag: 'IK', kind: 'ik' },
+};
+const W = 165, H = 92;
+const cx = s => BOX[s].x + W / 2, cy = s => BOX[s].y + H / 2;
+// 화살표 (from, to, path, 라벨)
+const EDGES = [
+  [0, 1, () => `M${BOX[0].x + W},${cy(0)} L${BOX[1].x - 4},${cy(1)}`, '명령'],
+  [1, 2, () => `M${BOX[1].x + W},${cy(1)} L${BOX[2].x - 4},${cy(2)}`, ''],
+  [2, 3, () => `M${BOX[2].x + W},${cy(2)} L${BOX[3].x - 4},${cy(3)}`, ''],
+  [3, 4, () => `M${cx(3)},${BOX[3].y + H} L${cx(4)},${BOX[4].y - 4}`, '결합 확인'],
+  [4, 5, () => `M${BOX[4].x},${cy(4)} L${BOX[5].x + W + 4},${cy(5)}`, ''],
+  [5, 6, () => `M${BOX[5].x},${cy(5)} L${BOX[6].x + W + 4},${cy(6)}`, '놓음'],
+  [6, 2, () => `M${BOX[6].x + W - 30},${BOX[6].y} C${BOX[6].x + W - 30},${BOX[6].y - 60} ${BOX[2].x + 30},${BOX[2].y + H + 60} ${BOX[2].x + 30},${BOX[2].y + H + 4}`, '다음 작업 (겹치기)'],
+  [6, 1, () => `M${BOX[6].x + 40},${BOX[6].y} L${BOX[1].x + 40},${BOX[1].y + H + 4}`, '다시 판정'],
+  [6, 0, () => `M${BOX[6].x},${cy(6)} C${cx(0)},${cy(6)} ${cx(0)},${BOX[0].y + H + 60} ${cx(0)},${BOX[0].y + H + 4}`, '할 일 없음'],
+  [3, 9, () => `M${BOX[3].x + W},${cy(3)} L${BOX[9].x - 4},${cy(9) - 18}`, ''],
+  [4, 9, () => `M${BOX[4].x + W},${cy(4)} L${BOX[9].x - 4},${cy(9) + 18}`, '바로 실음'],
+];
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+
+function buildFlow() {
+  const ge = document.getElementById('edges'), gb = document.getElementById('boxes');
+  for (const [a, b, d, lbl] of EDGES) {
+    const g = el('g', { class: 'edge', id: `e${a}${b}` }, ge);
+    el('path', { d: d() }, g);
+    el('path', { d: d(), class: 'f' }, g);
+    if (lbl) {
+      const p = g.querySelector('path'); const L = p.getTotalLength(); const m = p.getPointAtLength(L / 2);
+      const vert = a === 3, curve = a === 6, dlv = b === 9;   // 배달로 가는 선: 라벨은 선 오른쪽 아래 (배달 박스 밑)
+      el('text', { x: m.x + (dlv ? 12 : vert ? 10 : curve ? 8 : 0), y: m.y + (dlv ? 18 : vert ? 4 : -9), class: 'lbl',
+        'text-anchor': dlv || vert || curve ? 'start' : 'middle' }, g).textContent = lbl;
+    }
+  }
+  for (const s in BOX) {
+    const B = BOX[s];
+    const g = el('g', { class: `box ${B.kind}`, id: `b${s}` }, gb);
+    el('rect', { x: B.x, y: B.y, width: W, height: H, rx: 8 }, g);
+    el('text', { x: B.x + W / 2, y: B.y + 46 }, g).textContent = B.t;
+    if (B.tag) el('text', { x: B.x + 12, y: B.y + 20, class: 'tag' }, g).textContent = B.tag;   // 왼쪽 위: IK / ACT
+    el('text', { x: B.x + W / 2, y: B.y + 66, class: 'sub', id: `s${s}` }, g).textContent = '';
+    el('text', { x: B.x + W / 2, y: B.y + 83, class: 'sub', id: `t${s}` }, g).textContent = '';
+  }
+}
+
+// ---------------------------------------------------------------- 상태 반영
+let prevStep = null, visited = new Set(), lastState = null;
+// 선 채우기: 지금 단계에서 다음 단계로 가는 선이 빠르게 반복해서 차오름 (진행 중 느낌)
+// EXPECT: 단계별 평균 시간 (실물 기준으로 시작, 실제 걸린 시간으로 고침) — 화면 표시용
+const EXPECT = { 0: 1.0, 1: 1.5, 2: 8.0, 3: 6.0, 4: 4.0, 5: 6.5, 6: 1.5, 9: 6.0 };
+const filled = new Set();                    // 이번 사이클에 지나간 화살표 (다 채운 채로)
+let cur = { edge: null, step: null, base: 0, recv: 0, recv0: 0, running: false };
+function edgeFor(a, b) {
+  if (a == null || a === b) return null;
+  if (a === 7 || a === 8) a = 1;
+  const id = `e${a}${b}`;
+  return document.getElementById(id) ? id : null;
+}
+function nextOf(step, s) {
+  if (step === 6) return s.queue.length ? 2 : 0;
+  return { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6 }[step];
+}
+const colorOf = kind => kind === 'act' ? 'var(--accent)' : kind === 'ik' ? 'var(--ink)' : 'var(--muted)';
+function setFill(id, p, color) {             // p: 0~1
+  const f = document.querySelector(`#${id} path.f`); if (!f) return null;
+  const L = f.getTotalLength();
+  f.style.strokeDasharray = `${L} ${L}`;
+  f.style.strokeDashoffset = `${L * (1 - p)}`;
+  if (color) f.style.stroke = color;
+  return f.getPointAtLength(L * p);
+}
+let gen = 0;                                 // 사이클이 바뀌면 진행 중인 채우기 애니메이션 취소
+function clearFills() {                     // 대시 길이 = 화살표 길이, 오프셋 = 길이 → 하나도 안 보임
+  gen++;
+  document.querySelectorAll('.edge path.f').forEach(f => {
+    const L = f.getTotalLength(); f.style.strokeDasharray = `${L} ${L}`; f.style.strokeDashoffset = `${L}`;
+  });
+}
+const LOOP = 1.1;                            // 한 번 채우는 데 걸리는 시간 (s), 단계가 끝날 때까지 반복
+function animate(now) {                      // 매 프레임: 다음 단계로 가는 선이 계속 차오르고, 끝에 빛나는 점
+  const dot = document.getElementById('pulse');
+  if (cur.edge && cur.running) {
+    const u = ((now - cur.recv0) / 1000 % LOOP) / LOOP;
+    const p = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    const kind = (BOX[cur.step] || {}).kind;
+    const pt = setFill(cur.edge, p, colorOf(kind));
+    if (pt) { dot.setAttribute('cx', pt.x); dot.setAttribute('cy', pt.y); dot.style.fill = colorOf(kind); dot.style.opacity = String(1 - Math.max(0, u - .85) / .15); }
+  } else { dot.setAttribute('cx', -50); dot.setAttribute('cy', -50); }
+  requestAnimationFrame(animate);
+}
+function finishEdge(id, kind) {              // 단계가 넘어가면: 남은 부분을 빠르게 채움
+  const f = document.querySelector(`#${id} path.f`); if (!f) return;
+  const L = f.getTotalLength(); const from = parseFloat(f.style.strokeDashoffset) || L; const t0 = performance.now();
+  f.style.stroke = colorOf(kind); f.style.strokeDasharray = `${L} ${L}`;
+  const g = gen;
+  const st = n => { if (g !== gen) return; const u = Math.min(1, (n - t0) / 250); f.style.strokeDashoffset = `${Math.min(from, L) * (1 - u)}`; if (u < 1) requestAnimationFrame(st); };
+  requestAnimationFrame(st);
+}
+const STATE_TXT = { idle: ['대기', 'var(--muted)'], running: ['진행 중', 'var(--ok)'], waiting: ['부품 대기', 'var(--warn)'], paused: ['멈춤 (확인 필요)', 'var(--alarm)'], error: ['오류', 'var(--alarm)'] };
+
+function render(s) {
+  lastState = s;
+  const step = s.step;
+  const stopped = step === 8 && s.stopped;   // 정지 버튼으로 멈춤 (실패 아님): 재개하면 hold_step 부터 이어서
+  const [txt, col] = stopped ? ['정지됨 (재개 / 취소)', 'var(--warn)'] : (STATE_TXT[s.state] || [s.state, 'var(--muted)']);
+  const pill = document.getElementById('statePill'); pill.textContent = txt; pill.style.setProperty('--c', col);
+  // 놓기 버튼: 쓸 수 있을 때만 켬 (왼팔 = 결합 정책 중, 오른팔 = 팔이 멈춰 있을 때)
+  document.getElementById('relLeft').disabled = !(s.state === 'running' && step === 3);
+  document.getElementById('relRight').disabled = !['paused', 'idle', 'error'].includes(s.state);
+  document.getElementById('autoBtn').classList.toggle('auto-on', s.mode === 'auto');
+  document.getElementById('autoBtn').textContent = s.mode === 'auto' ? '자동 반복 중' : '자동 반복';
+  const mp = document.getElementById('modePill'); mp.textContent = s.mode === 'auto' ? '자동 반복' : '명령 모드'; mp.style.setProperty('--c', s.mode === 'auto' ? 'var(--accent)' : 'var(--muted)');
+  document.getElementById('kDone').textContent = s.done; document.getElementById('kFail').textContent = s.failed;
+  document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + ' s' : '-';
+
+  // 부품 대기(7)는 판정 박스, 실패로 멈춤(8)은 멈춘 단계 박스, 정지는 지금 박스 그대로 (화살표 안 바뀜)
+  const shown = step === 9 ? 9 : step === 7 ? 1 : step === 8 ? (stopped ? (prevStep ?? 1) : (s.hold_step > 0 ? s.hold_step : 1)) : step;
+  if (shown !== prevStep) {          // 보이는 박스가 바뀔 때만 (멈춤·대기로 같은 박스면 화살표 그대로)
+    // 지나온 화살표는 끝까지 채워 둠, 걸린 시간으로 예상 시간 고침
+    const eid = edgeFor(prevStep, shown);
+    if (prevStep != null && cur.step === prevStep && cur.running) {
+      const took = cur.base + (performance.now() - cur.recv) / 1000;
+      if (took > 0.3 && took < 60 && prevStep !== 7 && prevStep !== 8) EXPECT[prevStep] = 0.7 * EXPECT[prevStep] + 0.3 * took;
+    }
+    const rank = x => (x == null || x === 0 ? -1 : x);
+    const newCycle = shown === 0 || (prevStep != null && rank(shown) <= rank(prevStep) && shown !== 6);
+    if (newCycle) { visited = new Set(); filled.clear(); clearFills(); }
+    if (prevStep != null && prevStep !== shown && !newCycle) visited.add(prevStep);
+    if (eid) { filled.add(eid); finishEdge(eid, (BOX[prevStep === 7 || prevStep === 8 ? 1 : prevStep] || {}).kind); }
+    if (cur.edge && cur.edge !== eid && !filled.has(cur.edge)) setFill(cur.edge, 0);   // 다른 길로 갔으면 비움
+    prevStep = shown;
+    const nx = nextOf(shown, s);
+    cur = { edge: nx != null ? edgeFor(shown, nx) : null, step: shown, base: s.step_s, recv: performance.now(), recv0: performance.now(), running: false };
+  } else {
+    cur.base = s.step_s; cur.recv = performance.now();
+    if (shown === 6) { const ne = edgeFor(6, nextOf(6, s)); if (ne !== cur.edge) { if (cur.edge) setFill(cur.edge, 0); cur.edge = ne; } }
+  }
+  cur.running = s.state === 'running';
+  for (const k in BOX) {
+    const b = document.getElementById(`b${k}`); const n = +k;
+    b.classList.toggle('active', n === shown);
+    b.classList.toggle('alert', !stopped && n === shown && (step === 7 || step === 8 || s.state === 'error'));
+    b.classList.toggle('hold', stopped && n === s.hold_step);   // 정지: 이어서 할 단계 (점선이 돎)
+    b.classList.toggle('done', n !== shown && visited.has(n) && n !== 0);
+    document.getElementById(`s${k}`).textContent = '';
+    document.getElementById(`t${k}`).textContent = '';
+  }
+  if (s.state === 'idle' && shown === 0) { clearFills(); filled.clear(); }
+
+  // 박스 안 보조 글자
+  const sub = document.getElementById(`s${shown}`), tim = document.getElementById(`t${shown}`);
+  if (sub) {
+    if (shown === 2) sub.textContent = `소켓 ${s.socket} · 플러그 ${s.plug}`;
+    else if (shown === 3) sub.textContent = s.phase || '정책 실행';
+    else if (shown === 4) sub.textContent = `→ 칸 ${s.product}` + (s.pre_socket > 0 ? ` · 왼팔 slot${s.pre_socket}` : '');
+    else if (shown === 5) sub.textContent = s.phase || `칸 ${s.product}`;
+    else if (shown === 1) sub.textContent = step === 7 ? '부품·빈칸 대기' : step === 8 && !stopped ? '사람 확인 필요' : '칸 판정';
+    else if (shown === 0) sub.textContent = s.queue.length ? `대기 ${s.queue.length}` : '';
+    else if (shown === 6) sub.textContent = s.message.includes('준비') ? '준비 자세로' : '다음 작업으로';
+    else if (shown === 9) sub.textContent = `${s.d_done}/${s.d_n}개` + (s.d_slot > 0 ? ` · 칸 ${s.d_slot}` : s.message.includes('결합한') ? ' · 결합한 것' : '');
+    if (s.state !== 'idle') tim.textContent = `${s.step_s.toFixed(1)} s`;
+  }
+  if (step === 8 && !stopped && sub) sub.textContent = '사람 확인 필요';
+  if (stopped && s.hold_step >= 0) {        // 이어서 할 단계 박스에 표시
+    const hs = document.getElementById(`s${s.hold_step}`);
+    if (hs) hs.textContent = '여기부터 재개';
+  }
+  const bn = document.getElementById('banner');
+  bn.className = 'banner' + (stopped || step === 7 || step === 9 ? ' show waiting' : step === 8 || s.state === 'error' ? ' show paused' : '');
+  bn.textContent = (step === 7 || step === 8 || step === 9 || s.state === 'error') ? s.message : '';
+
+  const dp = document.getElementById('dPill');   // 배달 중이면 헤더에 작업 번호·실은 개수
+  dp.style.display = s.d_id ? '' : 'none';
+  if (s.d_id) dp.textContent = `배달 ${J(s, s.d_id)} ${s.d_done}/${s.d_n}`;
+  document.getElementById('iTask').textContent = s.task ? J(s, s.task) : '-';
+  document.getElementById('iStep').textContent = s.state === 'idle' ? '-' : `${s.step_s.toFixed(1)} s`;
+  document.getElementById('iPhase').textContent = (step === 3 || step === 5) ? (s.phase || '실행 중') + (s.insert_p >= 0 ? ` (${(s.insert_p * 100).toFixed(0)}%)` : '') : '-';
+  document.getElementById('iQueueN').textContent = s.queue.length;
+  const q = document.getElementById('queue'); q.innerHTML = '';
+  s.queue.forEach((id, i) => { const c = document.createElement('span'); c.className = 'chip' + (i === 0 && s.state !== 'idle' ? ' cur' : ''); c.textContent = J(s, id); q.appendChild(c); });
+  renderTrays(s);
+}
+
+// 탑캠 픽셀 좌표 (perception 이 slots_cam.yaml 을 읽어 /perception/slot_layout 으로 보냄). 못 받으면 기본값
+let LAYOUT = { size: [640, 480], groups: {
+  product: { radius: 11, centers: [[45, 175], [58, 198], [71, 221], [84, 244], [98, 266]] },
+  plug:    { radius: 13, centers: [[140, 292], [176, 299], [211, 304], [246, 308], [282, 312]] },
+  socket:  { radius: 20, centers: [[432, 316], [483, 320], [533, 315], [580, 291], [625, 259]] },
+} };
+const GNAME = { socket: '소켓 (왼팔)', plug: '플러그 (오른팔)', product: '완성품' };
+const GCOL = { socket: ['#7b898f', '#5d6b72'], plug: ['#2f434c', '#1f3038'], product: ['#0d7480', '#0a5d67'] };   // 차 있는 칸: 채움, 테두리
+function buildTrays() {
+  const S = document.getElementById('trays'); S.innerHTML = '';
+  const all = Object.values(LAYOUT.groups).flatMap(g => g.centers);
+  const m = 26, xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const PW = 66, PH = 92;                     // 빅핑키 트레이 (10×14 cm) 그림: 완성품 트레이 왼쪽에
+  const x0 = Math.min(...xs) - m - PW - 34, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m - 18, y1 = Math.max(...ys) + m + 10;
+  S.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
+  // 팔 위치 표시 (탑캠 기준: 오른팔이 화면 왼쪽 위, 왼팔이 오른쪽 위)
+  el('text', { x: x0 + (x1 - x0) * 0.33, y: y0 + 14, class: 'arm' }, S).textContent = '오른팔 쪽';
+  el('text', { x: x0 + (x1 - x0) * 0.72, y: y0 + 14, class: 'arm' }, S).textContent = '왼팔 쪽';
+  for (const [key, g] of Object.entries(LAYOUT.groups)) {
+    const r = g.radius || 14;
+    el('polyline', { points: g.centers.map(p => p.join(',')).join(' '), class: 'body', 'stroke-width': r * 2 + 14 }, S);
+    const c0 = g.centers[0], cl = g.centers[g.centers.length - 1];
+    const lx = key === 'product' ? c0[0] + r + 10 : (c0[0] + cl[0]) / 2, ly = key === 'product' ? c0[1] - 4 : Math.max(c0[1], cl[1]) + r + 24;
+    const sx = g.centers.reduce((a, p) => a + p[0], 0) / g.centers.length, sy = Math.min(...g.centers.map(p => p[1]));
+    el('text', key === 'socket' ? { x: sx - 30, y: sy - r - 14, class: 'glab', 'text-anchor': 'middle' }
+      : { x: lx, y: ly, class: 'glab', 'text-anchor': key === 'product' ? 'start' : 'middle' }, S).textContent = GNAME[key] || key;
+    g.centers.forEach((p, i) => {
+      el('circle', { cx: p[0], cy: p[1], r: r + 6, class: 'ring', id: `ring_${key}_${i}`, stroke: 'transparent' }, S);
+      el('circle', { cx: p[0], cy: p[1], r: r, class: 's', id: `slot_${key}_${i}`, fill: 'transparent', stroke: '#b9c3c8' }, S);
+      el('text', { x: p[0], y: p[1], class: 'num', id: `num_${key}_${i}` }, S).textContent = i + 1;
+    });
+  }
+  const pg = LAYOUT.groups.product, pr = (pg && pg.radius) || 12;
+  const pys = pg ? pg.centers.map(p => p[1]) : [y0 + 40];
+  const px = (pg ? Math.min(...pg.centers.map(p => p[0])) : x0 + 120) - pr - 26 - PW, py = (Math.min(...pys) + Math.max(...pys)) / 2 - PH / 2;
+  el('rect', { x: px, y: py, width: PW, height: PH, rx: 6, class: 'pinky', id: 'pinkyTray' }, S);
+  el('text', { x: px + PW / 2, y: py - 8, class: 'glab', 'text-anchor': 'middle' }, S).textContent = '빅핑키';
+  el('text', { x: px + PW + 13, y: py + PH / 2, class: 'arrow', id: 'pinkyArrow' }, S).textContent = '←';
+  const dg = el('g', { id: 'pinkyDots' }, S);
+  for (let i = 0; i < 5; i++) {                // 실은 개수 (최대 5): 위에서부터 채움
+    el('circle', { cx: px + PW / 2, cy: py + 14 + i * 16, r: 6, class: 'pdot', id: `pdot_${i}` }, dg);
+  }
+  el('text', { x: px + PW / 2, y: py + PH + 16, class: 'num', id: 'pinkyCnt' }, S).textContent = '';
+  if (lastState) renderTrays(lastState);
+}
+// 지금 쓰는 칸 (주황): 트레이마다 쓰는 단계가 다름
+//   소켓·플러그: 판정 → 집기 → 결합(1~3) 까지. 결합 끝나면 그 칸은 끝
+//   소켓 다음 칸: 왼팔이 미리 집는 4~6 단계 (다음 사이클 1~3 에서는 그대로 지금 소켓)
+//   완성품: 칸 위로 → 놓기 (4~5)
+function usingSlot(key, s) {
+  if (s.state !== 'running') return -1;
+  const st = s.step;
+  if (key === 'socket') return st >= 1 && st <= 3 ? s.socket : st >= 4 && st <= 6 && s.pre_socket > 0 ? s.pre_socket : -1;
+  if (key === 'plug') return st >= 1 && st <= 3 ? s.plug : -1;
+  if (st === 9) return s.d_slot > 0 ? s.d_slot : -1;   // 배달: 지금 꺼내는 칸
+  return st >= 4 && st <= 5 ? s.product : -1;
+}
+function renderTrays(s) {
+  for (const key of ['socket', 'plug', 'product']) {
+    const cur = usingSlot(key, s);
+    for (let i = 0; i < 5; i++) {
+      const c = document.getElementById(`slot_${key}_${i}`); if (!c) continue;
+      const full = s.occ_known && s.occ[key][i];
+      c.setAttribute('fill', full ? GCOL[key][0] : 'transparent');
+      c.setAttribute('stroke', full ? GCOL[key][1] : '#b9c3c8');
+      document.getElementById(`num_${key}_${i}`).style.fill = full ? '#fff' : 'var(--muted)';
+      const ring = document.getElementById(`ring_${key}_${i}`);
+      ring.setAttribute('stroke', cur === i + 1 ? 'var(--accent)' : 'transparent');
+    }
+  }
+  // 빅핑키 트레이: 배달 중이면 실을 개수만큼 칸, 실은 만큼 채움
+  const on = !!s.d_id, n = on ? Math.min(5, s.d_n || 0) : 0, d = on ? s.d_done || 0 : 0;
+  const tray = document.getElementById('pinkyTray'); if (!tray) return;
+  tray.classList.toggle('on', on);
+  tray.classList.toggle('busy', on && s.step === 9 && s.state === 'running');
+  document.getElementById('pinkyArrow').classList.toggle('on', on && s.step === 9);
+  for (let i = 0; i < 5; i++) {
+    const c = document.getElementById(`pdot_${i}`);
+    c.style.display = i < n ? '' : 'none';
+    c.classList.toggle('full', i < d);
+  }
+  document.getElementById('pinkyCnt').textContent = on ? `${d}/${n}` : '';
+}
+
+// ---------------------------------------------------------------- 로그
+function addLog(l) {
+  const box = document.getElementById('log'); const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  const r = document.createElement('div'); r.className = 'r' + (l.text.trim().startsWith('처짐') ? ' minor' : '');
+  r.innerHTML = `<span class="t">${l.t}</span><span class="${l.src}"></span>`; r.lastChild.textContent = l.text;
+  box.appendChild(r); while (box.children.length > 300) box.removeChild(box.firstChild);
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+// ---------------------------------------------------------------- 명령
+async function cmd(c) {
+  try { const r = await fetch('/api/command', { method: 'POST', body: c }); if (!r.ok) alert('명령 실패: ' + c); }
+  catch (e) { alert('연결 안 됨'); }
+}
+function assemble() {
+  const id = document.getElementById('taskId').value.trim().replace(/\s+/g, '_');
+  const n = Math.max(1, Math.min(10, parseInt(document.getElementById('taskN').value, 10) || 1));
+  cmd('assemble ' + (id || '-') + ' ' + n);
+  document.getElementById('taskId').value = ''; document.getElementById('taskN').value = 1;
+}
+function toggleAuto() { cmd(lastState && lastState.mode === 'auto' ? 'auto_off' : 'start'); }
+
+// ---------------------------------------------------------------- 연결
+function connect() {
+  const es = new EventSource('/events');
+  const conn = document.getElementById('conn');
+  es.onopen = () => conn.classList.add('on');
+  es.onerror = () => conn.classList.remove('on');
+  es.addEventListener('state', e => render(JSON.parse(e.data)));
+  es.addEventListener('log', e => addLog(JSON.parse(e.data)));
+  es.addEventListener('layout', e => { try { LAYOUT = JSON.parse(e.data); buildTrays(); } catch (_) {} });
+}
+const cam = document.getElementById('cam');
+cam.onerror = () => { document.getElementById('nosig').style.display = 'flex'; setTimeout(() => { cam.src = '/stream.mjpg?' + Date.now(); }, 2000); };
+cam.onload = () => { document.getElementById('nosig').style.display = 'none'; };
+setInterval(() => { document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB', { hour12: false }); }, 1000);
+buildFlow(); clearFills(); buildTrays(); connect(); requestAnimationFrame(animate);
+</script>
+</body>
+</html>

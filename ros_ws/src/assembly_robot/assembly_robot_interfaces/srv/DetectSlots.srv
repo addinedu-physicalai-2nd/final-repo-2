@@ -1,0 +1,11 @@
+# 탑캠으로 트레이 칸 판정 (perception_node). 프레임 여러 장의 칸별 점수 중앙값 > 그룹 기준값 → 차 있음
+int32 frames 12
+---
+bool ok
+string message
+bool[] socket             # 소켓 받침대 5칸 (왼팔이 집음)
+bool[] plug               # 플러그 트레이 5칸 (오른팔이 집음)
+bool[] product            # 완성품 트레이 5칸
+float32[] socket_score
+float32[] plug_score
+float32[] product_score
