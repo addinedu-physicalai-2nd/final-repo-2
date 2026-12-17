@@ -11,6 +11,7 @@
   /* 조립 셀 HMI 와 같은 팔레트 (Frost and slate). 화면은 거의 무채색, 색은 상태에만:
      진행 = teal(accent), 끝 = 잉크/회색, 주의 = 호박색, 실패 = 빨강 */
   :root {
+    --fs: 14px; --fs-step: 14px; --fs-small: 12.5px; --fs-log: 12.5px;
     --ground: #ecf0f2; --panel: #f7f9fa; --white: #ffffff;
     --ink: #1f3038; --muted: #5d6b72; --faint: #8b989e;
     --line: #d3dade; --line2: #b9c3c8;
@@ -21,21 +22,23 @@
     --mono: "Geist Mono", ui-monospace, "D2Coding", monospace;
   }
   * { box-sizing: border-box; }
+  @media (min-width: 1700px) and (min-height: 950px) { :root { --fs: 15px; --fs-step: 16px; --fs-small: 13.5px; --fs-log: 13.5px; } }
+  @media (max-width: 1400px), (max-height: 800px) { :root { --fs: 13.5px; --fs-step: 13.5px; --fs-small: 12px; --fs-log: 12px; } }
   html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink);
     font-family: "Pretendard Variable", "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
-    font-size: 14px; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
-  .mono, .chip, .log, #clock, td.m { font-family: var(--mono); }
+    font-size: var(--fs); word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+  .mono, .log, td.m { font-family: var(--mono); }
   .app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
 
   header { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 52px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
-  header .sub { color: var(--muted); font-size: 13px; }
+  header h1 { font-size: calc(var(--fs) + 2px); font-weight: 700; margin: 0; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: calc(var(--fs) - 1px); }
   .tabs { display: flex; gap: 2px; margin-left: 18px; }
   .tabs button { height: 32px; border: 0; background: none; border-radius: var(--r-ctl); padding: 0 14px; color: var(--muted); font-weight: 600; }
   .tabs button.on { background: var(--white); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .spacer { flex: 1; }
   .pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
-    font-size: 12.5px; font-weight: 500; background: var(--white); white-space: nowrap; }
+    font-size: var(--fs-small); font-weight: 500; background: var(--white); white-space: nowrap; }
   .pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--faint)); }
 
   .view { min-height: 0; min-width: 0; overflow: hidden; display: none; }
@@ -43,88 +46,90 @@
   .view.on { display: grid; }
 
   /* ---------- 관제 ---------- */
-  #ops { grid-template-rows: auto minmax(0, 1fr) minmax(0, .8fr); grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
+  #ops { grid-template-rows: auto minmax(0, 1.5fr) minmax(190px, 1fr); grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
   .cmdbar { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 10px 12px; }
   .cmdbar .grp { display: flex; gap: 6px; align-items: center; padding-right: 12px; border-right: 1px solid var(--line); }
   .cmdbar .grp:last-of-type { border-right: 0; }
-  .cmdbar label { color: var(--muted); font-size: 12px; font-weight: 600; margin-right: 2px; }
+  .cmdbar label { color: var(--muted); font-size: var(--fs-small); font-weight: 600; margin-right: 2px; }
   .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
   .half { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; display: grid; overflow: hidden;
     grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; min-height: 0; position: relative; transition: border-color .25s var(--ease), box-shadow .25s var(--ease); }
   .half.live { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint), 0 0 0 3px var(--accent); }
   .half.fail { border-color: var(--alarm); box-shadow: 0 0 0 2px var(--alarm-tint), 0 0 0 3px var(--alarm); }
-  .half h2 { margin: 0; font-size: 14px; display: flex; align-items: center; gap: 10px; }
-  .half h2 .who { color: var(--muted); font-weight: 500; font-size: 12.5px; }
-  .half h2 .job { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+  .half h2 { margin: 0; font-size: calc(var(--fs) + 1px); display: flex; align-items: center; gap: 10px; }
+  .half h2 .who { color: var(--muted); font-weight: 500; font-size: var(--fs-small); }
+  .half h2 .job { margin-left: auto; font-size: var(--fs-small); font-weight: 500; color: var(--muted); }
   .half h2 .job b { color: var(--ink); font-family: var(--mono); font-weight: 500; }
 
-  .flow { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px 0; overflow: auto; min-height: 0; padding: 4px 2px; }
-  .step { display: flex; align-items: stretch; }
-  .box { width: 168px; min-height: 92px; background: var(--white); border: 1.25px solid var(--line2); border-radius: 8px; padding: 8px 10px;
-    display: flex; flex-direction: column; gap: 5px; transition: background .25s var(--ease), border-color .25s var(--ease); position: relative; }
-  .box .n { font-family: var(--mono); font-size: 11.5px; color: var(--faint); display: flex; gap: 6px; align-items: center; }
-  .box .t { font-size: 13px; font-weight: 600; line-height: 1.35; }
-  .box .t .par { display: block; font-weight: 500; color: var(--muted); font-size: 12px; margin-top: 3px; }
-  .box .t .par::before { content: "∥ "; color: var(--accent); font-weight: 700; }
-  .box .st { margin-top: auto; font-size: 11.5px; color: var(--faint); }
-  .box.tpl { border-style: dashed; background: transparent; }
-  .box.tpl .t { color: var(--muted); font-weight: 500; }
-  .box.opt { opacity: .7; }
-  .box.done { background: var(--ground); border-color: var(--line); }
-  .box.done .t { color: var(--muted); }
-  .box.done .st { color: var(--ok); }
-  .box.run { border-color: var(--accent); border-width: 2px; background: var(--accent-tint); }
-  .box.run .st { color: var(--accent); font-weight: 600; }
-  .box.run::after { content: ""; position: absolute; inset: -5px; border-radius: 11px; border: 2px solid var(--accent); opacity: 0; animation: ring 1.6s var(--ease) infinite; }
-  @keyframes ring { 0% { opacity: .55; transform: scale(.98); } 100% { opacity: 0; transform: scale(1.04); } }
-  .box.bad { border-color: var(--alarm); border-width: 2px; background: var(--alarm-tint); }
-  .box.bad .st { color: var(--alarm); font-weight: 600; }
-  .box.cxl { border-color: var(--warn); border-style: dashed; background: var(--warn-tint); }
-  .arrow { width: 26px; display: flex; align-items: center; justify-content: center; color: var(--line2); font-size: 16px; }
-  .arrow.on { color: var(--ink); }
-  .mtag { font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border-radius: 3px; background: var(--ground); color: var(--muted); border: 1px solid var(--line); }
-  .mtag.mobile { color: #3b5bab; border-color: #c9d4ee; background: #eef2fb; }
-  .mtag.openarm { color: #7a4fa6; border-color: #dccbec; background: #f5effa; }
-  .mtag.assembly { color: var(--accent); border-color: #bcdcdf; background: var(--accent-tint); }
-  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; }
+  /* 계획 = 세로 순서 목록. 동그라미 번호 + 이어지는 선 (실제 순서라 번호를 씀) */
+  .flow { list-style: none; margin: 0; padding: 2px 0; overflow: auto; min-height: 0; }
+  .step { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 12px; align-items: start; position: relative; padding: 0 10px 0 0; border-radius: 8px; transition: background .25s var(--ease); }
+  .step::before { content: ""; position: absolute; left: 14px; top: 30px; bottom: -4px; width: 2px; background: var(--line); }
+  .step:last-child::before { display: none; }
+  .step .dot { grid-row: 1 / span 2; width: 26px; height: 26px; margin: 6px 0 0 2px; border-radius: 50%; border: 2px solid var(--line2); background: var(--white);
+    display: grid; place-items: center; font-size: var(--fs-small); font-weight: 700; color: var(--muted); position: relative; z-index: 1; }
+  .step .t { padding: 9px 0 0; font-size: var(--fs-step); font-weight: 600; line-height: 1.4; }
+  .step .par { grid-column: 2; font-size: var(--fs-small); color: var(--muted); padding: 1px 0 9px; line-height: 1.4; }
+  .step .par::before { content: "같이 "; color: var(--accent); font-weight: 700; }
+  .step .t:last-of-type { padding-bottom: 9px; }
+  .step .st { grid-column: 3; grid-row: 1; padding-top: 10px; font-size: var(--fs-small); color: var(--faint); white-space: nowrap; }
+  .step.tpl .dot { border-style: dashed; }
+  .step.tpl .t { color: var(--muted); font-weight: 500; }
+  .step.opt .t { color: var(--faint); }
+  .step.done .dot { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .step.done::before { background: var(--ink); }
+  .step.done .t { color: var(--muted); font-weight: 500; }
+  .step.run { background: var(--accent-tint); }
+  .step.run .dot { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .step.run .dot::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: ring 1.6s var(--ease) infinite; }
+  @keyframes ring { 0% { opacity: .6; transform: scale(.85); } 100% { opacity: 0; transform: scale(1.25); } }
+  @media (prefers-reduced-motion: reduce) { .step.run .dot::after { animation: none; opacity: .5; } }
+  .step.run .t { color: var(--ink); }
+  .step.run .st { color: var(--accent); font-weight: 700; }
+  .step.bad { background: var(--alarm-tint); }
+  .step.bad .dot { border-color: var(--alarm); background: var(--alarm); color: #fff; }
+  .step.bad .st { color: var(--alarm); font-weight: 700; }
+  .step.cxl .dot { border-color: var(--warn); color: var(--warn); }
+  .step.cxl .st { color: var(--warn); font-weight: 600; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; }
   .bar .msg { color: var(--ink); }
   .bar .msg.bad { color: var(--alarm); font-weight: 600; }
 
-  .bottom { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .85fr) minmax(0, 1.3fr); gap: 12px; min-height: 0; }
-  .bottom .card:first-child { overflow: auto; }
+  .bottom { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr) minmax(0, 1.4fr); gap: 12px; min-height: 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; }
-  .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
-  .mods { display: grid; gap: 8px; }
-  .mod { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 3px 10px; align-items: center; background: var(--white); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
-  .mod .nm { font-weight: 600; font-size: 13px; }
-  .mod .sm { grid-column: 1 / -1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mod .pill { justify-self: start; }
-  .slots { display: flex; gap: 8px; margin-top: 2px; grid-column: 1 / -1; }
-  .slot { flex: 1; border: 1.25px dashed var(--line2); border-radius: 6px; padding: 5px 8px; font-size: 12px; color: var(--faint); background: var(--white); }
-  .slot b { display: block; font-size: 13px; color: var(--ink); font-weight: 600; }
-  .slot.full { border-style: solid; border-color: var(--ink); }
-  .slot.main.full { border-color: #3b5bab; }
+  .card h3 { margin: 0 0 8px; font-size: calc(var(--fs) - 1px); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  /* 모듈: 한 줄씩 (이름 · 상태 · 하는 일). 모바일만 아래에 위치와 칸 */
+  .mods { display: grid; gap: 0; overflow: auto; min-height: 0; }
+  .mod { display: grid; grid-template-columns: 64px auto minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .mod:last-child { border-bottom: 0; }
+  .mod .nm { font-weight: 700; }
+  .mod .sm { font-size: var(--fs-small); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mod .more { grid-column: 2 / -1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); color: var(--muted); }
+  .slot { display: inline-flex; gap: 6px; align-items: baseline; border: 1.25px dashed var(--line2); border-radius: 6px; padding: 2px 8px; background: var(--white); color: var(--faint); }
+  .slot b { color: var(--faint); font-weight: 500; }
+  .slot.full b { color: var(--ink); font-weight: 700; }
+  .slot.full { border-style: solid; border-color: #3b5bab; color: #3b5bab; }
   .jobs { overflow: auto; min-height: 0; }
-  .jrow { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; padding: 5px 2px; border-bottom: 1px solid var(--line); font-size: 12.5px; align-items: center; }
+  .jrow { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; padding: 5px 2px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); align-items: center; }
   .jrow .id { font-family: var(--mono); color: var(--muted); }
   .jrow .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .badge { font-size: 11.5px; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--white); white-space: nowrap; }
+  .badge { font-size: calc(var(--fs-small) - 1px); padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--white); white-space: nowrap; }
   .badge.running { color: var(--accent); border-color: var(--accent); }
   .badge.succeeded { color: var(--ok); border-color: #b7d8c3; background: var(--ok-tint); }
   .badge.failed { color: var(--alarm); border-color: #efc2bd; background: var(--alarm-tint); }
   .badge.canceled { color: var(--warn); border-color: #ecd3ad; background: var(--warn-tint); }
-  .log { flex: 1; min-height: 0; overflow: auto; font-size: 12px; line-height: 1.65; }
+  .log { flex: 1; min-height: 0; overflow: auto; font-size: var(--fs-log); line-height: 1.6; }
   .log .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .log .r.bad { color: var(--alarm); }
   .log .r.ok { color: var(--ok); }
-  .tray { display: flex; gap: 10px; font-size: 11.5px; color: var(--muted); align-items: center; }
+  .tray { display: flex; gap: 10px; font-size: calc(var(--fs-small) - 1px); color: var(--muted); align-items: center; }
   .tray .dots { display: flex; gap: 3px; }
   .tray .dots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line2); display: inline-block; }
   .tray .dots i.f { background: var(--accent); border-color: var(--accent); }
 
   /* ---------- 공통 컨트롤 ---------- */
-  button { height: 32px; padding: 0 12px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
-    font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease); }
+  button { height: calc(var(--fs) * 2.35); padding: 0 12px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
+    font: inherit; font-size: calc(var(--fs) - 1px); font-weight: 500; cursor: pointer; transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease); }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .4; cursor: not-allowed; }
   @media (hover: hover) and (pointer: fine) {
@@ -136,54 +141,55 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--alarm); border-color: var(--alarm); font-weight: 600; }
   button.stop { background: var(--alarm); border-color: var(--alarm); color: #fff; font-weight: 700; padding: 0 18px; }
-  input, select { height: 32px; background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 9px; font: inherit; font-size: 13px; }
+  input, select { height: calc(var(--fs) * 2.35); background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 9px; font: inherit; font-size: calc(var(--fs) - 1px); }
   input.num { width: 52px; font-family: var(--mono); }
-  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 6px; font-size: calc(var(--fs) - 1px); opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.on { opacity: .95; }
 
   /* ---------- DB ---------- */
   #db { grid-template-columns: 230px minmax(0, 1fr); gap: 12px; padding: 12px; }
   .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
   .side .card { flex: none; }
-  .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 12.5px; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: var(--fs-small); }
   .kv span { color: var(--muted); }
   .kv b { font-family: var(--mono); font-weight: 500; text-align: right; }
-  .subtabs { display: flex; flex-direction: column; gap: 2px; }
-  .subtabs button { text-align: left; border: 0; background: none; color: var(--muted); font-weight: 600; }
-  .subtabs button.on { background: var(--white); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
-  .admin { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+  .subtabs { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .subtabs button { border: 0; border-radius: 0; background: none; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .subtabs button.on { box-shadow: none; background: none; color: var(--ink); border-bottom-color: var(--accent); }
+  .admin { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-small); }
   .admin .row { display: flex; gap: 6px; align-items: center; }
   .admin .row > input[type=date] { flex: 1; min-width: 0; }
   .admin button { white-space: nowrap; padding: 0 10px; }
-  .dbmain { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; min-height: 0; }
+  .dbmain { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px; min-height: 0; }
   .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .tablewrap { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
   #tbl { overflow: auto; min-width: 0; min-height: 0; }
   .tablewrap.split #tbl td.w { max-width: 180px; }
   .tablewrap.split { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; font-size: var(--fs-small); }
   th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600; color: var(--muted); padding: 8px; border-bottom: 1px solid var(--line2); white-space: nowrap; z-index: 1; }
-  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  td.m { font-size: 12px; white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td input[type=checkbox], th input[type=checkbox] { margin: 0; }
+  td.m { font-size: var(--fs-small); white-space: nowrap; }
   td.w { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   tr.sel td { background: var(--accent-tint); }
   tbody tr { cursor: default; }
   tbody tr.click { cursor: pointer; }
   @media (hover: hover) { tbody tr.click:hover td { background: #eef3f4; } }
-  .detail { border-left: 1px solid var(--line); padding: 12px 14px; overflow: auto; min-width: 0; min-height: 0; font-size: 12.5px; background: var(--white); }
-  .detail h4 { margin: 12px 0 6px; font-size: 12.5px; color: var(--muted); }
+  .detail { border-left: 1px solid var(--line); padding: 12px 14px; overflow: auto; min-width: 0; min-height: 0; font-size: var(--fs-small); background: var(--white); }
+  .detail h4 { margin: 12px 0 6px; font-size: var(--fs-small); color: var(--muted); }
   .detail h4:first-child { margin-top: 0; }
   .tl { position: relative; padding-left: 14px; border-left: 2px solid var(--line); }
   .tl div { margin: 0 0 6px; }
-  .tl .tm { font-family: var(--mono); color: var(--faint); font-size: 11.5px; margin-right: 6px; }
-  .pager { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .tl .tm { font-family: var(--mono); color: var(--faint); font-size: calc(var(--fs-small) - 1px); margin-right: 6px; }
+  .pager { display: flex; gap: 8px; align-items: center; font-size: var(--fs-small); color: var(--muted); }
   .empty { padding: 24px; color: var(--faint); text-align: center; }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <h1>공구봇 관제</h1><span class="sub">main_service · 5090</span>
+    <h1>공구봇 관제</h1><span class="sub">5090 main_service</span>
     <nav class="tabs"><button class="on" data-v="ops">관제</button><button data-v="db">DB 관리</button></nav>
     <span class="spacer"></span>
     <span class="pill" id="p-mobile">모바일</span>
@@ -191,7 +197,7 @@
     <span class="pill" id="p-openarm">오픈암</span>
     <span class="pill" id="p-db">DB</span>
     <span class="pill" id="p-conn">서버</span>
-    <span id="clock" class="sub">--:--:--</span>
+    <span id="clock" class="sub" style="font-variant-numeric:tabular-nums">--:--:--</span>
   </header>
 
   <!-- ===================== 관제 ===================== -->
@@ -210,12 +216,12 @@
     <div class="halves">
       <div class="half" id="h-left">
         <h2>조립 + 모바일 <span class="who">부품 배달</span><span class="job" id="j-left">대기</span></h2>
-        <div class="flow" id="f-left"></div>
+        <ol class="flow" id="f-left"></ol>
         <div class="bar" id="b-left"></div>
       </div>
       <div class="half" id="h-right">
-        <h2>오픈암 + 모바일 <span class="who">공구 가져오기 · 반납</span><span class="job" id="j-right">대기</span></h2>
-        <div class="flow" id="f-right"></div>
+        <h2>오픈암 + 모바일 <span class="who">공구 가져오기와 반납</span><span class="job" id="j-right">대기</span></h2>
+        <ol class="flow" id="f-right"></ol>
         <div class="bar" id="b-right"></div>
       </div>
     </div>
@@ -231,13 +237,6 @@
   <section class="view" id="db">
     <div class="side">
       <div class="card"><h3>DB <span class="sub" id="db-name"></span></h3><div class="kv" id="db-sum"><span>연결 확인 중…</span></div></div>
-      <div class="card"><h3>보기</h3>
-        <div class="subtabs" id="db-tabs">
-          <button class="on" data-t="jobs">작업</button><button data-t="intents">음성·UI 명령</button>
-          <button data-t="events">모듈 이벤트</button><button data-t="module_states">모듈 상태 변화</button>
-          <button data-t="mobile_slots">모바일 칸</button><button data-t="stats">통계</button>
-        </div>
-      </div>
       <div class="card"><h3>정리</h3>
         <div class="admin">
           <button class="danger" id="a-del" disabled>선택한 작업 삭제</button>
@@ -248,9 +247,14 @@
       </div>
     </div>
     <div class="dbmain">
+      <div class="subtabs" id="db-tabs">
+        <button class="on" data-t="jobs">작업</button><button data-t="intents">들은 명령</button>
+        <button data-t="events">모듈 이벤트</button><button data-t="module_states">모듈 상태 변화</button>
+        <button data-t="mobile_slots">모바일 칸</button><button data-t="stats">통계</button>
+      </div>
       <div class="filters" id="filters">
-        <select id="f-status"><option value="">상태 전체</option><option>succeeded</option><option>failed</option><option>canceled</option><option>running</option></select>
-        <select id="f-kind"><option value="">종류 전체</option><option value="product">부품 (product)</option><option value="tool">공구 (tool)</option><option value="return">반납 (return)</option><option value="simple">단순 (simple)</option></select>
+        <select id="f-status"><option value="">상태 전체</option><option value="succeeded">성공</option><option value="failed">실패</option><option value="canceled">취소</option><option value="running">진행 중</option></select>
+        <select id="f-kind"><option value="">종류 전체</option><option value="product">부품 배달</option><option value="tool">공구 가져오기</option><option value="return">반납</option><option value="simple">한 단계 명령</option></select>
         <input type="date" id="f-from"> ~ <input type="date" id="f-to">
         <input id="f-q" placeholder="검색 (작업 id · 말 · 이유)" style="width:220px">
         <select id="f-module" style="display:none"><option value="">모듈 전체</option><option>mobile</option><option>assembly</option><option>openarm</option></select>
@@ -312,21 +316,24 @@ const TPL = {
           {label: '모바일: 주슬롯 공구 들어 주기 (사람에게일 때)', modules: 'mobile', opt: 1}],
 };
 const ST = ['대기', '진행 중', '끝', '실패', '취소'];
+const JOB_KO = {queued: '대기', running: '진행 중', succeeded: '성공', failed: '실패', canceled: '취소', accepted: '받음', rejected: '거절'};
 const CLS = ['', 'run', 'done', 'bad', 'cxl'];
 function labelHtml(l) {
   const [a, ...b] = String(l).split(' ∥ ');
   return esc(a) + b.map(x => `<span class="par">${esc(x)}</span>`).join('');
 }
+const NAME_KO = {driver: '드라이버', hammer: '망치', axe: '도끼', wrench: '스패너', workspace: '작업장', assembly: '조립 셀', openarm: '오픈암'};
+const koLabel = l => String(l).replace(/\b(driver|hammer|axe|wrench|workspace|assembly|openarm)\b/g, w => NAME_KO[w]);
 function drawFlow(el, steps, tpl, stage) {
   const key = JSON.stringify([steps, tpl, stage]);
   if (el._k === key) return;
   el._k = key;
   el.innerHTML = steps.map((s, i) => {
     const cls = tpl ? 'tpl' + (s.opt ? ' opt' : '') : CLS[s.status] || '';
-    const tags = String(s.modules || '').split(',').filter(Boolean).map(m => `<span class="mtag ${m}">${MOD_KO[m] || m}</span>`).join('');
-    const st = tpl ? (s.opt ? '필요할 때만' : '') : (s.status === 1 && stage ? `진행 중 · ${esc(stage)}` : ST[s.status] || '');
-    const arrow = i < steps.length - 1 ? `<div class="arrow ${!tpl && s.status === 2 ? 'on' : ''}">→</div>` : '';
-    return `<div class="step"><div class="box ${cls}"><div class="n">${i + 1} ${tags}</div><div class="t">${labelHtml(s.label)}</div><div class="st">${st}</div></div>${arrow}</div>`;
+    const [a, ...par] = koLabel(s.label).split(' ∥ ');
+    const st = tpl ? (s.opt ? '필요할 때만' : '') : (s.status === 1 && /[가-힣]/.test(stage || '') ? esc(stage) : ST[s.status] || '');
+    const dot = !tpl && s.status === 2 ? '✓' : i + 1;
+    return `<li class="step ${cls}"><span class="dot">${dot}</span><div class="t">${esc(a)}</div><span class="st">${st}</span>${par.map(x => `<div class="par">${esc(x)}</div>`).join('')}</li>`;
   }).join('');
 }
 const sideOf = j => (j.kind === 'product' || j.title === 'assemble') ? 'left' :
@@ -343,7 +350,7 @@ function drawHalf(side, jobs, cur) {
   h.classList.toggle('fail', !live && !!show && show.status === 'failed');
   if (show) {
     drawFlow($('#f-' + side), show.plan, false, show.stage);
-    $('#j-' + side).innerHTML = `<b>${esc(show.id)}</b> ${esc(show.title)} <span class="badge ${show.status}">${show.status}</span>`;
+    $('#j-' + side).innerHTML = `<b>${esc(show.id)}</b> ${esc(koLabel(show.title))} <span class="badge ${show.status}">${JOB_KO[show.status] || show.status}</span>`;
     $('#b-' + side).innerHTML = `<span>“${esc(show.text)}”</span>` + (show.message ? `<span class="msg ${show.status === 'failed' ? 'bad' : ''}">· ${esc(show.message)}</span>` : '') +
       (show.step ? `<span class="spacer"></span><span class="mono">${esc(show.step)}</span>` : '');
   } else {
@@ -373,24 +380,25 @@ function draw(d) {
   const slots = J.slots || [], at = J.mobile_at || '';
   const tr = d.assembly_tray;
   const dots = (a) => (a || []).map(v => `<i class="${v ? 'f' : ''}"></i>`).join('');
+  const AT_KO = {openarm: '오픈암 앞 (홈)', assembly: '조립 셀 앞', workspace: '작업장', person: '사람 앞'};
   const html = ['mobile', 'assembly', 'openarm'].map(m => {
     const s = M[m];
     const state = s && s.age_s < 5 ? s.state : null;
-    let extra = '';
+    let more = '';
     if (m === 'mobile') {
-      extra = `<div class="sm">위치: ${at ? esc(at === 'openarm' ? '오픈암 앞 (홈)' : at === 'assembly' ? '조립 셀 앞' : at === 'workspace' ? '작업장' : at === 'person' ? '사람 앞' : at) : '모름'}</div>
-        <div class="slots"><div class="slot main ${slots[0] ? 'full' : ''}">주슬롯 (가운데)<b>${slots[0] ? esc(ko(slots[0])) : '비어 있음'}</b></div>
-        <div class="slot ${slots[1] ? 'full' : ''}">보조슬롯 (바깥)<b>${slots[1] ? esc(ko(slots[1])) : '비어 있음'}</b></div></div>`;
+      const slot = (i, nm) => `<span class="slot ${slots[i] ? 'full' : ''}">${nm} <b>${slots[i] ? esc(ko(slots[i])) : '비어 있음'}</b></span>`;
+      more = `<div class="more">${at ? esc(AT_KO[at] || at) : '위치 모름'} ${slot(0, '주슬롯')} ${slot(1, '보조슬롯')}</div>`;
     }
     if (m === 'assembly' && tr) {
-      extra = `<div class="sm tray">완성품 <span class="dots">${dots(tr.product)}</span> 소켓 <span class="dots">${dots(tr.socket)}</span> 플러그 <span class="dots">${dots(tr.plug)}</span></div>`;
+      more = `<div class="more tray">완성품 <span class="dots">${dots(tr.product)}</span> 소켓 <span class="dots">${dots(tr.socket)}</span> 플러그 <span class="dots">${dots(tr.plug)}</span></div>`;
     }
+    const msg = s ? (s.message || '') + (s.task_id ? ` [${s.task_id}]` : '') : '상태가 안 옴';
     return `<div class="mod"><span class="nm">${MOD_KO[m]}</span><span class="pill" style="--c:${state ? MOD_C[state] : 'var(--line2)'}">${state ? MOD_STATE_KO[state] || state : '연결 안 됨'}</span>
-      <div class="sm">${esc(s ? s.message || '' : '상태가 안 옴')}${s && s.task_id ? ` <span class="mono">[${esc(s.task_id)}]</span>` : ''}</div>${extra}</div>`;
+      <span class="sm" title="${esc(msg)}">${esc(msg)}</span>${more}</div>`;
   }).join('');
   if ($('#mods')._h !== html) { $('#mods').innerHTML = html; $('#mods')._h = html; }
   $('#qn').textContent = (J.queue || []).length ? `기다림 ${J.queue.length}` : '';
-  const jh = jobs.slice().reverse().map(j => `<div class="jrow"><span class="id">${esc(j.id)}</span><span class="ttl" title="${esc(j.text)}">${esc(j.title)}${j.message ? ` · <span style="color:var(--muted)">${esc(j.message)}</span>` : ''}</span><span class="badge ${j.status}">${j.status}</span></div>`).join('') || '<div class="empty">아직 작업 없음</div>';
+  const jh = jobs.slice().reverse().map(j => `<div class="jrow"><span class="id">${esc(j.id)}</span><span class="ttl" title="${esc(j.text)}">${esc(koLabel(j.title))}${j.message ? ` <span style="color:var(--muted)">${esc(j.message)}</span>` : ''}</span><span class="badge ${j.status}">${JOB_KO[j.status] || j.status}</span></div>`).join('') || '<div class="empty">아직 작업 없음</div>';
   if ($('#jobs')._h !== jh) { $('#jobs').innerHTML = jh; $('#jobs')._h = jh; }
   const lg = $('#log'), atBottom = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 4;
   const lh = (d.log || []).map(l => `<div class="r ${/실패|failed|오류|거절|응답 없음|시간 초과/.test(l) ? 'bad' : /succeeded|✓/.test(l) ? 'ok' : ''}" title="${esc(l)}">${esc(l)}</div>`).join('');
@@ -440,11 +448,11 @@ async function dbSummary() {
     const st = Object.fromEntries((s.status || []).map(x => [x.status, x.n]));
     $('#db-name').textContent = s.database;
     $('#db-sum').innerHTML = [
-      ['작업', s.tables.jobs], ['· 성공', st.succeeded || 0], ['· 실패', st.failed || 0], ['· 취소', st.canceled || 0],
-      ['모듈 명령', s.tables.task_commands], ['모듈 이벤트', s.tables.task_events], ['음성·UI 명령', s.tables.voice_intents],
+      ['작업', s.tables.jobs], ['　성공', st.succeeded || 0], ['　실패', st.failed || 0], ['　취소', st.canceled || 0],
+      ['모듈 명령', s.tables.task_commands], ['모듈 이벤트', s.tables.task_events], ['들은 명령', s.tables.voice_intents],
       ['상태 변화', s.tables.module_states], ['모바일 칸', s.tables.mobile_slots],
       ['처음', (s.range.oldest || '-').slice(0, 16)], ['마지막', (s.range.newest || '-').slice(0, 16)],
-      ['크기', (s.size_kb.kb || 0) + ' KB'], ['쓰기 대기·실패', `${s.writer.pending} · ${s.writer.failed}`],
+      ['크기', (s.size_kb.kb || 0) + ' KB'], ['쓰기 대기', s.writer.pending], ['쓰기 실패', s.writer.failed],
     ].map(([k, v]) => `<span>${k}</span><b>${esc(v)}</b>`).join('');
   } catch (e) { $('#db-sum').innerHTML = `<span style="color:var(--alarm)">${esc(e.message)}</span>`; }
 }
@@ -457,7 +465,7 @@ function table(cols, rows, opt = {}) {
     cols.map(([k, , f, cls]) => `<td class="${cls || ''}">${f ? f(r[k], r) : esc(r[k])}</td>`).join('') + '</tr>').join('');
   return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
-const badge = v => `<span class="badge ${esc(v)}">${esc(v)}</span>`;
+const badge = v => `<span class="badge ${esc(v)}">${esc(JOB_KO[v] || v)}</span>`;
 async function dbLoad() {
   dbSummary();
   const tw = $('#tw'), tb = $('#tbl');
@@ -477,7 +485,7 @@ async function dbLoad() {
     const d = await api(DB.t + '?' + p);
     DB.total = +d.total || 0;
     const C = {
-      jobs: [['job_id', '작업', null, 'm'], ['created_at', '받은 때', fmtT, 'm'], ['title', '내용'], ['status', '상태', badge], ['steps_done', '단계'],
+      jobs: [['job_id', '작업', null, 'm'], ['created_at', '받은 때', fmtT, 'm'], ['title', '내용', v => esc(koLabel(v))], ['status', '상태', badge], ['steps_done', '단계'],
              ['duration_s', '걸린 s'], ['text', '말', null, 'w'], ['message', '이유', null, 'w']],
       intents: [['created_at', '때', fmtT, 'm'], ['source', '출처'], ['action', '의도', null, 'm'], ['tool', '공구'], ['count', '개수'], ['area', '구역'], ['text', '말', null, 'w'], ['job_id', '작업', null, 'm']],
       events: [['created_at', '때', fmtT, 'm'], ['module', '모듈'], ['task_id', 'task_id', null, 'm'], ['state', '상태', badge], ['stage', '단계'], ['message', '메시지', null, 'w']],
