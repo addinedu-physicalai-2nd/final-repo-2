@@ -2,8 +2,9 @@
 """가짜 모듈 3개 (mobile · assembly · openarm): main_service 를 로봇 없이 시험.
 
 받은 TaskCommand 마다 ACCEPTED → RUNNING → (delay 초 뒤) SUCCEEDED 를 보냄. 모르는 type 은 REJECTED.
-모바일 칸: 오픈암 load_tool 이 끝나면 그 칸에 공구가 실렸다고 /mobile/slots 로 알림 (위 카메라 확인 흉내),
-          fetch_tool 이 끝나면 그 칸을 비움.
+모바일 칸 [주슬롯, 보조슬롯] 을 흉내내 /mobile/slots 로 알림 (위 카메라 확인 흉내):
+  take_tool → 주슬롯 = 공구, move_to_aux → 주슬롯 공구를 보조슬롯으로, hang_tool(오픈암) → 보조슬롯 비움,
+  store_tool → 그 칸 = 공구
 
   ros2 run main_service fake_modules.py
   ros2 run main_service fake_modules.py --ros-args -p delay:=0.5 -p fail:=deliver -p loaded:="['driver', '']"
@@ -15,9 +16,9 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 TYPES = {
-    'mobile': {'go_area', 'come_to_person', 'fetch_tool', 'store_tool', 'support_tray', 'arm_home', 'confirm'},
+    'mobile': {'go_area', 'come_to_person', 'store_tool', 'support_tray', 'arm_home', 'confirm', 'take_tool', 'move_to_aux'},
     'assembly': {'assemble', 'deliver'},
-    'openarm': {'load_tool'},
+    'openarm': {'pick_tool', 'tray_home', 'hang_tool'},
 }
 
 
@@ -101,16 +102,15 @@ class FakeModules(Node):
             if c.type == self.fail:
                 self.event(m, c.task_id, TaskEvent.FAILED, msg='가짜 실패')
                 return
-            if c.type == 'load_tool':                  # 오픈암이 실음 → 모바일 위 카메라가 확인
-                k = c.slot - 1 if 0 < c.slot <= len(self.slots) else self.slots.index('') if '' in self.slots else -1
-                if k >= 0:
-                    self.slots[k] = c.tool
-                self.publish_slots()
+            if c.type == 'take_tool':                  # OMX 가 트레이에서 집어 주슬롯
+                self.slots[0] = c.tool
+            if c.type == 'move_to_aux':                # 주슬롯 → 보조슬롯
+                self.slots[1], self.slots[0] = self.slots[0], ''
+            if c.type == 'hang_tool':                  # 오픈암 오른팔이 보조슬롯에서 집어 감
+                self.slots[1] = ''
             if c.type == 'store_tool' and 0 < c.slot <= len(self.slots):   # 사람이 넣음 → 카메라 확인
                 self.slots[c.slot - 1] = c.tool or '?'
-                self.publish_slots()
-            if c.type == 'fetch_tool' and c.tool in self.slots:
-                self.slots[self.slots.index(c.tool)] = ''
+            if c.type in ('take_tool', 'move_to_aux', 'hang_tool', 'store_tool'):
                 self.publish_slots()
             self.event(m, c.task_id, TaskEvent.SUCCEEDED)
         t = self.create_timer(self.delay, done)

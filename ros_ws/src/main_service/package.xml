@@ -11,6 +11,8 @@
 
   <depend>rclcpp</depend>
   <depend>factory_interfaces</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>libmysqlclient-dev</depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>domain_bridge</exec_depend>
 

@@ -5,25 +5,29 @@ main_service:
     http_port: 8090                 # ai_service config.yaml 의 main_url 과 같게
     modules: [mobile, assembly, openarm]
     assembly_area: assembly         # 모바일 go_area 의 area: 조립 셀 앞 도킹 (모바일 담당과 맞출 것)
-    openarm_area: openarm           # 모바일 go_area 의 area: 오픈암 앞 도킹
+    openarm_area: openarm           # 모바일 go_area 의 area: 오픈암 오른쪽 도킹 (트레이 넘겨받기·반납). 반납 뒤 모바일 홈
+    go_areas: [workspace]           # 사람이 말로 부르는 구역 ("작업장으로 와"). assembly·openarm 은 main 이 작업 순서로만
+    tool_dest: workspace            # 공구 가져오기에서 구역을 안 말하면 가져갈 곳. 사람에게는 그다음 '이리 와'
     resend_s: 1.0                   # ACCEPTED 가 없으면 같은 task_id 로 다시 보내는 간격
     resend_max: 5                   # 이만큼 보내도 ACCEPTED 가 없으면 작업 실패
-    slot_confirm_timeout_s: 0.0     # 오픈암 적재 뒤 /mobile/slots 확인 기다림 (s). 0 = 안 기다림 (모바일이 아직 안 보냄)
     max_count: 10
-    mobile_slots: 2                 # 모바일 공구 칸 수 (/mobile/slots 를 받기 전 기본)
-    mobile_slots_init: ["", ""]     # 켤 때 모바일 칸 (예: ["driver", ""]). 모바일 yaml 과 같게. /mobile/slots 가 오면 그걸로 바뀜
+    mobile_slots: 2                 # 모바일 공구 칸: 1 = 주슬롯 (핑키 가운데, OMX), 2 = 보조슬롯 (바깥, 오픈암 오른팔이 집음)
+    mobile_slots_init: ["", ""]     # 켤 때 [주슬롯, 보조슬롯] (예: ["axe", ""]). /mobile/slots 가 오면 그걸로 바뀜
     # 단계 시간 제한 (모듈이 ACCEPTED 한 뒤 끝 이벤트까지, 초). 0 = 제한 없음 (사람이 '됐어'로 끝내는 일)
     # 넘기면 그 모듈에 cancel 을 보내고 작업 실패 → 다음 작업. 모듈이 PAUSED 인 동안은 세지 않음
     step_timeout:
       go_area: 180.0
       come_to_person: 120.0
-      fetch_tool: 120.0
       store_tool: 120.0
       arm_home: 60.0
       deliver: 180.0
-      load_tool: 180.0
       assemble: 0.0
       support_tray: 0.0
+      pick_tool: 180.0              # 오픈암: 왼팔이 타공판에서 집어 → 오른팔 트레이 → 트레이를 오른쪽으로 빼고 대기
+      tray_home: 60.0               # 오픈암: 트레이를 받침대로
+      hang_tool: 180.0              # 오픈암: 오른팔이 모바일 보조슬롯에서 집어 타공판에 걸기
+      take_tool: 120.0              # 모바일: OMX 가 트레이에서 집어 주슬롯
+      move_to_aux: 90.0             # 모바일: OMX 가 주슬롯 → 보조슬롯
       default: 120.0
     module_silence_s: 5.0           # 지금 단계 모듈의 ModuleState(1 s 주기)가 이만큼 안 오면 실패. 0 = 안 봄
     # 기록 (DBManager). 지금은 연결 코드가 없어 켜도 기록 없이 계속. 비밀번호는 환경변수 MAIN_DB_PASSWORD

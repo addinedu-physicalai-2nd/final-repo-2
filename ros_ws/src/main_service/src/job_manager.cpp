@@ -188,7 +188,20 @@ std::string JobManager::submit(const Intent & in, double now)
       j.kind = "tool";
       kind = "TB";
       j.tool = in.tool;
+      j.dest = cfg_.tool_dest;                     // "망치 가져와" → 작업장. 사람에게는 그다음 '이리 와'
+      if (!in.area.empty()) {
+        if (std::find(cfg_.go_areas.begin(), cfg_.go_areas.end(), in.area) != cfg_.go_areas.end()) {
+          j.dest = in.area;
+        } else {
+          log_("공구를 가져갈 수 없는 구역이라 " + cfg_.tool_dest + " 로 (area \"" + in.area + "\")");
+        }
+      }
       j.title = in.tool + " 가져오기";
+    } else if (a == "return") {                    // "망치 반납해" (공구를 안 말하면 실린 것)
+      j.kind = "return";
+      kind = "TR";
+      j.tool = in.tool;
+      j.title = (in.tool.empty() ? std::string("공구") : in.tool) + " 반납";
     } else {
       static const std::map<std::string, std::string> simple = {
         {"store", "store_tool"}, {"support", "support_tray"}, {"home", "arm_home"},
@@ -238,6 +251,144 @@ std::string JobManager::submit(const Intent & in, double now)
   return id;
 }
 
+Cmd JobManager::tmpl(const std::string & module, const std::string & type) const
+{
+  Cmd c;
+  c.module_id = module;
+  c.type = type;
+  return c;
+}
+
+namespace
+{
+PlanStep line(const std::string & key, const std::string & label, std::vector<Cmd> cmds, const std::string & tool = "")
+{
+  PlanStep p;
+  p.key = key;
+  p.label = label;
+  p.cmds = std::move(cmds);
+  p.tool = tool;
+  return p;
+}
+}  // namespace
+
+// 반납 줄 (오픈암 앞 도킹 → [주슬롯이면 보조슬롯으로] → 오픈암 오른팔이 보조슬롯에서 집어 걸기)
+void JobManager::add_return(Job & j, const std::string & tool, int slot, bool & docked)
+{
+  if (!docked) {
+    Cmd g = tmpl("mobile", "go_area");
+    g.area = cfg_.openarm_area;
+    j.plan.push_back(line("go_openarm", "모바일: 오픈암 앞 도킹", {g}));
+    docked = true;
+  }
+  if (slot == 1) {
+    Cmd m = tmpl("mobile", "move_to_aux");
+    m.tool = tool;
+    m.slot = 2;
+    j.plan.push_back(line("move_aux", "모바일: " + tool + " 주슬롯 → 보조슬롯", {m}, tool));
+  }
+  Cmd h = tmpl("openarm", "hang_tool");
+  h.tool = tool;
+  h.slot = 2;
+  j.plan.push_back(line("hang", "오픈암: " + tool + " 보조슬롯에서 집어 걸기", {h}, tool));
+}
+
+bool JobManager::build_plan(Job & j, double now)
+{
+  j.plan.clear();
+  if (j.kind == "product") {
+    Cmd g = tmpl("mobile", "go_area");
+    g.area = cfg_.assembly_area;
+    j.plan.push_back(line("go_assembly", "모바일: 조립 셀 앞 도킹", {g}));
+    Cmd d = tmpl("assembly", "deliver");
+    d.count = j.count;
+    j.plan.push_back(line("deliver", "조립 셀: 완성품 " + std::to_string(j.count) + "개 싣기", {d}));
+    if (j.dest.empty()) {
+      j.plan.push_back(line("come", "모바일: 사람에게", {tmpl("mobile", "come_to_person")}));
+    } else {
+      Cmd t = tmpl("mobile", "go_area");
+      t.area = j.dest;
+      j.plan.push_back(line("go_dest", "모바일: " + j.dest + " 로", {t}));
+    }
+    return true;
+  }
+  if (j.kind == "tool" || j.kind == "return") {
+    bool docked = mobile_at_ == cfg_.openarm_area;
+    // 반납할 공구: return = 말한 공구 (없으면 실린 것 전부), tool = 가져올 공구가 아닌 실린 것 전부. 보조슬롯 먼저 (주슬롯을 옮길 자리)
+    std::vector<std::pair<std::string, int>> back;
+    for (int s : {2, 1}) {
+      if (s > static_cast<int>(slot_tool_.size())) {
+        continue;
+      }
+      const std::string & t = slot_tool_[s - 1];
+      if (t.empty() || (j.kind == "tool" && t == j.tool) || (j.kind == "return" && !j.tool.empty() && t != j.tool)) {
+        continue;
+      }
+      if (t == "?") {
+        finish(j, JobStatus::Failed, std::to_string(s) + "번 칸에 무슨 공구인지 모르는 것이 있음 (칸 확인 필요)", now);
+        return false;
+      }
+      back.emplace_back(t, s);
+    }
+    if (j.kind == "return" && back.empty()) {
+      finish(j, JobStatus::Failed, j.tool.empty() ? "모바일에 반납할 공구가 없음" : "모바일에 " + j.tool + " 이 없음", now);
+      return false;
+    }
+    if (j.kind == "tool" && slot_of(j.tool) > 0) {               // 이미 실려 있음 → 바로 가져감
+      j.slot = slot_of(j.tool);
+      log_("  " + j.tool + " 이 모바일 " + std::to_string(j.slot) + "번 칸에 있음 → 오픈암 안 거침");
+      back.clear();
+    }
+    for (const auto & [t, s] : back) {
+      add_return(j, t, s, docked);
+    }
+    if (j.kind == "return") {
+      return true;
+    }
+    if (slot_of(j.tool) <= 0) {
+      Cmd p = tmpl("openarm", "pick_tool");
+      p.tool = j.tool;
+      std::vector<Cmd> both = {p};
+      if (!docked) {
+        Cmd g = tmpl("mobile", "go_area");
+        g.area = cfg_.openarm_area;
+        both.push_back(g);
+      }
+      j.plan.push_back(line("pick", docked ? "오픈암: " + j.tool + " 집어 트레이로" :
+        "오픈암: " + j.tool + " 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹", both, j.tool));
+      Cmd t = tmpl("mobile", "take_tool");
+      t.tool = j.tool;
+      t.slot = 1;
+      j.plan.push_back(line("take", "모바일: 트레이에서 " + j.tool + " 집어 주슬롯", {t}, j.tool));
+      j.slot = 1;
+      Cmd g = tmpl("mobile", "go_area");
+      g.area = j.dest;
+      j.plan.push_back(line("tray_home", "오픈암: 트레이 받침대로 ∥ 모바일: " + j.dest + " 로",
+        {tmpl("openarm", "tray_home"), g}));
+    } else {
+      Cmd g = tmpl("mobile", "go_area");
+      g.area = j.dest;
+      j.plan.push_back(line("go_dest", "모바일: " + j.dest + " 로", {g}));
+    }
+    return true;
+  }
+  // simple: 한 줄
+  const std::string module = j.title == "assemble" ? "assembly" : "mobile";
+  if (j.title == "store_tool" && j.slot <= 0) {             // 칸을 안 말했으면 빈 칸 (주슬롯 먼저)
+    j.slot = empty_slot();
+    if (j.slot > 0) {
+      log_("  " + j.id + ": 빈 칸 " + std::to_string(j.slot) + "번에 넣기");
+    }
+  }
+  Cmd c = tmpl(module, j.title);
+  c.tool = j.tool;
+  c.slot = j.slot;
+  c.area = j.in.area;
+  c.count = module == "assembly" ? j.count : 0;
+  j.plan.push_back(line(j.title, module + " " + j.title, {c}, j.tool));
+  return true;
+}
+
 void JobManager::start_next(double now)
 {
   while (cur_.empty() && !queue_.empty()) {
@@ -249,137 +400,95 @@ void JobManager::start_next(double now)
     if (on_job_) {
       on_job_(j);
     }
+    if (!build_plan(j, now)) {
+      continue;                                      // finish 가 cur_ 를 비우고 다음을 시작함
+    }
+    std::string p;
+    for (const auto & s : j.plan) {
+      p += (p.empty() ? "" : " → ") + s.label;
+    }
+    log_("  " + j.id + " 계획: " + p);
     advance(j, now);
   }
 }
 
-void JobManager::send_step(Job & j, Cmd c, double now)
+void JobManager::send_run(Job & j, StepRun & r, double now)
 {
-  ++j.step_no;                                       // task_id 는 make 에서 (명령마다 새 번호)
-  j.cur = c;
-  if (module_paused(c.module_id)) {                  // 멈춰 뒤 모듈이 PAUSED: 보내면 거절됨 → 됐어·제자리로 정리될 때까지 기다림
-    j.held = true;
-    j.accepted = false;
-    j.stage = c.module_id + " 멈춤 정리 기다림 (됐어 / 제자리로)";
-    log_("  " + j.id + " → " + step_name(c) + ": " + c.module_id + " PAUSED → 풀리면 보냄");
+  if (module_paused(r.cmd.module_id)) {              // 멈춰 뒤 모듈이 PAUSED: 보내면 거절됨 → 됐어·제자리로 정리될 때까지 기다림
+    r.held = true;
+    r.accepted = false;
+    r.stage = r.cmd.module_id + " 멈춤 정리 기다림 (됐어 / 제자리로)";
+    j.stage = r.stage;
+    log_("  " + j.id + " → " + step_name(r.cmd) + ": " + r.cmd.module_id + " PAUSED → 풀리면 보냄");
     return;
   }
-  j.held = false;
-  j.accepted = false;
-  j.tries = 1;
-  j.last_sent = now;
-  j.step_started = now;
-  j.stage.clear();
-  log_("  " + j.id + " → " + step_name(c) + " [" + c.task_id + "]");
-  send_(c);
+  r.held = false;
+  r.accepted = false;
+  r.tries = 1;
+  r.last_sent = now;
+  r.started = now;
+  r.stage.clear();
+  log_("  " + j.id + " → " + step_name(r.cmd) + " [" + r.cmd.task_id + "]");
+  send_(r.cmd);
 }
 
 void JobManager::advance(Job & j, double now)
 {
-  j.cur.task_id.clear();
-  if (j.kind == "product") {
-    switch (j.phase) {
-      case 0: {
-          Cmd c = make(j, "mobile", "go_area");
-          c.area = cfg_.assembly_area;
-          return send_step(j, c, now);
-        }
-      case 1: {
-          Cmd c = make(j, "assembly", "deliver");
-          c.count = j.count;
-          return send_step(j, c, now);
-        }
-      case 2: {
-          if (j.dest.empty()) {
-            return send_step(j, make(j, "mobile", "come_to_person"), now);
-          }
-          Cmd c = make(j, "mobile", "go_area");      // 작업장으로 (도킹 상태에서 빠져나오는 건 모바일이 함)
-          c.area = j.dest;
-          return send_step(j, c, now);
-        }
-      default:
-        return finish(j, JobStatus::Succeeded, "", now);
-    }
+  j.cur.clear();
+  j.stage.clear();
+  if (j.phase >= static_cast<int>(j.plan.size())) {
+    return finish(j, JobStatus::Succeeded, "", now);
   }
-  if (j.kind == "tool") {
-    switch (j.phase) {
-      case 0: {
-          const int s = slot_of(j.tool);
-          if (s > 0) {                                     // 이미 실려 있음 → 바로 사람에게
-            j.slot = s;
-            j.phase = 3;
-            log_("  " + j.tool + " 이 모바일 " + std::to_string(s) + "번 칸에 있음 → 오픈암 안 거침");
-            return advance(j, now);
-          }
-          j.slot = empty_slot();
-          if (j.slot <= 0) {                               // 실을 자리가 없으면 오픈암까지 가 봐야 소용없음
-            return finish(j, JobStatus::Failed, "모바일 칸이 다 차서 " + j.tool + " 을 실을 수 없음", now);
-          }
-          Cmd c = make(j, "mobile", "go_area");
-          c.area = cfg_.openarm_area;
-          return send_step(j, c, now);
-        }
-      case 1: {
-          Cmd c = make(j, "openarm", "load_tool");
-          c.tool = j.tool;
-          c.slot = j.slot;
-          return send_step(j, c, now);
-        }
-      case 2: {                                            // 적재 완료
-          if (cfg_.slot_confirm_timeout_s > 0.0) {
-            const int s = slot_of(j.tool);
-            if (s <= 0) {                                  // 모바일 카메라 확인 기다림 (on_slots·tick)
-              j.wait_since = now;
-              j.stage = "칸 확인 기다림";
-              log_("  " + j.id + ": 모바일 칸 확인(/mobile/slots) 기다림");
-              return;
-            }
-            j.slot = s;
-          } else if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size())) {
-            slot_tool_[j.slot - 1] = j.tool;               // 확인을 안 기다리는 설정: 실었다고 봄
-          }
-          j.wait_since = -1.0;
-          j.phase = 3;
-          return advance(j, now);
-        }
-      case 3: {
-          Cmd c = make(j, "mobile", "fetch_tool");
-          c.tool = j.tool;
-          c.slot = j.slot;
-          return send_step(j, c, now);
-        }
-      default:
-        if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size()) && slot_tool_[j.slot - 1] == j.tool) {
-          slot_tool_[j.slot - 1].clear();                  // 사람에게 건넴
-        }
-        return finish(j, JobStatus::Succeeded, "", now);
-    }
+  PlanStep & p = j.plan[j.phase];
+  p.status = 1;
+  for (const Cmd & t : p.cmds) {                     // 같은 줄의 명령은 동시에
+    StepRun r;
+    r.cmd = make(j, t.module_id, t.type);
+    r.cmd.tool = t.tool;
+    r.cmd.slot = t.slot;
+    r.cmd.area = t.area;
+    r.cmd.count = t.count;
+    ++j.step_no;
+    j.cur.push_back(r);
   }
-  // simple
-  if (j.phase == 0) {
-    const std::string module = j.title == "assemble" ? "assembly" : "mobile";
-    if (j.title == "store_tool" && j.slot <= 0) {           // 칸을 안 말했으면 장부의 빈 칸을 정해서 보냄 (모바일이 고르면 장부가 모름)
-      j.slot = empty_slot();
-      if (j.slot > 0) {
-        log_("  " + j.id + ": 빈 칸 " + std::to_string(j.slot) + "번에 넣기");
+  for (auto & r : j.cur) {
+    send_run(j, r, now);
+  }
+}
+
+void JobManager::step_done(Job & j, PlanStep & p)
+{
+  auto set = [this](int s, const std::string & t) {
+      if (s > 0 && s <= static_cast<int>(slot_tool_.size())) {
+        slot_tool_[s - 1] = t;
       }
+    };
+  for (const Cmd & c : p.cmds) {
+    if (c.module_id == "mobile" && c.type == "go_area") {
+      mobile_at_ = c.area;
+    } else if (c.module_id == "mobile" && c.type == "come_to_person") {
+      mobile_at_.clear();
     }
-    Cmd c = make(j, module, j.title);
-    c.tool = j.tool;
-    c.slot = j.slot;
-    c.area = j.in.area;
-    c.count = module == "assembly" ? j.count : 0;
-    return send_step(j, c, now);
   }
-  if (j.title == "store_tool") {                           // 사람이 공구를 칸에 넣음 → 장부 갱신
+  if (p.key == "move_aux") {
+    set(1, "");
+    set(2, p.tool);
+  } else if (p.key == "hang") {
+    set(2, "");
+  } else if (p.key == "take") {
+    set(1, p.tool);
+  } else if (p.key == "store_tool") {                // 사람이 공구를 칸에 넣음 → 장부 갱신
     if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size())) {
-      slot_tool_[j.slot - 1] = j.tool.empty() ? "?" : j.tool;   // "?" = 뭔가 있음 (공구 모름) → 빈 칸으로 안 씀
+      set(j.slot, j.tool.empty() ? "?" : j.tool);   // "?" = 뭔가 있음 (공구 모름) → 빈 칸으로 안 씀
       log_("  장부: " + std::to_string(j.slot) + "번 칸 = " + slot_tool_[j.slot - 1]);
     } else if (!j.tool.empty()) {
       log_("  장부: " + j.tool + " 을 넣은 칸을 모름 (/mobile/slots 로 맞춰짐)");
     }
   }
-  finish(j, JobStatus::Succeeded, "", now);
+  if (p.key == "move_aux" || p.key == "hang" || p.key == "take") {
+    log_("  장부: 주슬롯 " + (slot_tool_.empty() || slot_tool_[0].empty() ? std::string("-") : slot_tool_[0]) +
+      ", 보조슬롯 " + (slot_tool_.size() < 2 || slot_tool_[1].empty() ? std::string("-") : slot_tool_[1]));
+  }
 }
 
 void JobManager::finish(Job & j, JobStatus st, const std::string & msg, double now)
@@ -387,8 +496,10 @@ void JobManager::finish(Job & j, JobStatus st, const std::string & msg, double n
   j.status = st;
   j.message = msg;
   j.finished = now;
-  j.cur.task_id.clear();
-  j.wait_since = -1.0;
+  if (j.phase < static_cast<int>(j.plan.size()) && st != JobStatus::Succeeded) {
+    j.plan[j.phase].status = st == JobStatus::Canceled ? 4 : 3;
+  }
+  j.cur.clear();
   log_("작업 " + j.id + " " + status_name(st) + (msg.empty() ? "" : " — " + msg) +
     " (" + std::to_string(static_cast<int>(now - j.created)) + " s)");
   if (on_job_) {
@@ -415,64 +526,73 @@ void JobManager::on_event(const Event & ev, double now)
     return;
   }
   Job & j = jobs_.at(cur_);
-  if (j.cur.task_id.empty() || ev.task_id != j.cur.task_id) {
+  StepRun * r = nullptr;
+  for (auto & x : j.cur) {
+    if (!x.held && x.cmd.task_id == ev.task_id) {
+      r = &x;
+    }
+  }
+  if (r == nullptr || r->done) {
     return;                                                // 지난 작업·다른 곳(HMI)에서 시킨 작업
   }
   switch (ev.state) {
     case ACCEPTED:
-      j.accepted = true;
+      r->accepted = true;
       return;
     case RUNNING:
-      j.accepted = true;
+      r->accepted = true;
+      r->stage = ev.stage;
       j.stage = ev.stage;
       return;
-    case SUCCEEDED:
-      j.history.push_back(step_name(j.cur) + " ✓");
-      log_("  " + j.id + " ✓ " + step_name(j.cur));
-      ++j.phase;
-      return advance(j, now);
+    case SUCCEEDED: {
+        r->done = true;
+        j.history.push_back(step_name(r->cmd) + " ✓");
+        log_("  " + j.id + " ✓ " + step_name(r->cmd));
+        for (const auto & x : j.cur) {
+          if (!x.done) {
+            return;                                        // 같은 줄의 다른 명령을 기다림
+          }
+        }
+        PlanStep & p = j.plan[j.phase];
+        p.status = 2;
+        step_done(j, p);
+        ++j.phase;
+        return advance(j, now);
+      }
     default: {
-        const std::string what = step_name(j.cur) + " " + state_ko(ev.state);
+        r->done = true;
+        const std::string what = step_name(r->cmd) + " " + state_ko(ev.state);
         j.history.push_back(what);
+        cancel_step(j);                                    // 같은 줄에서 아직 도는 명령은 멈춤
         finish(j, ev.state == CANCELED ? JobStatus::Canceled : JobStatus::Failed,
           what + (ev.message.empty() ? "" : ": " + ev.message), now);
       }
   }
 }
 
-void JobManager::on_slots(const std::vector<std::string> & slot_tool, bool known, double now)
+void JobManager::on_slots(const std::vector<std::string> & slot_tool, bool known, double)
 {
-  slot_tool_ = slot_tool;
+  slot_tool_ = slot_tool;                                  // 모바일 위 카메라가 본 칸 (장부보다 우선)
   slots_known_ = known;
-  if (cur_.empty()) {
-    return;
-  }
-  Job & j = jobs_.at(cur_);
-  if (j.kind == "tool" && j.phase == 2 && j.wait_since >= 0.0) {
-    const int s = slot_of(j.tool);
-    if (s > 0) {
-      log_("  " + j.id + ": 모바일이 " + j.tool + " 을 " + std::to_string(s) + "번 칸에서 확인");
-      j.slot = s;
-      j.wait_since = -1.0;
-      j.phase = 3;
-      advance(j, now);
-    }
-  }
 }
 
 void JobManager::cancel_step(Job & j)
 {
-  if (j.held) {                                            // 아직 안 보낸 단계: 모듈에 보낼 취소 없음
-    j.held = false;
-    return;
+  for (auto & r : j.cur) {
+    if (r.done) {
+      continue;
+    }
+    if (r.held) {                                          // 아직 안 보낸 명령: 모듈에 보낼 취소 없음
+      r.held = false;
+      r.done = true;
+      continue;
+    }
+    Cmd c = make(j, r.cmd.module_id, "cancel");
+    c.target_task_id = r.cmd.task_id;
+    side_[c.task_id] = "cancel " + r.cmd.task_id;
+    send_(c);
+    r.done = true;
   }
-  if (j.cur.task_id.empty()) {
-    return;
-  }
-  Cmd c = make(j, j.cur.module_id, "cancel");
-  c.target_task_id = j.cur.task_id;
-  side_[c.task_id] = "cancel " + j.cur.task_id;
-  send_(c);
 }
 
 void JobManager::on_module_state(const std::string & module, int state, const std::string & task_id,
@@ -504,60 +624,72 @@ void JobManager::tick(double now)
   if (cur_.empty()) {
     return;
   }
-  Job & j = jobs_.at(cur_);
-  if (j.wait_since >= 0.0 && now - j.wait_since > cfg_.slot_confirm_timeout_s) {
-    return finish(j, JobStatus::Failed, "오픈암 적재 뒤 모바일 칸 확인이 안 옴", now);
-  }
-  if (j.cur.task_id.empty()) {
-    return;
-  }
-  if (j.held) {                                            // PAUSED 로 미뤄 둔 단계: 풀리면 그때 보냄
-    if (!module_paused(j.cur.module_id)) {
-      log_("  " + j.cur.module_id + " PAUSED 풀림 → " + j.id + " 보냄");
-      --j.step_no;
-      return send_step(j, j.cur, now);
+  const std::string id = cur_;
+  for (size_t i = 0; i < jobs_.at(id).cur.size(); ++i) {
+    Job & j = jobs_.at(id);
+    if (cur_ != id || i >= j.cur.size()) {
+      return;                                              // 앞 명령에서 작업이 끝남
     }
-    return;
-  }
-  // 지금 단계 모듈 상태 (ModuleState 를 한 번이라도 받은 모듈만 판단: 아직 안 보내는 모듈은 시간 제한만 적용)
-  const auto mv = modules_.find(j.cur.module_id);
-  if (mv != modules_.end() && mv->second.seen >= 0.0) {
-    const ModuleView & v = mv->second;
-    if (cfg_.module_silence_s > 0.0 && now - v.seen > cfg_.module_silence_s) {
-      cancel_step(j);                                      // 혹시 살아 있으면 멈추게
-      return finish(j, JobStatus::Failed, j.cur.module_id + " 상태가 " +
-               std::to_string(static_cast<int>(now - v.seen)) + " s 동안 안 옴 (꺼짐·끊김)", now);
+    StepRun & r = j.cur[i];
+    if (r.done) {
+      continue;
     }
-    if (v.state == 3 && v.seen >= j.step_started) {        // ERROR (단계를 보낸 뒤에 받은 값만)
-      return finish(j, JobStatus::Failed, j.cur.module_id + " 오류" + (v.message.empty() ? "" : ": " + v.message), now);
+    if (r.held) {                                          // PAUSED 로 미뤄 둔 명령: 풀리면 그때 보냄
+      if (!module_paused(r.cmd.module_id)) {
+        log_("  " + r.cmd.module_id + " PAUSED 풀림 → " + j.id + " 보냄");
+        send_run(j, r, now);
+      }
+      continue;
     }
-    if (v.state == 4) {                                    // PAUSED: 사람 확인·정지 중 → 시간 제한을 세지 않음
-      j.step_started += dt;
-      if (j.stage != "모듈 멈춤 (PAUSED)") {
-        j.stage = "모듈 멈춤 (PAUSED)";
-        log_("  " + j.cur.task_id + ": " + j.cur.module_id + " PAUSED → 시간 제한 멈춤");
+    // 그 명령 모듈 상태 (ModuleState 를 한 번이라도 받은 모듈만 판단: 아직 안 보내는 모듈은 시간 제한만 적용)
+    const auto mv = modules_.find(r.cmd.module_id);
+    if (mv != modules_.end() && mv->second.seen >= 0.0) {
+      const ModuleView & v = mv->second;
+      if (cfg_.module_silence_s > 0.0 && now - v.seen > cfg_.module_silence_s) {
+        const std::string m = r.cmd.module_id;
+        cancel_step(j);                                    // 혹시 살아 있으면 멈추게
+        return finish(j, JobStatus::Failed, m + " 상태가 " +
+                 std::to_string(static_cast<int>(now - v.seen)) + " s 동안 안 옴 (꺼짐·끊김)", now);
+      }
+      if (v.state == 3 && v.seen >= r.started) {           // ERROR (명령을 보낸 뒤에 받은 값만)
+        const std::string m = r.cmd.module_id;
+        r.done = true;                                     // 오류 난 모듈엔 취소 안 보냄, 같은 줄 다른 명령만
+        cancel_step(j);
+        return finish(j, JobStatus::Failed, m + " 오류" + (v.message.empty() ? "" : ": " + v.message), now);
+      }
+      if (v.state == 4) {                                  // PAUSED: 사람 확인·정지 중 → 시간 제한을 세지 않음
+        r.started += dt;
+        if (r.stage != "모듈 멈춤 (PAUSED)") {
+          r.stage = "모듈 멈춤 (PAUSED)";
+          j.stage = r.stage;
+          log_("  " + r.cmd.task_id + ": " + r.cmd.module_id + " PAUSED → 시간 제한 멈춤");
+        }
       }
     }
-  }
-  if (j.accepted) {
-    const double limit = step_limit(j.cur.type);
-    if (limit > 0.0 && now - j.step_started > limit) {
-      cancel_step(j);
-      return finish(j, JobStatus::Failed, step_name(j.cur) + " 시간 초과 (" +
-               std::to_string(static_cast<int>(limit)) + " s)", now);
+    if (r.accepted) {
+      const double limit = step_limit(r.cmd.type);
+      if (limit > 0.0 && now - r.started > limit) {
+        const std::string what = step_name(r.cmd);
+        cancel_step(j);
+        return finish(j, JobStatus::Failed, what + " 시간 초과 (" +
+                 std::to_string(static_cast<int>(limit)) + " s)", now);
+      }
+      continue;
     }
-    return;
+    if (now - r.last_sent < cfg_.resend_s) {
+      continue;
+    }
+    if (r.tries >= cfg_.resend_max) {
+      const std::string what = r.cmd.module_id + " 응답 없음 (" + step_name(r.cmd) + ")";
+      r.done = true;                                       // 응답 없는 모듈엔 취소 안 보냄
+      cancel_step(j);
+      return finish(j, JobStatus::Failed, what, now);
+    }
+    ++r.tries;
+    r.last_sent = now;
+    log_("  " + r.cmd.task_id + " 다시 보냄 (" + std::to_string(r.tries) + "번째, ACCEPTED 없음)");
+    send_(r.cmd);
   }
-  if (now - j.last_sent < cfg_.resend_s) {
-    return;
-  }
-  if (j.tries >= cfg_.resend_max) {
-    return finish(j, JobStatus::Failed, j.cur.module_id + " 응답 없음 (" + step_name(j.cur) + ")", now);
-  }
-  ++j.tries;
-  j.last_sent = now;
-  log_("  " + j.cur.task_id + " 다시 보냄 (" + std::to_string(j.tries) + "번째, ACCEPTED 없음)");
-  send_(j.cur);
 }
 
 std::string JobManager::to_json() const
@@ -571,15 +703,33 @@ std::string JobManager::to_json() const
   for (size_t i = 0; i < slot_tool_.size(); ++i) {
     o << (i ? "," : "") << json_esc(slot_tool_[i]);
   }
-  o << "],\"jobs\":[";
+  o << "],\"mobile_at\":" << json_esc(mobile_at_) << ",\"jobs\":[";
   const size_t from = order_.size() > 30 ? order_.size() - 30 : 0;
   for (size_t k = from; k < order_.size(); ++k) {
     const Job & j = jobs_.at(order_[k]);
+    std::string step, task;
+    for (const auto & r : j.cur) {
+      step += (step.empty() ? "" : " ∥ ") + step_name(r.cmd);
+      task += (task.empty() ? "" : ",") + r.cmd.task_id;
+    }
     o << (k > from ? "," : "") << "{\"id\":" << json_esc(j.id) << ",\"kind\":" << json_esc(j.kind) <<
       ",\"title\":" << json_esc(j.title) << ",\"status\":\"" << status_name(j.status) << "\"" <<
-      ",\"text\":" << json_esc(j.in.text) << ",\"task_id\":" << json_esc(j.cur.task_id) <<
-      ",\"step\":" << json_esc(j.cur.task_id.empty() ? "" : step_name(j.cur)) <<
-      ",\"stage\":" << json_esc(j.stage) << ",\"message\":" << json_esc(j.message) << ",\"history\":[";
+      ",\"tool\":" << json_esc(j.tool) << ",\"count\":" << j.count << ",\"dest\":" << json_esc(j.dest) <<
+      ",\"text\":" << json_esc(j.in.text) << ",\"task_id\":" << json_esc(task) <<
+      ",\"step\":" << json_esc(step) << ",\"phase\":" << j.phase <<
+      ",\"stage\":" << json_esc(j.stage) << ",\"message\":" << json_esc(j.message) << ",\"plan\":[";
+    for (size_t i = 0; i < j.plan.size(); ++i) {
+      const PlanStep & p = j.plan[i];
+      std::string mods;
+      for (const auto & c : p.cmds) {
+        if (mods.find(c.module_id) == std::string::npos) {
+          mods += (mods.empty() ? "" : ",") + c.module_id;
+        }
+      }
+      o << (i ? "," : "") << "{\"key\":" << json_esc(p.key) << ",\"label\":" << json_esc(p.label) <<
+        ",\"modules\":" << json_esc(mods) << ",\"status\":" << p.status << "}";
+    }
+    o << "],\"history\":[";
     for (size_t i = 0; i < j.history.size(); ++i) {
       o << (i ? "," : "") << json_esc(j.history[i]);
     }

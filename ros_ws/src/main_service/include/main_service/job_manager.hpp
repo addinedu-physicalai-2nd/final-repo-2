@@ -4,10 +4,18 @@
 //   TaskEvent   ─on_event()─▶ 지금 단계가 끝나면 다음 단계
 //   MobileSlotState ─on_slots()─▶ 모바일 칸 장부 (공구가 실려 있나)
 //
+// 작업은 시작할 때 계획(plan)을 세우고 그 순서대로 간다. 계획 한 줄 = 단계 묶음 (명령 1~2개를 동시에, 다 끝나야 다음 줄)
+// 같은 계획을 관제 UI 가 그대로 그린다 (to_json 의 plan)
+// 모바일 공구 칸: 1 = 주슬롯 (핑키 가운데, OMX 가 넣고 뺌), 2 = 보조슬롯 (바깥, 오픈암 오른팔이 집는 곳). 공구는 한 번에 하나
 // 작업 종류
-//   product (부품 N개): mobile go_area(assembly) → assembly deliver(N) → mobile come_to_person
-//   tool    (공구):     실려 있으면 mobile fetch_tool(tool, slot)
-//                      없으면 mobile go_area(openarm) → openarm load_tool(tool, 빈 칸) → mobile fetch_tool(tool, slot)
+//   product (부품 N개): mobile go_area(assembly) → assembly deliver(N) → mobile go_area(dest) | come_to_person
+//   tool    (공구 가져오기 Y): 이미 실려 있으면 mobile go_area(dest)
+//      다른 공구 X 가 실려 있으면 먼저 반납: mobile go_area(openarm) → [X 가 주슬롯이면] mobile move_to_aux(X)
+//                                         → openarm hang_tool(X, 칸 2)
+//      openarm pick_tool(Y) ∥ mobile go_area(openarm)   (왼팔 → 오른팔 트레이 → 트레이를 오른쪽으로 빼고 대기)
+//      → mobile take_tool(Y, 칸 1)                      (OMX 가 트레이에서 집어 주슬롯)
+//      → openarm tray_home ∥ mobile go_area(dest)       (dest: 말한 구역, 없으면 tool_dest = 작업장)
+//   return  (반납 X):   위 반납 부분만. 끝나면 모바일은 오픈암 앞(홈)에 있음
 //   simple  (한 단계): store_tool · support_tray · arm_home · come_to_person · go_area · (조립) assemble
 //   바로 보냄 (큐 안 거침): done → mobile confirm (받쳐 주기 같은 하던 일을 끝내는 말이라 기다리면 안 됨)
 //   stop: 지금 작업 취소 (그 단계 모듈에 cancel) + 기다리는 작업 모두 취소
@@ -55,15 +63,16 @@ struct JobConfig
   std::vector<std::string> go_areas = {"workspace"};   // 사람이 말로 부르는 구역 ("작업장으로 와"). assembly·openarm 은 main 이 작업 순서로만
   double resend_s = 1.0;                    // ACCEPTED 가 안 오면 같은 task_id 로 다시 보내는 간격
   int resend_max = 5;                       // 이만큼 보내도 ACCEPTED 가 없으면 작업 실패 (모듈 꺼짐)
-  double slot_confirm_timeout_s = 0.0;      // 오픈암 적재 뒤 모바일 칸 확인(MobileSlotState) 기다림. 0 = 안 기다림
+  std::string tool_dest = "workspace";      // 공구 가져오기에서 구역을 안 말했을 때 가져갈 곳 (그 뒤 '이리 와'는 따로)
   int max_count = 10;
-  int n_slots = 2;                          // 모바일 공구 칸 수 (MobileSlotState 를 받기 전 기본)
+  int n_slots = 2;                          // 모바일 공구 칸 수: 1 = 주슬롯, 2 = 보조슬롯 (MobileSlotState 를 받기 전 기본)
   std::vector<std::string> slots_init;      // 켤 때 모바일 칸 (예: {"driver", ""}). 비면 n_slots 개 빈 칸
 
   // 단계 시간 제한 (ACCEPTED 뒤). 모듈이 받고 나서 죽거나 끝없이 시도하면 큐 전체가 막히는 걸 막음
   std::map<std::string, double> step_timeout_s = {   // type → 초. 0 = 제한 없음 (사람이 끝내는 일)
-    {"go_area", 180.0}, {"come_to_person", 120.0}, {"fetch_tool", 120.0}, {"store_tool", 120.0},
-    {"arm_home", 60.0}, {"deliver", 180.0}, {"load_tool", 180.0}, {"assemble", 0.0}, {"support_tray", 0.0}};
+    {"go_area", 180.0}, {"come_to_person", 120.0}, {"store_tool", 120.0}, {"arm_home", 60.0},
+    {"deliver", 180.0}, {"assemble", 0.0}, {"support_tray", 0.0},
+    {"pick_tool", 180.0}, {"tray_home", 60.0}, {"hang_tool", 180.0}, {"take_tool", 120.0}, {"move_to_aux", 90.0}};
   double default_step_timeout_s = 120.0;    // 표에 없는 type
   double module_silence_s = 5.0;            // 지금 단계 모듈의 ModuleState 가 이만큼 안 오면 실패 (꺼짐·끊김). 0 = 안 봄
 };
@@ -78,24 +87,42 @@ struct ModuleView
 
 enum class JobStatus { Queued, Running, Succeeded, Failed, Canceled };
 
+// 보내는 명령 하나의 진행 (단계 묶음 안에서 명령마다 따로)
+struct StepRun
+{
+  Cmd cmd;
+  bool accepted = false;
+  bool held = false;                        // 모듈이 PAUSED 라 아직 안 보냄 (풀리면 보냄)
+  bool done = false;
+  int tries = 0;
+  double last_sent = 0.0;
+  double started = 0.0;                     // 처음 보낸 시각 (모듈이 PAUSED 인 동안은 뒤로 밀림)
+  std::string stage;
+};
+
+// 계획 한 줄: 같이 보낼 명령들 (template: task_id 없음). key 는 끝났을 때 장부를 고치는 데 씀
+struct PlanStep
+{
+  std::string key;                          // go_assembly deliver go_dest come go_openarm move_aux hang pick take tray_home simple
+  std::string label;                        // 화면용 "오픈암: 망치 집어 트레이로"
+  std::vector<Cmd> cmds;
+  std::string tool;                         // 이 줄이 다루는 공구 (반납 X / 가져오기 Y)
+  int status = 0;                           // 0 대기 1 진행 2 끝 3 실패 4 취소
+};
+
 struct Job
 {
   std::string id, kind, title;              // kind: product / tool / simple
   Intent in;
   JobStatus status = JobStatus::Queued;
-  int phase = 0;
+  int phase = 0;                            // 지금 계획 줄 번호
   int step_no = 0;
   std::string tool;
   int slot = -1;
   int count = 1;
-  std::string dest;                         // product: 실은 부품을 가져갈 곳. "" = 말한 사람에게 (come_to_person), "workspace" = 작업장 (go_area)
-  Cmd cur;                                  // 지금 단계 명령 (task_id 가 "" 면 단계 없음)
-  bool accepted = false;
-  bool held = false;                        // 모듈이 PAUSED 라 아직 안 보낸 단계 (풀리면 보냄)
-  int tries = 0;
-  double last_sent = 0.0;
-  double step_started = 0.0;                // 지금 단계를 처음 보낸 시각 (모듈이 PAUSED 인 동안은 뒤로 밀림)
-  double wait_since = -1.0;                 // 칸 확인 기다림 시작
+  std::string dest;                         // 가져간 뒤 갈 곳. "" = 말한 사람에게 (come_to_person), "workspace" = 작업장 (go_area)
+  std::vector<PlanStep> plan;               // 시작할 때 세움 (장부·모바일 위치 기준)
+  std::vector<StepRun> cur;                 // 지금 줄에서 보낸 명령들 (비면 단계 없음)
   std::string stage, message;
   std::vector<std::string> history;         // "mobile go_area(assembly) ✓" …
   double created = 0.0, finished = 0.0;
@@ -127,14 +154,20 @@ public:
   const Job * job(const std::string & id) const;
   size_t queued() const { return queue_.size(); }
   const std::vector<std::string> & slots() const { return slot_tool_; }
+  const std::string & mobile_at() const { return mobile_at_; }   // 모바일이 마지막으로 도착한 구역 ("" = 모름·사람 곁)
+  void set_mobile_at(const std::string & area) {mobile_at_ = area;}
 
 private:
   void start_next(double now);
-  void advance(Job & j, double now);        // 지금 phase 에 맞는 다음 단계 보내기 (없으면 끝)
-  void send_step(Job & j, Cmd c, double now);
+  void advance(Job & j, double now);        // 지금 phase 줄의 명령들 보내기 (없으면 끝)
+  void send_run(Job & j, StepRun & r, double now);
+  bool build_plan(Job & j, double now);     // false = 시작 못 함 (이유는 finish 로)
+  void add_return(Job & j, const std::string & tool, int slot, bool & docked);
+  void step_done(Job & j, PlanStep & p);    // 줄이 끝났을 때 장부·위치 고치기
+  Cmd tmpl(const std::string & module, const std::string & type) const;
   void finish(Job & j, JobStatus st, const std::string & msg, double now);
   Cmd make(const Job & j, const std::string & module, const std::string & type);
-  void cancel_step(Job & j);                // 지금 단계 모듈에 cancel(target_task_id) (큐 밖 명령)
+  void cancel_step(Job & j);                // 지금 줄에서 안 끝난 명령마다 그 모듈에 cancel(target_task_id) (큐 밖 명령)
   double step_limit(const std::string & type) const;
   bool module_paused(const std::string & module) const;
   int slot_of(const std::string & tool) const;
@@ -152,6 +185,7 @@ private:
   std::string cur_;
   std::map<std::string, std::string> side_; // 큐 밖 명령 task_id → 설명 (confirm, cancel)
   std::vector<std::string> slot_tool_;
+  std::string mobile_at_;
   std::map<std::string, ModuleView> modules_;
   double last_tick_ = -1.0;
   bool slots_known_ = false;

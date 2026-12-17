@@ -4,7 +4,7 @@
 //                      (/voice_intent, /api/state)                         │ send
 //   모듈 ◀─TaskCommand── FleetLinkManager ◀──────────────────────────────────┘
 //   모듈 ──TaskEvent · ModuleState · Slots · Tray──▶ FleetLinkManager ─on_event / on_slots─▶ JobManager
-//   기록: 위 흐름마다 DBManager::record_* (지금은 꺼짐, MySQL 붙일 자리)
+//   기록: 위 흐름마다 DBManager::record_* → 5090 로컬 MySQL (db/schema.sql). 관제 UI: http://<5090>:8090/
 //
 // main_node 는 네 객체를 만들고 서로 잇기만 한다. JobManager 는 executor 스레드(구독·타이머)에서만 만짐
 #include "main_service/client_link_manager.hpp"
@@ -13,6 +13,7 @@
 #include "main_service/job_manager.hpp"
 #include "main_service/json.hpp"
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <chrono>
@@ -62,7 +63,8 @@ public:
     cfg.openarm_area = declare_parameter<std::string>("openarm_area", cfg.openarm_area);
     cfg.resend_s = declare_parameter<double>("resend_s", cfg.resend_s);
     cfg.resend_max = static_cast<int>(declare_parameter<int>("resend_max", cfg.resend_max));
-    cfg.slot_confirm_timeout_s = declare_parameter<double>("slot_confirm_timeout_s", cfg.slot_confirm_timeout_s);
+    cfg.tool_dest = declare_parameter<std::string>("tool_dest", cfg.tool_dest);
+    cfg.go_areas = declare_parameter<std::vector<std::string>>("go_areas", cfg.go_areas);
     cfg.max_count = static_cast<int>(declare_parameter<int>("max_count", cfg.max_count));
     cfg.n_slots = static_cast<int>(declare_parameter<int>("mobile_slots", cfg.n_slots));
     cfg.slots_init = declare_parameter<std::vector<std::string>>("mobile_slots_init", std::vector<std::string>{});
@@ -81,9 +83,16 @@ public:
     if (const char * pw = std::getenv("MAIN_DB_PASSWORD")) {   // 비밀번호는 설정 파일 말고 환경변수로
       dbc.password = pw;
     }
+    std::string share;
+    try {
+      share = ament_index_cpp::get_package_share_directory("main_service");
+    } catch (...) {
+    }
+    dbc.schema_file = declare_parameter<std::string>("db_schema", share.empty() ? "" : share + "/db/schema.sql");
+    const auto web_dir = declare_parameter<std::string>("web_dir", share.empty() ? "" : share + "/web");
 
     auto log = [this](const std::string & s) {this->log(s);};
-    db_ = std::make_unique<DBManager>(dbc, log);
+    db_ = std::make_unique<DBManager>(dbc, log, mono);
     jm_ = std::make_unique<JobManager>(cfg,
         [this](const Cmd & c) {
           db_->record_command(c);
@@ -96,6 +105,7 @@ public:
           jm_->on_event(e, mono());
         },
         [this](const std::string & m, int st, const std::string & tid, const std::string & msg) {
+          db_->record_module_state(m, st, tid, msg);
           jm_->on_module_state(m, st, tid, msg, mono());
         },
         [this](const std::vector<std::string> & slot_tool, bool known, int) {
@@ -108,7 +118,14 @@ public:
           rclcpp::shutdown();
         });
 
-    db_->connect();
+    if (db_->connect()) {
+      for (const auto & [kind, last] : db_->last_job_seq()) {   // 다시 켜도 작업 번호가 DB 와 안 겹치게 (D12 다음 D13)
+        jm_->set_job_seq(kind, last);
+      }
+    }
+    client_->set_db_api([this](const std::string & m, const std::string & p,
+      const std::map<std::string, std::string> & q, const std::string & b) {return db_->http(m, p, q, b);});
+    client_->set_web_dir(web_dir);
     client_->start();
     timer_ = create_wall_timer(50ms, [this] {step();});
   }
@@ -140,7 +157,7 @@ private:
     std::ostringstream o;
     o << "{\"jobs\":" << jm_->to_json() << ",\"modules\":" << fleet_->modules_json(t) <<
       ",\"mobile_product_count\":" << fleet_->product_count() << ",\"assembly_tray\":" << fleet_->tray_json() <<
-      ",\"db\":" << (db_->enabled() ? "true" : "false") << ",\"log\":[";
+      ",\"db\":" << (db_->connected() ? "true" : "false") << ",\"log\":[";
     for (size_t i = 0; i < log_.size(); ++i) {
       o << (i ? "," : "") << json_esc(log_[i]);
     }

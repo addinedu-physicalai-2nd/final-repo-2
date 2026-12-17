@@ -7,47 +7,52 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
                                                  │  TaskCommand ▶ /<module>/task/command
                                                  │  TaskEvent · ModuleState ◀ /<module>/task/event · /<module>/state
                                                  │  MobileSlotState ◀ /mobile/slots   AssemblyTrayState ◀ /assembly/tray
-                                                 └─ GET :8090/api/state (작업·모듈 상태 JSON, 관제 UI 가 붙을 자리)
+                                                 ├─ GET :8090/  관제 UI (web/index.html)   GET :8090/api/state
+                                                 └─ DBManager ──▶ MySQL (5090 로컬, db/schema.sql)   GET·POST :8090/api/db/*
 ```
 모듈 PC(51 오픈암 · 52 조립 · 53 모바일)와는 domain_bridge 로 `factory_interfaces` 토픽만 오간다 (`config/domain_bridge.yaml`, main 런치가 같이 켬).
 
-## 작업 흐름 (VoiceIntent action → 작업)
-| 말 (호출어 `핑키야`) | action | main_service 가 시키는 순서 |
-|---|---|---|
-| 부품 두 개 가져와 | `fetch_product` (count) | mobile `go_area(area=assembly)` → assembly `deliver(count)` → mobile `come_to_person` |
-| 부품 세 개 작업장으로 갖다줘 | `fetch_product` (count, area=workspace) | mobile `go_area(area=assembly)` → assembly `deliver(count)` → mobile `go_area(area=workspace)` |
-| 드라이버 가져와 | `fetch` (tool) | 모바일 칸에 실려 있으면 mobile `fetch_tool(tool, slot)` |
-| | | 없으면 mobile `go_area(area=openarm)` → openarm `load_tool(tool, 빈 칸)` → mobile `fetch_tool(tool, slot)` |
-| 1번 칸에 넣어줘 · 드라이버 받아줘 · 받쳐줘 · 제자리로 · 이리 와 · 작업장으로 와 | `store` `support` `home` `come` `go` | mobile `store_tool` `support_tray` `arm_home` `come_to_person` `go_area(workspace)` 한 단계 (말로 가는 구역은 작업장뿐) |
-| 됐어 | `done` | mobile `confirm` **바로** (큐 안 거침: 받쳐 주기 같은 하던 일을 끝내는 말) |
-| 멈춰 | `stop` | 지금 단계 모듈에 `cancel(target_task_id)` + 기다리는 작업 모두 취소 |
-| (모르는 말) | `unknown` | 무시 (로그만) |
+## 모바일 칸 (12-17 바뀜)
+- **1 = 주슬롯** (핑키 가운데): OMX 가 집어 두고 꺼내는 칸. 공구는 한 번에 하나만 실어 나름
+- **2 = 보조슬롯** (바깥): 오픈암 오른팔이 닿는 칸. 반납할 공구는 여기서 오른팔이 직접 집어 감
+- 모바일 홈 = 오픈암 앞 도킹 (`go_area(openarm)`). 반납이 끝나면 거기서 기다림
 
-- 단계 하나 = TaskCommand 하나. 그 단계의 `SUCCEEDED` 가 오면 다음 단계 (`go_area` SUCCEEDED = 도킹 완료, `deliver`·`load_tool` SUCCEEDED = 적재 완료)
-- `FAILED`·`REJECTED`·`CANCELED` 가 오면 그 작업은 끝 (실패/취소), 다음 작업 시작
-- `ACCEPTED` 가 `resend_s` 안에 안 오면 **같은 task_id** 로 다시 보냄 (모듈은 중복 무시), `resend_max` 번 넘으면 실패 "응답 없음"
-- **ACCEPTED 뒤 시간 제한** (`step_timeout`, type 별 초): 넘기면 그 모듈에 `cancel(target_task_id)` 를 보내고 작업 실패 → 다음 작업. `support_tray`·`assemble` 처럼 사람이 끝내는 일은 0(제한 없음)
-- **모듈 상태 감시** (ModuleState, 모듈은 1 s 주기로 보냄): 지금 단계 모듈이
-  - `module_silence_s`(5 s) 넘게 상태를 안 보내면 실패 (꺼짐·끊김). 상태를 한 번도 안 보낸 모듈은 시간 제한만 적용
-  - 단계를 보낸 뒤 ERROR 를 보내면 바로 실패
-  - PAUSED (사람 확인·정지) 인 동안은 시간 제한을 세지 않음
-- **모바일 칸 장부** (공구가 실려 있나): 시작값 `mobile_slots_init` → `/mobile/slots`(모바일 위 카메라 확인)가 오면 그 값으로 바뀜.
-  모바일이 보내기 전까지는 main 이 직접 맞춤: `store_tool` 성공 → 그 칸 = 공구 (공구 모르면 `"?"` = 차 있음), `load_tool` 성공 → 그 칸 = 공구, `fetch_tool` 성공 → 빈 칸
-- 칸이 다 차 있으면 공구 작업은 오픈암으로 가지 않고 바로 실패 (실을 자리 없음)
-- 오픈암 적재 뒤: `slot_confirm_timeout_s` > 0 이면 `/mobile/slots` 에 그 공구가 보일 때까지 기다림, 0(기본)이면 실었다고 보고 바로 다음
-- job_id (작업 번호): 사람 명령 하나에 하나, `<종류><번호>` 켤 때 1부터 (나중에 DB 에서 이어받기: `JobManager::set_job_seq`)
-  `D` 부품 가져오기(배달) · `A` 조립 · `TB` 공구 가져오기 · `TS` 공구 넣기 · `H` 받쳐 주기 · `C` 이리 와 · `R` 복귀 · `G` 장소 이동
-- task_id: 모듈로 가는 명령마다 하나 `c<켠 시각>-<번호>` (다시 켜도 안 겹침). 됐어·취소도 새 번호, job_id 는 딸린 작업 것
-- 예: "부품 3개 가져와" = D1 → go_area `c1214152500-1` · deliver `c1214152500-2` · come_to_person `c1214152500-3` (job_id 다 D1)
-- 이름(`deliver`, `load_tool`, `go_area` 의 area 값)은 main_service 쪽 제안. 모듈 담당이 바꾸면 `config/main_service.yaml` 과 `factory_interfaces/README.md` 를 같이 바꿈
+## 작업 흐름 (VoiceIntent action → 계획)
+작업을 받으면 **계획(plan)** 을 세운다. 계획 한 줄 = 모듈 명령 1~2개를 **같이** 보내고, 다 SUCCEEDED 가 와야 다음 줄 (`∥` = 동시).
+관제 UI 가 이 계획을 그대로 상자로 그린다.
+
+| 말 (호출어 `핑키야`) | action | 계획 |
+|---|---|---|
+| 부품 두 개 가져와 | `fetch_product` (count) | mobile `go_area(assembly)` → assembly `deliver(count)` → mobile `come_to_person` |
+| 부품 세 개 작업장으로 갖다줘 | `fetch_product` (count, area=workspace) | … → mobile `go_area(workspace)` |
+| 망치 가져와 | `fetch` (tool) | ① 다른 공구가 실려 있으면 먼저 **반납** (아래) |
+| | | ② openarm `pick_tool(tool)` ∥ mobile `go_area(openarm)` (이미 도킹돼 있으면 pick 만) |
+| | | ③ mobile `take_tool(tool, slot=1)` — 트레이에서 집어 주슬롯 |
+| | | ④ openarm `tray_home` ∥ mobile `go_area(workspace)` (말에 구역이 있으면 그 구역, 기본 `tool_dest`) |
+| | | 이미 그 공구가 실려 있으면 mobile `go_area(목적지)` 만 |
+| 도끼 반납해 | `return` (tool, 없으면 실린 것) | mobile `go_area(openarm)` (이미 거기면 생략) → 주슬롯이면 mobile `move_to_aux(tool, slot=2)` → openarm `hang_tool(tool, slot=2)` |
+| 이리 와 | `come` | mobile `come_to_person` (작업장에서 "이리 와" = 사람에게) |
+| 1번 칸에 넣어줘 · 받쳐줘 · 제자리로 · 작업장으로 와 | `store` `support` `home` `go` | mobile 한 단계 (`store_tool` 은 빈 칸 중 주슬롯 먼저) |
+| 됐어 | `done` | mobile `confirm` **바로** (큐 안 거침) |
+| 멈춰 | `stop` | 지금 줄의 안 끝난 명령마다 `cancel` + 기다리는 작업 모두 취소 |
+
+- 실패: 한 줄 안에서 하나라도 `FAILED`·`REJECTED`·`CANCELED` 면 같은 줄의 나머지에 `cancel` → 작업 실패 → 다음 작업
+- `ACCEPTED` 가 `resend_s` 안에 안 오면 그 명령만 **같은 task_id** 로 다시 보냄, `resend_max` 넘으면 "응답 없음" 실패 (응답 없는 모듈에는 cancel 안 보냄)
+- ACCEPTED 뒤 시간 제한 `step_timeout` (type 별 초, 0 = 없음) · 모듈 침묵 `module_silence_s` · ERROR 바로 실패 · PAUSED 동안은 시간 안 셈
+- **장부**: 시작값 `mobile_slots_init` → `/mobile/slots` 가 오면 그 값. 그 전에는 성공한 명령으로 맞춤:
+  `take_tool` 1=공구 · `move_to_aux` 1=빈칸 2=공구 · `hang_tool` 2=빈칸 · `store_tool` 그 칸=공구. 모바일 위치(`mobile_at`)는 `go_area` 성공 때 그 구역, `come_to_person` 뒤 모름
+- 실린 공구를 모르면(`"?"`) 반납할 수 없어 공구 작업은 실패
+- job_id: `D` 부품 · `TB` 공구 가져오기 · `TR` 반납 · `TS` 넣기 · `A` 조립 · `H` 받쳐 주기 · `C` 이리 와 · `R` 복귀 · `G` 장소 이동. **DB 가 켜져 있으면 마지막 번호에서 이어감**
+- task_id: 명령마다 `c<켠 시각>-<번호>`. 예: "망치 가져와"(도끼 실림) = TB1 → go_area · move_to_aux · hang_tool · pick_tool∥(생략) · take_tool · tray_home∥go_area
+- 명령 이름(`pick_tool` `tray_home` `hang_tool` `take_tool` `move_to_aux`)은 main 쪽 제안 (12-17). 모듈 담당이 바꾸면 `config/main_service.yaml` 과 `factory_interfaces/README.md` 를 같이 바꿈
 
 ## 구조 (클래스)
 ```
 main_node (MainNode: 네 객체를 만들고 콜백으로 잇기만 함, 50 ms 타이머)
- ├─ ClientLinkManager  HTTP (사람·AI 쪽): POST /voice_intent 받기, GET /api/state 내보내기 (관제 UI 자리)
+ ├─ ClientLinkManager  HTTP (사람·AI 쪽): POST /voice_intent, GET /api/state, /api/db/*, 관제 UI 정적 파일
  ├─ FleetLinkManager   ROS (로봇 쪽): 모듈별 TaskCommand 송신, TaskEvent·ModuleState·/mobile/slots·/assembly/tray 수신
- ├─ JobManager         작업 큐·단계 진행 (ROS·HTTP 모름 → gtest)
- └─ DBManager          기록 자리 (record_intent/command/event/job/slots). 지금은 꺼짐, MySQL 붙일 곳
+ ├─ JobManager         작업 큐·계획·진행 (ROS·HTTP 모름 → gtest)
+ └─ DBManager          MySQL 기록 (큐 + 쓰기 스레드, 끊기면 다시 연결) · DB 관리 API (조회·삭제·정리·초기화)
 ```
 ROS 를 아는 건 FleetLinkManager 와 MainNode(파라미터·타이머·로그)뿐이고, 판단(JobManager)·기록(DBManager)·HTTP(ClientLinkManager)는 ROS 를 모른다.
 
@@ -57,12 +62,14 @@ ROS 를 아는 건 FleetLinkManager 와 MainNode(파라미터·타이머·로그
 | `src/main_node.cpp` | MainNode: 파라미터, 객체 연결, 타이머(의도 꺼내기 → submit, tick, 상태 JSON) |
 | `client_link_manager.hpp/.cpp` | HTTP 서버 (자기 스레드, 받은 의도는 줄에만 넣음), VoiceIntent JSON 읽기 |
 | `fleet_link_manager.hpp/.cpp` | 모듈별 pub/sub, 모듈 상태·조립 트레이 보관 |
-| `job_manager.hpp/.cpp` | 작업 큐·단계 진행, 다시 보내기, 멈춰 |
-| `db_manager.hpp/.cpp` | 기록 자리 (`db_enabled`, 비밀번호는 환경변수 `MAIN_DB_PASSWORD`) |
+| `job_manager.hpp/.cpp` | 작업 큐·계획(PlanStep)·동시 명령 진행, 다시 보내기, 멈춰, 칸 장부 |
+| `db_manager.hpp/.cpp` | MySQL 기록·관리 API (`db_enabled`, 비밀번호는 환경변수 `MAIN_DB_PASSWORD`) |
+| `db/schema.sql` · `db/setup_mysql.sh` | 표·뷰 정의 (여러 번 실행해도 됨) · DB·계정 만들기 |
+| `web/index.html` | 관제 UI (관제 탭 + DB 관리 탭, 파일 하나) |
 | `include/main_service/json.hpp` | 작은 JSON 도우미 |
 | `test/test_job_manager.cpp` | 흐름·실패·다시 보내기·멈춰 시험 |
 | `tools/fake_modules.py` | 가짜 mobile·assembly·openarm (로봇 없이 시험) |
-| `config/main_service.yaml` | 포트, 도킹 장소 이름, 다시 보내기, 칸 확인 기다림, DB |
+| `config/main_service.yaml` | 포트, 도킹 장소 이름, 공구 목적지, 다시 보내기, 시간 제한, DB |
 
 ## 빌드·시험
 ```bash
@@ -71,6 +78,21 @@ cd ~/projects/final-repo-2/ros_ws
 colcon build --packages-up-to main_service
 colcon test --packages-select main_service && colcon test-result --verbose
 ```
+
+## DB (5090 로컬 MySQL, 처음 한 번)
+```bash
+sudo apt install mysql-server libmysqlclient-dev      # libmysqlclient-dev 가 없으면 DB 없이 빌드됨 (경고만)
+cd ~/projects/final-repo-2/ros_ws/src/main_service/db && ./setup_mysql.sh   # factory DB·계정 + 표 (비밀번호 입력)
+echo 'export MAIN_DB_PASSWORD=<그 비밀번호>' >> ~/.bashrc                    # 레포에는 안 넣음
+```
+- 표: `voice_intents`(들은 말) · `jobs`(작업, 계획 문자열·걸린 시간) · `task_commands`(모듈 명령, 보냄·수락·끝 시각, 다시 보낸 수) · `task_events` · `module_states`(바뀔 때만) · `mobile_slots`(바뀔 때만)
+- 뷰: `v_daily_jobs`(날짜·종류별 성공/실패/평균) · `v_step_stats`(명령 type 별 성공률·평균 시간)
+- 켜기: `config/main_service.yaml` 의 `db_enabled: true`. DB 가 꺼져 있거나 끊겨도 작업은 그대로 돈다 (기록만 빠짐, 다시 붙으면 이어 씀)
+
+## 관제 UI
+브라우저로 `http://<5090 IP>:8090/`
+- **관제 탭**: 왼쪽 = 조립+모바일(부품), 오른쪽 = 오픈암+모바일(공구). 작업이 돌면 그 구역에 테두리, 계획 상자가 대기 → 진행(테두리 깜빡) → 끝/실패로 바뀜. 아래에 모듈 상태·모바일 위치·주/보조 슬롯·작업 목록·로그. 위 버튼으로 음성 없이 명령 (`/voice_intent`, source `ui`)
+- **DB 관리 탭**: 작업 조회(상태·종류·기간·검색, 누르면 명령 시간표), 들은 말·이벤트·상태 변화·칸 기록·통계, 선택 삭제 · 날짜 이전 정리 · N일만 남기기 · 전체 초기화(“초기화” 입력)
 
 ## 실행 (5090)
 ```bash
@@ -86,7 +108,7 @@ python -m ai_service --text "핑키야 부품 두 개 가져와"
 python -m ai_service --mic        # 5090 에 꽂은 무선 마이크로 ("핑키야, 부품 세 개 작업장으로 갖다줘")
 curl -s localhost:8090/api/state | python3 -m json.tool          # 다른 PC: http://<5090 IP>:8090/api/state
 ```
-가짜 모듈 옵션: `ros2 run main_service fake_modules.py --ros-args -p delay:=0.5 -p fail:=deliver -p silent:=openarm -p "loaded:=['', 'hammer']"`
+가짜 모듈 옵션: `ros2 run main_service fake_modules.py --ros-args -p delay:=0.5 -p fail:=hang_tool -p silent:=openarm -p "loaded:=['axe', '']"` (loaded = [주슬롯, 보조슬롯])
 
 ## domain_bridge (50 ↔ 51·52·53)
 `config/domain_bridge.yaml`: 명령(`/<module>/task/command`)은 50 → 모듈, 보고(`task/event`·`state`)와 `/mobile/slots`·`/assembly/tray` 는 모듈 → 50.
@@ -96,5 +118,5 @@ QoS 는 보내는 쪽에 자동으로 맞춤. 처음 한 번 설치: `sudo apt i
 - 모듈 쪽은 자기 도메인(52·53)에서 그대로 켜면 됨. 브리지는 5090 에서만 돈다
 
 ## 아직 없는 것
-- DB 기록 (5090 로컬 MySQL), 관제 UI (지금은 `/api/state` JSON 만)
-- 모듈 쪽: 조립 `deliver`, 오픈암 `load_tool`, 모바일 `go_area(assembly|openarm)`·`/mobile/slots`
+- 모듈 쪽 새 명령: 오픈암 `pick_tool` · `tray_home` · `hang_tool`, 모바일 `take_tool` · `move_to_aux` (지금은 fake 로만 시험)
+- ai_service: "반납해"(action `return`), "지금 모바일에 뭐 실려 있어" 같은 질문에 답하기

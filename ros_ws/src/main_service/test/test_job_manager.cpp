@@ -35,6 +35,31 @@ struct Rig
     reply(ACCEPTED, t);
     reply(SUCCEEDED, t);
   }
+  void ok_cmd(const Cmd c, double t = 0.0)   // 특정 명령 (동시 단계용)
+  {
+    for (int st : {ACCEPTED, SUCCEEDED}) {
+      Event e;
+      e.task_id = c.task_id;
+      e.module_id = c.module_id;
+      e.state = st;
+      jm.on_event(e, t);
+    }
+  }
+  void ok_last(size_t n, double t = 0.0)     // 마지막 n 개 명령 (같은 줄)
+  {
+    const std::vector<Cmd> group(sent.end() - static_cast<long>(n), sent.end());
+    for (const auto & c : group) {
+      ok_cmd(c, t);
+    }
+  }
+  std::string types(size_t n) const          // 마지막 n 개 "module type, ..."
+  {
+    std::string s;
+    for (size_t i = sent.size() - n; i < sent.size(); ++i) {
+      s += (s.empty() ? "" : ", ") + sent[i].module_id + " " + sent[i].type;
+    }
+    return s;
+  }
 };
 
 Intent say(const std::string & action, const std::string & tool = "", int count = 0)
@@ -112,69 +137,6 @@ TEST(JobManager, CountDefaultsToOneAndClamps)
   r2.jm.submit(say("fetch_product", "", 99), 0);
   r2.ok();
   EXPECT_EQ(r2.last().count, 10);
-}
-
-TEST(JobManager, ToolNotLoadedGoesThroughOpenarm)
-{
-  Rig r;
-  const std::string id = r.jm.submit(say("fetch", "driver"), 0);
-  EXPECT_EQ(r.last().type, "go_area");
-  EXPECT_EQ(r.last().area, "openarm");
-  r.ok();
-  EXPECT_EQ(r.last().module_id, "openarm");
-  EXPECT_EQ(r.last().type, "load_tool");
-  EXPECT_EQ(r.last().tool, "driver");
-  EXPECT_EQ(r.last().slot, 1);                     // 빈 칸 중 첫 칸
-  r.ok();
-  EXPECT_EQ(r.last().module_id, "mobile");
-  EXPECT_EQ(r.last().type, "fetch_tool");
-  EXPECT_EQ(r.last().slot, 1);
-  EXPECT_EQ(r.jm.slots()[0], "driver");
-  r.ok();
-  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
-  EXPECT_EQ(r.jm.slots()[0], "");                  // 사람에게 건넴
-}
-
-TEST(JobManager, ToolLoadedGoesStraightToPerson)
-{
-  Rig r;
-  r.jm.on_slots({"", "hammer"}, true, 0);
-  r.jm.submit(say("fetch", "hammer"), 0);
-  ASSERT_EQ(r.sent.size(), 1u);
-  EXPECT_EQ(r.last().type, "fetch_tool");
-  EXPECT_EQ(r.last().slot, 2);
-}
-
-TEST(JobManager, LoadUsesFreeSlot)
-{
-  Rig r;
-  r.jm.on_slots({"hammer", ""}, true, 0);
-  r.jm.submit(say("fetch", "driver"), 0);
-  r.ok();
-  EXPECT_EQ(r.last().type, "load_tool");
-  EXPECT_EQ(r.last().slot, 2);
-}
-
-TEST(JobManager, WaitsForSlotConfirmWhenConfigured)
-{
-  JobConfig cfg;
-  cfg.slot_confirm_timeout_s = 5.0;
-  Rig r(cfg);
-  r.jm.submit(say("fetch", "axe"), 0);
-  r.ok();
-  r.ok(1.0);                                       // 오픈암 적재 완료 → 칸 확인 기다림
-  EXPECT_EQ(r.last().type, "load_tool");
-  r.jm.tick(2.0);
-  r.jm.on_slots({"", "axe"}, true, 3.0);           // 모바일이 2번 칸에서 확인
-  EXPECT_EQ(r.last().type, "fetch_tool");
-  EXPECT_EQ(r.last().slot, 2);
-
-  Rig r2(cfg);
-  const std::string id = r2.jm.submit(say("fetch", "axe"), 0);
-  r2.ok();
-  r2.ok(1.0);
-  r2.jm.tick(7.0);
-  EXPECT_EQ(r2.jm.job(id)->status, JobStatus::Failed);
 }
 
 TEST(JobManager, QueueRunsOneAtATime)
@@ -398,35 +360,147 @@ TEST(JobManager, StoreUpdatesLedger)
   r.ok();
   EXPECT_EQ(r.jm.slots()[1], "driver");
   r.jm.submit(say("fetch", "driver"), 1);          // 넣어 둔 걸 다시 달라 → 오픈암 안 거침
-  EXPECT_EQ(r.last().type, "fetch_tool");
-  EXPECT_EQ(r.last().slot, 2);
+  EXPECT_EQ(r.last().type, "go_area");
+  EXPECT_EQ(r.last().area, "workspace");
 }
 
-TEST(JobManager, StoreSlotOnlyMarksOccupied)
+TEST(JobManager, FetchToolEmptyMobile)          // 빈 모바일: 오픈암 집기 ∥ 모바일 도킹 → OMX 가 주슬롯 → 트레이 원위치 ∥ 작업장
 {
   Rig r;
-  Intent in = say("store");
-  in.slot = 1;
-  r.jm.submit(in, 0);
+  const std::string id = r.jm.submit(say("fetch", "hammer"), 0);
+  ASSERT_EQ(r.sent.size(), 2u);                    // 동시에 두 명령
+  EXPECT_EQ(r.types(2), "openarm pick_tool, mobile go_area");
+  EXPECT_EQ(r.sent[0].tool, "hammer");
+  EXPECT_EQ(r.sent[1].area, "openarm");
+  r.ok_cmd(r.sent[1]);                             // 모바일 먼저 도착 → 오픈암을 기다림
+  EXPECT_EQ(r.sent.size(), 2u);
+  r.ok_cmd(r.sent[0]);
+  EXPECT_EQ(r.types(1), "mobile take_tool");
+  EXPECT_EQ(r.last().slot, 1);                     // 주슬롯
   r.ok();
-  EXPECT_EQ(r.jm.slots()[0], "?");
-  r.jm.submit(say("fetch", "axe"), 1);
-  r.ok(1);                                         // go_area(openarm)
-  EXPECT_EQ(r.last().type, "load_tool");
-  EXPECT_EQ(r.last().slot, 2);                     // "?" 칸은 빈 칸으로 안 씀
+  EXPECT_EQ(r.jm.slots()[0], "hammer");
+  EXPECT_EQ(r.types(2), "openarm tray_home, mobile go_area");
+  EXPECT_EQ(r.last().area, "workspace");           // 구역을 안 말하면 작업장
+  r.ok_last(2);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.mobile_at(), "workspace");
+  EXPECT_EQ(r.jm.job(id)->plan.size(), 3u);
 }
 
-TEST(JobManager, FullSlotsRejectToolJob)
+TEST(JobManager, FetchToolReturnsOtherFirst)    // 도끼가 주슬롯에 있는데 망치: 도킹 → 보조로 옮김 → 오른팔이 걸기 → 망치 가져오기
 {
   JobConfig cfg;
-  cfg.slots_init = {"hammer", "axe"};
+  cfg.slots_init = {"axe", ""};
   Rig r(cfg);
-  const std::string a = r.jm.submit(say("fetch", "driver"), 0);
-  EXPECT_TRUE(r.sent.empty());                     // 오픈암까지 안 감
-  EXPECT_EQ(r.jm.job(a)->status, JobStatus::Failed);
-  r.jm.submit(say("fetch", "axe"), 0);             // 실린 공구는 그대로 됨
-  EXPECT_EQ(r.last().type, "fetch_tool");
+  const std::string id = r.jm.submit(say("fetch", "hammer"), 0);
+  EXPECT_EQ(r.types(1), "mobile go_area");
+  EXPECT_EQ(r.last().area, "openarm");
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile move_to_aux");
+  EXPECT_EQ(r.last().tool, "axe");
+  r.ok();
+  EXPECT_EQ(r.jm.slots()[0], "");
+  EXPECT_EQ(r.jm.slots()[1], "axe");
+  EXPECT_EQ(r.types(1), "openarm hang_tool");
+  EXPECT_EQ(r.last().tool, "axe");
   EXPECT_EQ(r.last().slot, 2);
+  r.ok();
+  EXPECT_EQ(r.jm.slots()[1], "");
+  EXPECT_EQ(r.types(1), "openarm pick_tool");      // 이미 도킹돼 있으니 모바일 이동 없음
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile take_tool");
+  r.ok();
+  r.ok_last(2);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.slots()[0], "hammer");
+}
+
+TEST(JobManager, FetchToolAuxNeedsNoMove)       // 보조슬롯에 있는 공구는 옮기지 않고 바로 걸기
+{
+  JobConfig cfg;
+  cfg.slots_init = {"", "driver"};
+  Rig r(cfg);
+  r.jm.submit(say("fetch", "axe"), 0);
+  r.ok();                                          // 도킹
+  EXPECT_EQ(r.types(1), "openarm hang_tool");
+  EXPECT_EQ(r.last().tool, "driver");
+}
+
+TEST(JobManager, FetchToolAlreadyLoaded)        // 실려 있으면 오픈암 안 거치고 말한 구역으로
+{
+  JobConfig cfg;
+  cfg.slots_init = {"hammer", ""};
+  Rig r(cfg);
+  Intent in = say("fetch", "hammer");
+  in.area = "workspace";
+  const std::string id = r.jm.submit(in, 0);
+  ASSERT_EQ(r.sent.size(), 1u);
+  EXPECT_EQ(r.types(1), "mobile go_area");
+  EXPECT_EQ(r.last().area, "workspace");
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+}
+
+TEST(JobManager, ReturnOnly)                     // 반납만: 끝나면 오픈암 앞(홈)에 있음
+{
+  JobConfig cfg;
+  cfg.slots_init = {"axe", ""};
+  Rig r(cfg);
+  const std::string id = r.jm.submit(say("return"), 0);
+  EXPECT_EQ(id, "TR1");
+  r.ok();
+  r.ok();
+  EXPECT_EQ(r.types(1), "openarm hang_tool");
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.mobile_at(), "openarm");
+  EXPECT_EQ(r.jm.slots()[0], "");
+  EXPECT_EQ(r.jm.slots()[1], "");
+  const std::string again = r.jm.submit(say("return"), 1);   // 실린 게 없음
+  EXPECT_EQ(r.jm.job(again)->status, JobStatus::Failed);
+}
+
+TEST(JobManager, UnknownToolInSlotFails)        // "?" (무슨 공구인지 모름) 는 걸 수 없음
+{
+  JobConfig cfg;
+  cfg.slots_init = {"?", ""};
+  Rig r(cfg);
+  const std::string id = r.jm.submit(say("fetch", "hammer"), 0);
+  EXPECT_TRUE(r.sent.empty());
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
+}
+
+TEST(JobManager, ParallelFailureCancelsOther)   // 동시 단계 중 하나 실패 → 다른 하나에 cancel
+{
+  Rig r;
+  const std::string id = r.jm.submit(say("fetch", "hammer"), 0);
+  const Cmd pick = r.sent[0];
+  const Cmd go = r.sent[1];
+  Event e;
+  e.task_id = pick.task_id;
+  e.module_id = "openarm";
+  e.state = FAILED;
+  r.jm.on_event(e, 1);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
+  EXPECT_EQ(r.last().type, "cancel");
+  EXPECT_EQ(r.last().target_task_id, go.task_id);
+  EXPECT_EQ(r.jm.job(id)->plan[0].status, 3);
+}
+
+TEST(JobManager, ParallelResendOnlyUnanswered)  // ACCEPTED 안 온 쪽만 다시 보냄
+{
+  Rig r;
+  r.jm.submit(say("fetch", "hammer"), 0);
+  Event e;
+  e.task_id = r.sent[1].task_id;
+  e.module_id = "mobile";
+  e.state = ACCEPTED;
+  r.jm.on_event(e, 0.1);
+  r.jm.tick(0.0);
+  r.jm.tick(1.5);
+  ASSERT_EQ(r.sent.size(), 3u);
+  EXPECT_EQ(r.last().type, "pick_tool");
+  EXPECT_EQ(r.last().task_id, r.sent[0].task_id);
 }
 
 TEST(Json, ParsesPythonDumps)
@@ -489,9 +563,7 @@ TEST(JobManager, StoreToolPicksEmptySlot)         // 칸을 안 말한 넣어줘
   EXPECT_EQ(r.last().type, "store_tool");
   EXPECT_EQ(r.last().slot, 2);
   r.ok();
-  r.jm.submit(say("fetch", "spanner"), 0);           // 장부에 있으니 오픈암 안 거치고 바로
-  EXPECT_EQ(r.last().type, "fetch_tool");
-  EXPECT_EQ(r.last().slot, 2);
+  EXPECT_EQ(r.jm.slots()[1], "spanner");
 }
 
 TEST(JobManager, HoldWhileModulePaused)           // 멈춰 뒤 모바일 PAUSED: 새 작업은 보내지 않고 기다림, 제자리로는 바로, 풀리면 보냄
