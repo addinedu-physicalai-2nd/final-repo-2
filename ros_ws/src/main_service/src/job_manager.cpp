@@ -776,7 +776,7 @@ std::string JobManager::to_json() const
     o << (k > from ? "," : "") << "{\"id\":" << json_esc(j.id) << ",\"kind\":" << json_esc(j.kind) <<
       ",\"title\":" << json_esc(j.title) << ",\"status\":\"" << status_name(j.status) << "\"" <<
       ",\"tool\":" << json_esc(j.tool) << ",\"count\":" << j.count << ",\"dest\":" << json_esc(j.dest) <<
-      ",\"text\":" << json_esc(j.in.text) << ",\"task_id\":" << json_esc(task) <<
+      ",\"text\":" << json_esc(j.in.text) << ",\"source\":" << json_esc(j.in.source) << ",\"task_id\":" << json_esc(task) <<
       ",\"step\":" << json_esc(step) << ",\"phase\":" << j.phase <<
       ",\"stage\":" << json_esc(j.stage) << ",\"message\":" << json_esc(j.message) << ",\"plan\":[";
     for (size_t i = 0; i < j.plan.size(); ++i) {

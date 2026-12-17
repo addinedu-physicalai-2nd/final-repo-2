@@ -144,8 +144,24 @@ private:
     for (const auto & in : got) {
       log("음성 [" + in.source + "] \"" + in.text + "\" → " + in.module + "/" + in.action +
         (in.tool.empty() ? "" : " " + in.tool) + (in.count > 0 ? " " + std::to_string(in.count) + "개" : ""));
+      capture_.clear();
+      capturing_ = true;                                   // submit 이 남기는 로그 = 받았거나 안 받은 이유
       const std::string job = jm_->submit(in, t);
+      capturing_ = false;
       db_->record_intent(in, job);
+      if (!in.utterance_id.empty()) {                      // 화면이 보낸 명령의 결과 (UI 가 utterance_id 로 찾아 보여 줌)
+        std::string why;
+        for (const auto & c : capture_) {
+          if (c.rfind("  ", 0) != 0) {                     // 들여쓴 줄(계획 세부)은 빼고 첫 줄
+            why = c;
+            break;
+          }
+        }
+        results_.push_back({in.utterance_id, job, why});
+        if (results_.size() > 20) {
+          results_.pop_front();
+        }
+      }
     }
     jm_->tick(t);
     if (++n_step_ % 4 == 0 || !got.empty()) {               // 상태 문자열은 0.2 s 마다
@@ -158,7 +174,12 @@ private:
     std::ostringstream o;
     o << "{\"jobs\":" << jm_->to_json() << ",\"modules\":" << fleet_->modules_json(t) <<
       ",\"mobile_product_count\":" << fleet_->product_count() << ",\"assembly_tray\":" << fleet_->tray_json() <<
-      ",\"db\":" << (db_->connected() ? "true" : "false") << ",\"log\":[";
+      ",\"db\":" << (db_->connected() ? "true" : "false") << ",\"results\":[";
+    for (size_t i = 0; i < results_.size(); ++i) {
+      o << (i ? "," : "") << "{\"id\":" << json_esc(results_[i].id) << ",\"job\":" << json_esc(results_[i].job) <<
+        ",\"why\":" << json_esc(results_[i].why) << "}";
+    }
+    o << "],\"log\":[";
     for (size_t i = 0; i < log_.size(); ++i) {
       o << (i ? "," : "") << json_esc(log_[i]);
     }
@@ -169,6 +190,9 @@ private:
   void log(const std::string & s)
   {
     RCLCPP_INFO(get_logger(), "%s", s.c_str());
+    if (capturing_) {
+      capture_.push_back(s);
+    }
     log_.push_back(clock_str("%H:%M:%S ") + s);
     if (log_.size() > 100) {
       log_.pop_front();
@@ -182,6 +206,10 @@ private:
   rclcpp::TimerBase::SharedPtr timer_;
   std::deque<std::string> log_;
   size_t n_step_ = 0;
+  struct Result {std::string id, job, why;};
+  std::deque<Result> results_;                             // 최근 명령 결과 (utterance_id 가 있는 것)
+  std::vector<std::string> capture_;
+  bool capturing_ = false;
 };
 
 }  // namespace main_service

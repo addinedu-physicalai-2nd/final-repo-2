@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>공구봇 관제 · main_service</title>
+<title>공구봇 관제</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
@@ -11,9 +11,9 @@
   /* 조립 셀 HMI 와 같은 팔레트 (Frost and slate). 화면은 거의 무채색, 색은 상태에만:
      진행 = teal(accent), 끝 = 잉크/회색, 주의 = 호박색, 실패 = 빨강 */
   :root {
-    --fs: 14px; --fs-step: 14px; --fs-small: 12.5px; --fs-log: 12.5px;
+    --fs: 15px; --fs-step: 15px; --fs-small: 13.5px; --fs-log: 13px; --ctl: 40px;
     --ground: #ecf0f2; --panel: #f7f9fa; --white: #ffffff;
-    --ink: #1f3038; --muted: #5d6b72; --faint: #8b989e;
+    --ink: #1f3038; --muted: #5d6b72; --faint: #66747b;
     --line: #d3dade; --line2: #b9c3c8;
     --accent: #0d7480; --accent-dk: #0a5d67; --accent-tint: #e3f0f1;
     --ok: #2e7d4f; --ok-tint: #e6f2eb; --warn: #a85d00; --warn-tint: #fbf1e3; --alarm: #b42318; --alarm-tint: #fbeae8;
@@ -22,22 +22,23 @@
     --mono: "Geist Mono", ui-monospace, "D2Coding", monospace;
   }
   * { box-sizing: border-box; }
-  @media (min-width: 1700px) and (min-height: 950px) { :root { --fs: 15px; --fs-step: 16px; --fs-small: 13.5px; --fs-log: 13.5px; } }
-  @media (max-width: 1400px), (max-height: 800px) { :root { --fs: 13.5px; --fs-step: 13.5px; --fs-small: 12px; --fs-log: 12px; } }
+  /* 큰 화면(벽·5090 모니터, 1 m 넘게 떨어져 봄)은 크게, 노트북은 조금 작게 */
+  @media (min-width: 1700px) and (min-height: 950px) { :root { --fs: 17px; --fs-step: 18px; --fs-small: 15px; --fs-log: 14px; --ctl: 44px; } }
+  @media (max-width: 1400px), (max-height: 800px) { :root { --fs: 14px; --fs-step: 14px; --fs-small: 13px; --fs-log: 12.5px; --ctl: 38px; } }
   html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink);
     font-family: "Pretendard Variable", "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
     font-size: var(--fs); word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
   .mono, .log, td.m { font-family: var(--mono); }
-  .app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+  .app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; }
 
-  header { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 52px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; min-height: 60px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--panel); }
   header h1 { font-size: calc(var(--fs) + 2px); font-weight: 700; margin: 0; letter-spacing: -.01em; }
   header .sub { color: var(--muted); font-size: calc(var(--fs) - 1px); }
   .tabs { display: flex; gap: 2px; margin-left: 18px; }
-  .tabs button { height: 32px; border: 0; background: none; border-radius: var(--r-ctl); padding: 0 14px; color: var(--muted); font-weight: 600; }
+  .tabs button { height: var(--ctl); border: 0; background: none; border-radius: var(--r-ctl); padding: 0 14px; color: var(--muted); font-weight: 600; }
   .tabs button.on { background: var(--white); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .spacer { flex: 1; }
-  .pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
     font-size: var(--fs-small); font-weight: 500; background: var(--white); white-space: nowrap; }
   .pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--faint)); }
 
@@ -128,7 +129,7 @@
   .tray .dots i.f { background: var(--accent); border-color: var(--accent); }
 
   /* ---------- 공통 컨트롤 ---------- */
-  button { height: calc(var(--fs) * 2.35); padding: 0 12px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
+  button { height: var(--ctl); padding: 0 12px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
     font: inherit; font-size: calc(var(--fs) - 1px); font-weight: 500; cursor: pointer; transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease); }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .4; cursor: not-allowed; }
@@ -140,9 +141,39 @@
   button:not(:disabled):active { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--alarm); border-color: var(--alarm); font-weight: 600; }
-  button.stop { background: var(--alarm); border-color: var(--alarm); color: #fff; font-weight: 700; padding: 0 18px; }
-  input, select { height: calc(var(--fs) * 2.35); background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 9px; font: inherit; font-size: calc(var(--fs) - 1px); }
-  input.num { width: 52px; font-family: var(--mono); }
+  /* 멈춰: 모든 탭에서 같은 자리 (헤더 오른쪽 끝). 소프트웨어 정지라는 걸 버튼에 적음 */
+  button.stop { background: var(--alarm); border-color: var(--alarm); color: #fff; font-weight: 800; padding: 0 18px; height: calc(var(--ctl) + 6px);
+    display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.15; font-size: calc(var(--fs) + 1px); }
+  button.stop small { font-weight: 500; font-size: calc(var(--fs-small) - 2px); opacity: .9; }
+  @media (hover: hover) and (pointer: fine) { button.stop:not(:disabled):hover { background: #911c13; border-color: #911c13; } }
+  .mode { font-weight: 700; }
+
+  /* 알람 줄: 늘 보임. 높음 = 빨강, 중간 = 호박, 낮음 = 회색. 실패는 '확인' 누를 때까지 남음 */
+  .alarms { display: flex; align-items: center; gap: 8px; padding: 6px 16px; min-height: 44px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; font-size: var(--fs-small); }
+  .alarms .sum { font-weight: 700; color: var(--muted); margin-right: 4px; }
+  .alarms .none { color: var(--muted); }
+  .al { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line2); border-left: 4px solid var(--faint); border-radius: 6px; padding: 4px 6px 4px 10px; background: var(--white); max-width: 100%; }
+  .al b { font-weight: 700; }
+  .al .act { color: var(--muted); }
+  .al button { height: 28px; padding: 0 10px; font-size: var(--fs-small); }
+  .al.hi { border-left-color: var(--alarm); background: var(--alarm-tint); border-color: #efc2bd; }
+  .al.hi b { color: var(--alarm); }
+  .al.mid { border-left-color: var(--warn); background: var(--warn-tint); border-color: #ecd3ad; }
+  .al.mid b { color: var(--warn); }
+  .lvl { font-size: calc(var(--fs-small) - 1px); font-weight: 800; }
+
+  /* 데이터가 끊기면 화면 전체를 흐리게: 옛 값을 지금 값처럼 보이지 않게 */
+  body.stale .halves, body.stale .bottom { opacity: .4; filter: grayscale(1); }
+  .cmdres { font-size: var(--fs-small); color: var(--muted); padding-left: 4px; }
+  .cmdres.ok { color: var(--ink); }
+  .cmdres.ok b { color: var(--accent); }
+  .cmdres.bad { color: var(--alarm); font-weight: 600; }
+  .why { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: var(--fs-small); width: 100%; }
+  .why span { color: var(--muted); }
+  .why b { font-weight: 600; color: var(--ink); }
+  .why.bad b:first-of-type { color: var(--alarm); }
+  input, select { height: var(--ctl); background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 9px; font: inherit; font-size: calc(var(--fs) - 1px); }
+  input.num { width: 56px; font-family: var(--mono); }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 6px; font-size: calc(var(--fs) - 1px); opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.on { opacity: .95; }
 
@@ -189,7 +220,8 @@
 <body>
 <div class="app">
   <header>
-    <h1>공구봇 관제</h1><span class="sub">5090 main_service</span>
+    <h1>공구봇 관제</h1>
+    <span class="pill mode" id="p-mode" title="모듈이 가짜(시험)인지 실물인지">운전 모드 확인 중</span>
     <nav class="tabs"><button class="on" data-v="ops">관제</button><button data-v="db">DB 관리</button></nav>
     <span class="spacer"></span>
     <span class="pill" id="p-mobile">모바일</span>
@@ -197,8 +229,10 @@
     <span class="pill" id="p-openarm">오픈암</span>
     <span class="pill" id="p-db">DB</span>
     <span class="pill" id="p-conn">서버</span>
-    <span id="clock" class="sub" style="font-variant-numeric:tabular-nums">--:--:--</span>
+    <span id="clock" class="sub" style="font-variant-numeric:tabular-nums" title="마지막으로 서버 상태를 받은 시각">받은 시각 --:--:--</span>
+    <button class="stop" data-cmd="stop" title="지금 작업과 기다리는 작업을 모두 취소. 로봇의 비상정지 버튼을 대신하지 않음">멈춰<small>소프트웨어 정지, 비상정지 아님</small></button>
   </header>
+  <div class="alarms" id="alarms" role="status" aria-live="polite"><span class="none">알람 없음</span></div>
 
   <!-- ===================== 관제 ===================== -->
   <section class="view on" id="ops">
@@ -206,11 +240,10 @@
       <div class="grp"><label>부품</label><input class="num" id="c-count" type="number" min="1" max="10" value="1">
         <button class="primary" data-cmd="product">작업장으로</button><button data-cmd="product-me">나에게</button></div>
       <div class="grp"><label>공구</label>
-        <select id="c-tool"><option value="driver">드라이버</option><option value="hammer">망치</option><option value="axe">도끼</option><option value="wrench">렌치</option></select>
+        <select id="c-tool"><option value="driver">드라이버</option><option value="hammer">망치</option><option value="axe">도끼</option><option value="wrench">스패너</option></select>
         <button class="primary" data-cmd="fetch">가져와</button><button data-cmd="fetch-ws">작업장으로</button><button data-cmd="return">반납</button></div>
       <div class="grp"><label>모바일</label><button data-cmd="come">이리 와</button><button data-cmd="go">작업장으로</button><button data-cmd="home">팔 제자리</button><button data-cmd="done">됐어</button><button data-cmd="ask">뭐 실렸어?</button></div>
-      <span class="spacer"></span>
-      <button class="stop" data-cmd="stop">멈춰</button>
+      <span class="cmdres" id="cmdres" aria-live="polite"></span>
     </div>
 
     <div class="halves">
@@ -256,8 +289,8 @@
         <select id="f-status"><option value="">상태 전체</option><option value="succeeded">성공</option><option value="failed">실패</option><option value="canceled">취소</option><option value="running">진행 중</option></select>
         <select id="f-kind"><option value="">종류 전체</option><option value="product">부품 배달</option><option value="tool">공구 가져오기</option><option value="return">반납</option><option value="simple">한 단계 명령</option></select>
         <input type="date" id="f-from"> ~ <input type="date" id="f-to">
-        <input id="f-q" placeholder="검색 (작업 id · 말 · 이유)" style="width:220px">
-        <select id="f-module" style="display:none"><option value="">모듈 전체</option><option>mobile</option><option>assembly</option><option>openarm</option></select>
+        <input id="f-q" placeholder="검색 (작업 번호, 말, 이유)" style="width:220px">
+        <select id="f-module" style="display:none"><option value="">모듈 전체</option><option value="mobile">모바일</option><option value="assembly">조립 셀</option><option value="openarm">오픈암</option></select>
         <button class="primary" id="f-go">조회</button><button id="f-reset">초기화</button>
       </div>
       <div class="tablewrap" id="tw"><div id="tbl"></div></div>
@@ -270,25 +303,76 @@
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const TOOL_KO = {driver: '드라이버', hammer: '망치', axe: '도끼', wrench: '렌치', '?': '모름'};
+const TOOL_KO = {driver: '드라이버', hammer: '망치', axe: '도끼', wrench: '스패너', '?': '모르는 공구'};
 const ko = t => TOOL_KO[t] || t;
 const MOD_KO = {mobile: '모바일', assembly: '조립 셀', openarm: '오픈암'};
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2200); }
 
-/* ---------- 탭 ---------- */
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === b.dataset.v));
-  if (b.dataset.v === 'db') dbLoad();
-});
+/* ---------- 현장 말로 바꾸기: 내부 이름(type, 모듈 id, 구역 id)을 화면에 그대로 내지 않음 ---------- */
+const TYPE_KO = {go_area: '이동', deliver: '완성품 싣기', come_to_person: '사람에게 오기', pick_tool: '공구 집기', tray_home: '트레이 원위치',
+  hang_tool: '공구 걸기', take_tool: '트레이에서 집기', move_to_aux: '보조슬롯으로 옮기기', fetch_tool: '공구 들어 주기',
+  store_tool: '칸에 넣기', support_tray: '받쳐 주기', arm_home: '팔 제자리', confirm: '됐어', assemble: '조립', cancel: '취소'};
+const PLACE_KO = {workspace: '작업장', assembly: '조립 셀', openarm: '오픈암', person: '사람'};
+const NAME_KO = {...TOOL_KO, ...PLACE_KO, ...MOD_KO};
+function koText(t) {
+  return String(t ?? '')
+    .replace(/\b(mobile|assembly|openarm) (\w+)\(([^)]*)\)/g, (m, mod, ty, a) => `${MOD_KO[mod]} ${TYPE_KO[ty] || ty}${a ? ' (' + koText(a.replace(/칸 (\d)/, '$1번 칸')) + ')' : ''}`)
+    .replace(/\b(workspace|assembly|openarm) 로\b/g, (m, w) => w === 'assembly' ? '조립 셀로' : PLACE_KO[w] + '으로')
+    .replace(/\b(driver|hammer|axe|wrench|workspace|assembly|openarm|mobile)\b/g, w => NAME_KO[w])
+    .replace(/\b(go_area|deliver|come_to_person|pick_tool|tray_home|hang_tool|take_tool|move_to_aux|fetch_tool|store_tool|support_tray|arm_home|confirm|assemble)\b/g, w => TYPE_KO[w])
+    .replace(/ 이 (실려|없음)/g, '이 $1');
+}
+const koLabel = koText;
 
-/* ---------- 명령 (VoiceIntent 와 같은 형식, source: ui) ---------- */
+/* ---------- 실패 메시지 → 원인 · 영향 · 할 일 ---------- */
+const WHY = [
+  [/응답 없음/, '모듈이 명령을 받았다는 답이 없음', '그 모듈 노트북에서 노드가 켜져 있는지, 5090 domain_bridge 가 도는지 확인'],
+  [/안 옴|끊김/, '모듈 상태 신호가 끊김 (꺼졌거나 네트워크)', '모듈 노트북 전원·노드·네트워크 확인'],
+  [/시간 초과/, '모듈이 정해진 시간 안에 끝내지 못함', '로봇이 멈춰 있거나 걸렸는지 보고, 팔 제자리로 정리한 뒤 다시 명령'],
+  [/거절/, '모듈이 명령을 거절함 (다른 일 중이거나 준비 안 됨)', '모듈이 하던 일이 끝난 뒤, 또는 됐어·팔 제자리로 정리한 뒤 다시'],
+  [/오류/, '모듈이 오류를 알림', '모듈 쪽 원인(메시지 참고)을 해결한 뒤 다시 명령'],
+  [/무슨 공구인지 모르는/, '모바일 칸에 무슨 공구인지 모르는 것이 있음', '칸을 눈으로 확인하고 공구를 빼거나, 넣어줘로 공구 이름을 알려 주기'],
+  [/반납할 공구가 없음|이 없음/, '모바일에 그 공구가 없음', '뭐 실렸어? 로 칸을 확인'],
+  [/실패/, '모듈이 동작에 실패함', '부품·공구 위치를 확인하고 다시 명령'],
+];
+function explain(msg) {
+  for (const [re, cause, todo] of WHY) if (re.test(msg)) return {cause, todo};
+  return {cause: koText(msg), todo: '로그와 DB 관리 탭의 명령 시간표 확인'};
+}
+
+/* ---------- 탭 ---------- */
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.v));
+function showTab(v) {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === v));
+  if (v === 'db') dbLoad();
+}
+function openJob(id) { DB.t = 'jobs'; DB.detail = id; document.querySelectorAll('#db-tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'jobs')); showTab('db'); }
+
+/* ---------- 명령 (VoiceIntent 와 같은 형식, source: ui) → 결과는 서버 state.results 에서 utterance_id 로 찾음 ---------- */
+let pending = null;
+function setRes(cls, html) { const e = $('#cmdres'); e.className = 'cmdres ' + cls; e.innerHTML = html; }
 async function send(intent) {
+  const uid = 'ui-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  pending = {uid, text: intent.text, t: Date.now()};
+  setRes('', `보내는 중: ${esc(intent.text)}`);
   try {
     const r = await fetch('/voice_intent', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({module: 'mobile', source: 'ui', station_id: 'ui', ...intent})});
-    toast(r.ok ? `보냄: ${intent.text}` : `거절 (${r.status})`);
-  } catch (e) { toast('서버에 못 보냄'); }
+      body: JSON.stringify({module: 'mobile', source: 'ui', station_id: 'ui', utterance_id: uid, ...intent})});
+    if (!r.ok) { pending = null; setRes('bad', `안 보내짐: ${esc(intent.text)} (서버 ${r.status})`); }
+  } catch (e) { pending = null; setRes('bad', `안 보내짐: 서버에 연결 안 됨`); }
+}
+function checkResult(d) {
+  if (!pending) return;
+  const r = (d.results || []).find(x => x.id === pending.uid);
+  if (r) {
+    if (r.job) setRes('ok', `받음 <b>${esc(r.job)}</b> ${esc(pending.text)}`);
+    else if (/무시|없어|아니라|않|못/.test(r.why)) setRes('bad', `안 받음: ${esc(koText(r.why))}`);
+    else setRes('ok', `${esc(pending.text)}: ${esc(koText(r.why) || '바로 처리함')}`);
+    pending = null;
+  } else if (Date.now() - pending.t > 4000) {
+    setRes('bad', `결과를 못 받음: ${esc(pending.text)} (서버 처리 확인 필요)`); pending = null;
+  }
 }
 document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => {
   const n = Math.max(1, Math.min(10, +$('#c-count').value || 1)), t = $('#c-tool').value;
@@ -300,122 +384,192 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => {
     come: {action: 'come', text: '이리 와'}, go: {action: 'go', area: 'workspace', text: '작업장으로 가'},
     home: {action: 'home', text: '제자리로'}, ask: {action: 'ask_load', text: '지금 모바일에 뭐 실려 있어'}, done: {action: 'done', text: '됐어'}, stop: {action: 'stop', text: '멈춰'},
   }[b.dataset.cmd];
-  if (b.dataset.cmd === 'return' && !confirm(`${ko(t)} 반납: 모바일이 오픈암 앞으로 가서 걸어 둡니다`)) return;
+  if (b.dataset.cmd === 'return' && !confirm(`${ko(t)} 반납: 모바일이 오픈암 앞으로 가서 오픈암이 타공판에 걸어 둡니다`)) return;
   send(m);
 });
+
+/* ---------- 확인(ack): 실패 작업·모듈 오류는 사람이 확인할 때까지 남김 (브라우저마다 저장) ---------- */
+let acked = new Set();
+try { acked = new Set(JSON.parse(localStorage.getItem('acked') || '[]')); } catch (e) {}
+function ack(key) { acked.add(key); try { localStorage.setItem('acked', JSON.stringify([...acked].slice(-200))); } catch (e) {} if (last) draw(last); }
 
 /* ---------- 사이클 그리기 ---------- */
 // 작업이 없을 때 보여 줄 사이클 (점선 = 템플릿, opt = 필요할 때만)
 const TPL = {
-  left: [{label: '모바일: 조립 셀 앞 도킹', modules: 'mobile'}, {label: '조립 셀: 완성품 N개 싣기 (모자라면 조립)', modules: 'assembly'},
-         {label: '모바일: 작업장으로 (또는 사람에게)', modules: 'mobile'}],
-  right: [{label: '반납 (실린 공구가 있으면): 도킹 → 주슬롯이면 보조슬롯으로 → 오픈암이 걸기', modules: 'mobile,openarm', opt: 1},
-          {label: '오픈암: 공구 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹', modules: 'openarm,mobile'},
-          {label: '모바일: 트레이에서 집어 주슬롯', modules: 'mobile'},
-          {label: '오픈암: 트레이 받침대로 ∥ 모바일: 사람에게 (구역을 말하면 그 구역)', modules: 'openarm,mobile'},
-          {label: '모바일: 주슬롯 공구 들어 주기 (사람에게일 때)', modules: 'mobile', opt: 1}],
+  left: [{label: '모바일: 조립 셀 앞 도킹'}, {label: '조립 셀: 완성품 N개 싣기 (모자라면 조립)'}, {label: '모바일: 작업장으로 (또는 사람에게)'}],
+  right: [{label: '반납 (실린 공구가 있으면): 도킹 → 주슬롯이면 보조슬롯으로 → 오픈암이 걸기', opt: 1},
+          {label: '오픈암: 공구 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹'},
+          {label: '모바일: 트레이에서 집어 주슬롯'},
+          {label: '오픈암: 트레이 받침대로 ∥ 모바일: 사람에게 (구역을 말하면 그 구역)'},
+          {label: '모바일: 주슬롯 공구 들어 주기 (사람에게일 때)', opt: 1}],
 };
 const ST = ['대기', '진행 중', '끝', '실패', '취소'];
-const JOB_KO = {queued: '대기', running: '진행 중', succeeded: '성공', failed: '실패', canceled: '취소', accepted: '받음', rejected: '거절'};
+const JOB_KO = {queued: '순서 대기', running: '진행 중', succeeded: '성공', failed: '실패', canceled: '취소', accepted: '받음', rejected: '거절'};
 const CLS = ['', 'run', 'done', 'bad', 'cxl'];
-function labelHtml(l) {
-  const [a, ...b] = String(l).split(' ∥ ');
-  return esc(a) + b.map(x => `<span class="par">${esc(x)}</span>`).join('');
-}
-const NAME_KO = {driver: '드라이버', hammer: '망치', axe: '도끼', wrench: '스패너', workspace: '작업장', assembly: '조립 셀', openarm: '오픈암'};
-const koLabel = l => String(l).replace(/\b(driver|hammer|axe|wrench|workspace|assembly|openarm)\b/g, w => NAME_KO[w]);
-function drawFlow(el, steps, tpl, stage) {
-  const key = JSON.stringify([steps, tpl, stage]);
+const stepSince = {};                 // 작업id:단계 → 화면이 처음 본 시각 (단계 경과 시간)
+function drawFlow(el, steps, tpl, stage, jobKey) {
+  const run = steps.findIndex(s => s.status === 1);
+  const k = jobKey + ':' + run;
+  if (!tpl && run >= 0 && !stepSince[k]) stepSince[k] = Date.now();
+  const secs = !tpl && run >= 0 ? Math.floor((Date.now() - stepSince[k]) / 1000) : -1;
+  const key = JSON.stringify([steps, tpl, stage, secs]);
   if (el._k === key) return;
   el._k = key;
   el.innerHTML = steps.map((s, i) => {
     const cls = tpl ? 'tpl' + (s.opt ? ' opt' : '') : CLS[s.status] || '';
-    const [a, ...par] = koLabel(s.label).split(' ∥ ');
-    const st = tpl ? (s.opt ? '필요할 때만' : '') : (s.status === 1 && /[가-힣]/.test(stage || '') ? esc(stage) : ST[s.status] || '');
+    const [a, ...par] = koText(s.label).split(' ∥ ');
+    let st = tpl ? (s.opt ? '필요할 때만' : '') : ST[s.status] || '';
+    if (!tpl && s.status === 1) st = (/[가-힣]/.test(stage || '') ? esc(koText(stage)) + ' ' : '진행 중 ') + secs + '초째';
     const dot = !tpl && s.status === 2 ? '✓' : i + 1;
     return `<li class="step ${cls}"><span class="dot">${dot}</span><div class="t">${esc(a)}</div><span class="st">${st}</span>${par.map(x => `<div class="par">${esc(x)}</div>`).join('')}</li>`;
   }).join('');
 }
 const sideOf = j => (j.kind === 'product' || j.title === 'assemble') ? 'left' :
   (j.kind === 'tool' || j.kind === 'return' || j.title === 'store_tool') ? 'right' : null;
+const SRC_KO = {ui: '화면 명령', rule: '음성 명령', llm: '음성 명령'};
+const ACTION_KO = {fetch: '공구 가져오기', fetch_product: '부품 배달', 'return': '반납', ask_load: '적재 질문', come: '이리 와', go: '이동', home: '팔 제자리',
+  done: '됐어', stop: '멈춰', store: '칸에 넣기', support: '받쳐 주기', assemble: '조립', cancel: '취소', unknown: '못 알아들음'};
 
 function drawHalf(side, jobs, cur) {
-  // 이 구역의 지금 작업, 없으면 마지막 작업 (끝난 지 20 초 안), 없으면 템플릿
+  // 이 구역의 지금 작업 → 확인 안 한 실패 작업 → 끝난 지 20 초 안 된 마지막 작업 → 템플릿
   const mine = jobs.filter(j => sideOf(j) === side);
   const live = mine.find(j => j.id === cur);
-  const last = live || mine[mine.length - 1];
-  const show = live || (last && last.status !== 'queued' && (Date.now() - (last._seen || 0) < 20000) ? last : null);
+  const failed = mine.slice().reverse().find(j => j.status === 'failed' && !acked.has('job:' + j.id));
+  const last = mine.filter(j => j.status !== 'queued').pop();
+  const show = live || failed || (last && !(last.status === 'failed' && acked.has('job:' + last.id)) && Date.now() - (last._seen || 0) < 20000 ? last : null);
   const h = $('#h-' + side);
   h.classList.toggle('live', !!live);
   h.classList.toggle('fail', !live && !!show && show.status === 'failed');
   if (show) {
-    drawFlow($('#f-' + side), show.plan, false, show.stage);
-    $('#j-' + side).innerHTML = `<b>${esc(show.id)}</b> ${esc(koLabel(show.title))} <span class="badge ${show.status}">${JOB_KO[show.status] || show.status}</span>`;
-    $('#b-' + side).innerHTML = `<span>“${esc(show.text)}”</span>` + (show.message ? `<span class="msg ${show.status === 'failed' ? 'bad' : ''}">· ${esc(show.message)}</span>` : '') +
-      (show.step ? `<span class="spacer"></span><span class="mono">${esc(show.step)}</span>` : '');
+    drawFlow($('#f-' + side), show.plan, false, show.stage, show.id);
+    $('#j-' + side).innerHTML = `<b>${esc(show.id)}</b> ${esc(koText(show.title))} <span class="badge ${show.status}">${JOB_KO[show.status] || show.status}</span>` +
+      (show.source ? ` <span class="sub">${SRC_KO[show.source] || show.source}</span>` : '');
+    let bar = `<span>“${esc(show.text)}”</span>`;
+    if (show.status === 'failed') {
+      const w = explain(show.message || '');
+      bar = `<div class="why bad"><span>원인</span><b>${esc(w.cause)}</b><span>영향</span><b>이 작업은 멈췄고 다음 작업으로 넘어감</b>
+        <span>할 일</span><b>${esc(w.todo)}</b><span>메시지</span><b style="font-weight:500">${esc(koText(show.message))}</b></div>
+        <button onclick="ack('job:${esc(show.id)}')">확인</button><button onclick="openJob('${esc(show.id)}')">자세히</button>`;
+    } else if (show.message) {
+      bar += `<span class="msg">${esc(koText(show.message))}</span>`;
+    }
+    $('#b-' + side).innerHTML = bar;
   } else {
-    drawFlow($('#f-' + side), TPL[side], true, '');
-    $('#j-' + side).textContent = mine.filter(j => j.status === 'queued').length ? '기다리는 작업 있음' : '대기';
+    drawFlow($('#f-' + side), TPL[side], true, '', '');
+    $('#j-' + side).textContent = mine.some(j => j.status === 'queued') ? '순서 대기 중인 작업 있음' : '대기';
     $('#b-' + side).innerHTML = '<span>명령을 내리면 이 구역에 테두리가 생기고 단계가 차례로 켜집니다</span>';
   }
 }
 
+/* ---------- 알람 ---------- */
+function alarmsOf(d, staleS) {
+  const out = [];   // {lv: 'hi'|'mid'|'lo', what, act, key?, job?}
+  if (staleS >= 3) out.push({lv: 'hi', what: `서버 상태가 ${staleS}초째 안 옴 (화면은 옛 값)`, act: '5090 에서 main_service 가 켜져 있는지 확인'});
+  if (!d) return out;
+  const M = d.modules || {}, jobs = (d.jobs || {}).jobs || [];
+  const off = [];
+  for (const m of ['mobile', 'assembly', 'openarm']) {
+    const s = M[m];
+    if (!s) { off.push(MOD_KO[m]); continue; }
+    if (s.age_s >= 5) out.push({lv: 'hi', what: `${MOD_KO[m]} 신호 끊김 ${Math.round(s.age_s)}초`, act: '그 모듈 노트북의 노드와 5090 domain_bridge 확인'});
+    else if (s.state === 'error') out.push({lv: 'hi', what: `${MOD_KO[m]} 오류: ${koText(s.message)}`, act: '모듈 쪽 원인을 해결한 뒤 다시 명령', key: `mod:${m}:${s.message}`});
+    else if (s.state === 'paused') out.push({lv: 'mid', what: `${MOD_KO[m]} 멈춤 (사람 확인 대기)`, act: '정리하려면 됐어 또는 팔 제자리'});
+  }
+  jobs.filter(j => j.status === 'failed').forEach(j => out.push({lv: 'hi', what: `${j.id} ${koText(j.title)} 실패: ${explain(j.message || '').cause}`, act: explain(j.message || '').todo, key: 'job:' + j.id, job: j.id}));
+  if (!d.db) out.push({lv: 'lo', what: 'DB 기록 꺼짐', act: 'MySQL 과 MAIN_DB_PASSWORD 확인 (작업은 계속 됨)', key: 'db-off'});
+  if (off.length) out.push({lv: 'lo', what: `연결된 적 없는 모듈: ${off.join(', ')}`, act: '쓰려면 그 모듈을 켜기'});
+  return out.filter(a => !a.key || !acked.has(a.key));
+}
+const LV_KO = {hi: '높음', mid: '중간', lo: '낮음'};
+function drawAlarms(list) {
+  const n = l => list.filter(a => a.lv === l).length;
+  const html = !list.length ? '<span class="none">알람 없음</span>' :
+    `<span class="sum">알람 높음 ${n('hi')}, 중간 ${n('mid')}, 낮음 ${n('lo')}</span>` +
+    list.sort((a, b) => 'hi mid lo'.indexOf(a.lv) - 'hi mid lo'.indexOf(b.lv)).slice(0, 6).map(a =>
+      `<span class="al ${a.lv}"><span class="lvl">${LV_KO[a.lv]}</span><b>${esc(a.what)}</b><span class="act">${esc(a.act)}</span>` +
+      (a.job ? `<button onclick="openJob('${esc(a.job)}')">자세히</button>` : '') +
+      (a.key ? `<button onclick="ack('${esc(a.key)}')">확인</button>` : '') + '</span>').join('') +
+    (list.length > 6 ? `<span class="none">외 ${list.length - 6}개</span>` : '');
+  const e = $('#alarms');
+  if (e._h !== html) { e.innerHTML = html; e._h = html; }
+}
+
 /* ---------- 모듈 · 작업 · 로그 ---------- */
-const MOD_C = {idle: 'var(--ok)', running: 'var(--accent)', waiting: 'var(--warn)', error: 'var(--alarm)', paused: 'var(--warn)'};
-const MOD_STATE_KO = {idle: '대기', running: '작업 중', waiting: '기다림', error: '오류', paused: '멈춤'};
-function pill(id, name, state, extra) {
-  const e = $('#p-' + id);
-  e.style.setProperty('--c', state ? (MOD_C[state] || 'var(--faint)') : 'var(--line2)');
-  e.textContent = `${name} ${state ? (MOD_STATE_KO[state] || state) : '끊김'}${extra || ''}`;
+// 정상(준비·작업 중)은 무채색·teal, 주의만 호박, 이상만 빨강
+const MOD_C = {idle: 'var(--muted)', running: 'var(--accent)', waiting: 'var(--warn)', error: 'var(--alarm)', paused: 'var(--warn)'};
+const MOD_STATE_KO = {idle: '준비', running: '작업 중', waiting: '기다림', error: '오류', paused: '멈춤'};
+function pill(id, text, color) { const e = $('#p-' + id); e.style.setProperty('--c', color); e.textContent = text; }
+function modState(s) {
+  if (!s) return {text: '연결 안 됨', c: 'var(--line2)', live: false};
+  if (s.age_s >= 5) return {text: `끊김 ${Math.round(s.age_s)}초`, c: 'var(--alarm)', live: false};
+  return {text: MOD_STATE_KO[s.state] || s.state, c: MOD_C[s.state] || 'var(--muted)', live: true};
 }
 const seen = {};
+let last = null;
 function draw(d) {
+  last = d;
   const J = d.jobs || {}, jobs = J.jobs || [], M = d.modules || {};
   jobs.forEach(j => { if (j.status !== 'running' && j.status !== 'queued' && !seen[j.id + j.status]) seen[j.id + j.status] = Date.now(); j._seen = seen[j.id + j.status] || Date.now(); });
   drawHalf('left', jobs, J.current);
   drawHalf('right', jobs, J.current);
-  for (const m of ['mobile', 'assembly', 'openarm']) pill(m, MOD_KO[m], M[m] && M[m].age_s < 5 ? M[m].state : null);
-  pill('db', 'DB', d.db ? 'idle' : null, '');
-  $('#p-db').textContent = d.db ? 'DB 기록 중' : 'DB 꺼짐';
+  for (const m of ['mobile', 'assembly', 'openarm']) { const st = modState(M[m]); pill(m, `${MOD_KO[m]} ${st.text}`, st.c); }
+  pill('db', d.db ? 'DB 기록 중' : 'DB 꺼짐', d.db ? 'var(--muted)' : 'var(--warn)');
+  const fake = Object.values(M).some(s => s && /가짜/.test(s.message || ''));
+  pill('mode', fake ? '시험 모드 (가짜 모듈)' : '실물 모드', fake ? 'var(--warn)' : 'var(--muted)');
   const slots = J.slots || [], at = J.mobile_at || '';
   const tr = d.assembly_tray;
   const dots = (a) => (a || []).map(v => `<i class="${v ? 'f' : ''}"></i>`).join('');
   const AT_KO = {openarm: '오픈암 앞 (홈)', assembly: '조립 셀 앞', workspace: '작업장', person: '사람 앞'};
   const html = ['mobile', 'assembly', 'openarm'].map(m => {
-    const s = M[m];
-    const state = s && s.age_s < 5 ? s.state : null;
+    const s = M[m], st = modState(s);
     let more = '';
     if (m === 'mobile') {
       const slot = (i, nm) => `<span class="slot ${slots[i] ? 'full' : ''}">${nm} <b>${slots[i] ? esc(ko(slots[i])) : '비어 있음'}</b></span>`;
       more = `<div class="more">${at ? esc(AT_KO[at] || at) : '위치 모름'} ${slot(0, '주슬롯')} ${slot(1, '보조슬롯')}</div>`;
     }
-    if (m === 'assembly' && tr) {
+    if (m === 'assembly' && tr && st.live) {
       more = `<div class="more tray">완성품 <span class="dots">${dots(tr.product)}</span> 소켓 <span class="dots">${dots(tr.socket)}</span> 플러그 <span class="dots">${dots(tr.plug)}</span></div>`;
     }
-    const msg = s ? (s.message || '') + (s.task_id ? ` [${s.task_id}]` : '') : '상태가 안 옴';
-    return `<div class="mod"><span class="nm">${MOD_KO[m]}</span><span class="pill" style="--c:${state ? MOD_C[state] : 'var(--line2)'}">${state ? MOD_STATE_KO[state] || state : '연결 안 됨'}</span>
+    // 끊긴 모듈은 마지막 메시지 대신 끊긴 시간을 보여 줌 (옛 값을 지금 값처럼 보이지 않게)
+    const msg = !s ? '상태가 온 적 없음' : !st.live ? '마지막 상태를 믿을 수 없음' :
+      koText((s.message || '').replace(/\s*\(가짜\)/, '')) + (s.age_s >= 1.5 ? ` (${s.age_s.toFixed(0)}초 전)` : '');
+    return `<div class="mod" style="${st.live || !s ? '' : 'opacity:.6'}"><span class="nm">${MOD_KO[m]}</span><span class="pill" style="--c:${st.c}">${st.text}</span>
       <span class="sm" title="${esc(msg)}">${esc(msg)}</span>${more}</div>`;
   }).join('');
   if ($('#mods')._h !== html) { $('#mods').innerHTML = html; $('#mods')._h = html; }
-  $('#qn').textContent = (J.queue || []).length ? `기다림 ${J.queue.length}` : '';
-  const jh = jobs.slice().reverse().map(j => `<div class="jrow"><span class="id">${esc(j.id)}</span><span class="ttl" title="${esc(j.text)}">${esc(koLabel(j.title))}${j.message ? ` <span style="color:var(--muted)">${esc(j.message)}</span>` : ''}</span><span class="badge ${j.status}">${JOB_KO[j.status] || j.status}</span></div>`).join('') || '<div class="empty">아직 작업 없음</div>';
+  $('#qn').textContent = (J.queue || []).length ? `순서 대기 ${J.queue.length}` : '';
+  const jh = jobs.slice().reverse().map(j => `<div class="jrow"><span class="id">${esc(j.id)}</span><span class="ttl" title="${esc(j.text)}">${esc(koText(j.title))}${j.message ? ` <span style="color:var(--muted)">${esc(koText(j.message))}</span>` : ''}</span><span class="badge ${j.status}">${JOB_KO[j.status] || j.status}</span></div>`).join('') || '<div class="empty">아직 작업 없음</div>';
   if ($('#jobs')._h !== jh) { $('#jobs').innerHTML = jh; $('#jobs')._h = jh; }
   const lg = $('#log'), atBottom = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 4;
-  const lh = (d.log || []).map(l => `<div class="r ${/실패|failed|오류|거절|응답 없음|시간 초과/.test(l) ? 'bad' : /succeeded|✓/.test(l) ? 'ok' : ''}" title="${esc(l)}">${esc(l)}</div>`).join('');
+  const lh = (d.log || []).map(l => `<div class="r ${/작업 \S+ failed|오류|응답 없음|시간 초과/.test(l) ? 'bad' : ''}" title="${esc(l)}">${esc(l)}</div>`).join('');
   if (lg._h !== lh) { lg.innerHTML = lh; lg._h = lh; if (atBottom) lg.scrollTop = lg.scrollHeight; }
+  checkResult(d);
 }
+
+/* ---------- 받기 + 신선도: 3 초 넘게 못 받으면 화면을 흐리게 하고 명령 버튼(멈춰 빼고)을 막음 ---------- */
+let lastOk = 0;
 async function poll() {
   try {
     const r = await fetch('/api/state', {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    $('#p-conn').style.setProperty('--c', 'var(--ok)'); $('#p-conn').textContent = '서버 연결';
+    lastOk = Date.now();
     draw(d);
-  } catch (e) {
-    $('#p-conn').style.setProperty('--c', 'var(--alarm)'); $('#p-conn').textContent = '서버 끊김';
-  }
-  $('#clock').textContent = new Date().toLocaleTimeString('ko-KR', {hour12: false});
+    $('#clock').textContent = '받은 시각 ' + new Date(lastOk).toLocaleTimeString('ko-KR', {hour12: false});
+  } catch (e) { /* 아래 fresh() 가 끊김을 표시 */ }
   setTimeout(poll, 300);
 }
+function fresh() {
+  const staleS = lastOk ? Math.floor((Date.now() - lastOk) / 1000) : 99;
+  const stale = staleS >= 3;
+  document.body.classList.toggle('stale', stale);
+  pill('conn', stale ? (lastOk ? `서버 끊김 ${staleS}초` : '서버 연결 안 됨') : '서버 연결', stale ? 'var(--alarm)' : 'var(--muted)');
+  document.querySelectorAll('.cmdbar [data-cmd]').forEach(b => { b.disabled = stale; });
+  if (stale) for (const m of ['mobile', 'assembly', 'openarm']) pill(m, `${MOD_KO[m]} 확인 불가`, 'var(--line2)');
+  drawAlarms(alarmsOf(stale ? null : last, stale ? staleS : 0));
+  if (last && !stale) { drawHalf('left', (last.jobs || {}).jobs || [], (last.jobs || {}).current); drawHalf('right', (last.jobs || {}).jobs || [], (last.jobs || {}).current); }
+}
+setInterval(fresh, 500);
 poll();
 
 /* ===================== DB 관리 ===================== */
@@ -486,10 +640,10 @@ async function dbLoad() {
     DB.total = +d.total || 0;
     const C = {
       jobs: [['job_id', '작업', null, 'm'], ['created_at', '받은 때', fmtT, 'm'], ['title', '내용', v => esc(koLabel(v))], ['status', '상태', badge], ['steps_done', '단계'],
-             ['duration_s', '걸린 s'], ['text', '말', null, 'w'], ['message', '이유', null, 'w']],
-      intents: [['created_at', '때', fmtT, 'm'], ['source', '출처'], ['action', '의도', null, 'm'], ['tool', '공구'], ['count', '개수'], ['area', '구역'], ['text', '말', null, 'w'], ['job_id', '작업', null, 'm']],
-      events: [['created_at', '때', fmtT, 'm'], ['module', '모듈'], ['task_id', 'task_id', null, 'm'], ['state', '상태', badge], ['stage', '단계'], ['message', '메시지', null, 'w']],
-      module_states: [['created_at', '때', fmtT, 'm'], ['module', '모듈'], ['state', '상태'], ['task_id', 'task_id', null, 'm'], ['message', '메시지', null, 'w']],
+             ['duration_s', '걸린 초'], ['text', '말', null, 'w'], ['message', '이유', v => esc(koText(v)), 'w']],
+      intents: [['created_at', '때', fmtT, 'm'], ['source', '출처', v => esc(SRC_KO[v] || v)], ['action', '알아들은 뜻', v => esc(ACTION_KO[v] || v)], ['tool', '공구', v => esc(v ? ko(v) : '')], ['count', '개수'], ['area', '구역', v => esc(PLACE_KO[v] || v || '')], ['text', '말', null, 'w'], ['job_id', '작업', null, 'm']],
+      events: [['created_at', '때', fmtT, 'm'], ['module', '모듈', v => MOD_KO[v] || esc(v)], ['task_id', '명령 번호', null, 'm'], ['state', '상태', badge], ['stage', '단계', v => esc(koText(v))], ['message', '메시지', v => esc(koText(v)), 'w']],
+      module_states: [['created_at', '때', fmtT, 'm'], ['module', '모듈', v => MOD_KO[v] || esc(v)], ['state', '상태', v => esc(MOD_STATE_KO[v] || v)], ['task_id', '명령 번호', null, 'm'], ['message', '메시지', v => esc(koText(v)), 'w']],
       mobile_slots: [['created_at', '때', fmtT, 'm'], ['main_slot', '주슬롯', v => esc(v ? ko(v) : '-')], ['aux_slot', '보조슬롯', v => esc(v ? ko(v) : '-')], ['known', '출처', v => v ? '카메라' : '장부']],
     }[DB.t];
     let h = table(C, d.rows, DB.t === 'jobs' ? {check: true, click: true, key: 'job_id', selId: DB.detail} : {});
@@ -512,13 +666,13 @@ async function showDetail(id) {
   const j = d.job || {};
   const ev = {};
   (d.events || []).forEach(e => (ev[e.task_id] = ev[e.task_id] || []).push(e));
-  el.innerHTML = `<h4>${esc(j.job_id)} · ${esc(j.title)} ${badge(j.status)} <button style="float:right;height:26px" id="d-close">닫기</button></h4>
+  el.innerHTML = `<h4>${esc(j.job_id)} ${esc(koText(j.title))} ${badge(j.status)} <button style="float:right;height:32px" id="d-close">닫기</button></h4>
     <div class="kv" style="grid-template-columns:auto 1fr"><span>말</span><b style="text-align:left;font-family:inherit">${esc(j.text)}</b>
-    <span>받은 때</span><b style="text-align:left">${esc(j.created_at)}</b><span>걸린 시간</span><b style="text-align:left">${esc(j.duration_s ?? '-')} s</b>
-    ${j.message ? `<span>이유</span><b style="text-align:left;font-family:inherit;color:var(--alarm)">${esc(j.message)}</b>` : ''}</div>
-    <h4>계획 (${j.steps_done} 단계 끝)</h4><div style="color:var(--muted);line-height:1.6">${esc(j.plan).replaceAll(' → ', ' <b>→</b> ')}</div>
-    <h4>모듈 명령 · 이벤트</h4><div class="tl">${(d.commands || []).map(c => `<div><span class="tm">${fmtT(c.sent_at)}</span><b>${MOD_KO[c.module] || c.module}</b> ${esc(c.type)}${c.tool ? ' ' + esc(ko(c.tool)) : ''}${c.area ? ' → ' + esc(c.area) : ''} ${c.final_state ? badge(c.final_state) : ''} ${c.tries > 1 ? `<span class="badge">다시 ${c.tries - 1}</span>` : ''}
-      ${(ev[c.task_id] || []).filter(e => e.state !== 'accepted').map(e => `<div style="margin:2px 0 0 14px;color:var(--muted)"><span class="tm">${fmtT(e.created_at)}</span>${esc(e.state)}${e.stage ? ' · ' + esc(e.stage) : ''}${e.message ? ' · ' + esc(e.message) : ''}</div>`).join('')}</div>`).join('') || '<div>명령 없음</div>'}</div>`;
+    <span>받은 때</span><b style="text-align:left">${esc(j.created_at)}</b><span>걸린 시간</span><b style="text-align:left">${esc(j.duration_s ?? '-')}초</b>
+    ${j.message ? (() => { const w = explain(j.message); return `<span>원인</span><b style="text-align:left;font-family:inherit;color:var(--alarm)">${esc(w.cause)}</b><span>할 일</span><b style="text-align:left;font-family:inherit">${esc(w.todo)}</b><span>메시지</span><b style="text-align:left;font-family:inherit;font-weight:500">${esc(koText(j.message))}</b>`; })() : ''}</div>
+    <h4>계획 (${j.steps_done} 단계 끝)</h4><div style="color:var(--muted);line-height:1.6">${esc(koText(j.plan)).replaceAll(' → ', ' <b>→</b> ')}</div>
+    <h4>모듈 명령과 응답</h4><div class="tl">${(d.commands || []).map(c => `<div><span class="tm">${fmtT(c.sent_at)}</span><b>${MOD_KO[c.module] || c.module}</b> ${esc(TYPE_KO[c.type] || c.type)}${c.tool ? ' ' + esc(ko(c.tool)) : ''}${c.area ? ' → ' + esc(PLACE_KO[c.area] || c.area) : ''} ${c.final_state ? badge(c.final_state) : ''} ${c.tries > 1 ? `<span class="badge">다시 ${c.tries - 1}</span>` : ''}
+      ${(ev[c.task_id] || []).filter(e => e.state !== 'accepted').map(e => `<div style="margin:2px 0 0 14px;color:var(--muted)"><span class="tm">${fmtT(e.created_at)}</span>${esc(JOB_KO[e.state] || e.state)}${e.stage ? ', ' + esc(koText(e.stage)) : ''}${e.message ? ', ' + esc(koText(e.message)) : ''}</div>`).join('')}</div>`).join('') || '<div>명령 없음</div>'}</div>`;
   $('#d-close').onclick = () => { DB.detail = null; dbLoad(); };
 }
 $('#a-del').onclick = async () => {
