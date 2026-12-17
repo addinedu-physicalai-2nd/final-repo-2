@@ -36,6 +36,7 @@ FleetLinkManager::FleetLinkManager(rclcpp::Node & node, const std::vector<std::s
   clock_(std::move(clock))
 {
   const auto latched = rclcpp::QoS(1).reliable().transient_local();
+  say_pub_ = node_.create_publisher<std_msgs::msg::String>("/robot/say", rclcpp::QoS(10).reliable());
   for (const auto & m : modules) {
     cmd_pub_[m] = node_.create_publisher<TaskCommand>("/" + m + "/task/command", rclcpp::QoS(20).reliable());
     subs_.push_back(node_.create_subscription<TaskEvent>("/" + m + "/task/event", rclcpp::QoS(50).reliable(),
@@ -66,6 +67,13 @@ FleetLinkManager::FleetLinkManager(rclcpp::Node & node, const std::vector<std::s
         tray_ = t;
         have_tray_ = true;
       }));
+}
+
+void FleetLinkManager::say(const std::string & text)
+{
+  std_msgs::msg::String m;
+  m.data = text;
+  say_pub_->publish(m);
 }
 
 void FleetLinkManager::send(const Cmd & c)

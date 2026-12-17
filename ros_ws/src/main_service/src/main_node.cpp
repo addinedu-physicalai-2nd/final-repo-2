@@ -99,6 +99,7 @@ public:
           fleet_->send(c);
         }, log);
     jm_->set_on_job([this](const Job & j) {db_->record_job(j);});
+    jm_->set_say([this](const std::string & t) {fleet_->say(t);});
     fleet_ = std::make_unique<FleetLinkManager>(*this, modules,
         [this](const Event & e) {
           db_->record_event(e);

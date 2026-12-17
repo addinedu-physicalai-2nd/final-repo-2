@@ -167,6 +167,14 @@ std::string JobManager::submit(const Intent & in, double now)
       send_(c);
       return c.task_id;
     }
+    if (a == "ask_load") {                           // "지금 모바일에 뭐 실려 있어" → 장부로 답 (모바일 스피커)
+      const std::string ans = load_answer();
+      log_("대답: " + ans);
+      if (say_) {
+        say_(ans);
+      }
+      return "";
+    }
     if (a == "fetch_product") {
       j.kind = "product";
       kind = "D";
@@ -188,15 +196,16 @@ std::string JobManager::submit(const Intent & in, double now)
       j.kind = "tool";
       kind = "TB";
       j.tool = in.tool;
-      j.dest = cfg_.tool_dest;                     // "망치 가져와" → 작업장. 사람에게는 그다음 '이리 와'
-      if (!in.area.empty()) {
+      j.dest = cfg_.tool_dest;                     // "" = 사람에게 와서 주슬롯 공구를 들어 줌 (fetch_tool)
+      if (!in.area.empty()) {                      // "망치 작업장으로 가져와" → 그 구역까지만 (그 뒤 '이리 와'는 따로)
         if (std::find(cfg_.go_areas.begin(), cfg_.go_areas.end(), in.area) != cfg_.go_areas.end()) {
           j.dest = in.area;
         } else {
-          log_("공구를 가져갈 수 없는 구역이라 " + cfg_.tool_dest + " 로 (area \"" + in.area + "\")");
+          log_("공구를 가져갈 수 없는 구역이라 무시하고 " + (cfg_.tool_dest.empty() ? std::string("사람에게") : cfg_.tool_dest + " 로") +
+            " (area \"" + in.area + "\")");
         }
       }
-      j.title = in.tool + " 가져오기";
+      j.title = in.tool + (j.dest.empty() ? " 가져오기" : " " + j.dest + " 로");
     } else if (a == "return") {                    // "망치 반납해" (공구를 안 말하면 실린 것)
       j.kind = "return";
       kind = "TR";
@@ -293,6 +302,53 @@ void JobManager::add_return(Job & j, const std::string & tool, int slot, bool & 
   j.plan.push_back(line("hang", "오픈암: " + tool + " 보조슬롯에서 집어 걸기", {h}, tool));
 }
 
+std::string JobManager::load_answer() const
+{
+  static const std::map<std::string, std::string> ko = {
+    {"driver", "드라이버"}, {"hammer", "망치"}, {"axe", "도끼"}, {"wrench", "스패너"}, {"?", "무슨 공구인지 모르는 것"}};
+  auto name = [&](const std::string & t) {
+      const auto it = ko.find(t);
+      return it == ko.end() ? t : it->second;
+    };
+  std::vector<std::string> parts;
+  static const char * where[] = {"가운데 칸에 ", "바깥 칸에 "};
+  for (size_t i = 0; i < slot_tool_.size() && i < 2; ++i) {
+    if (!slot_tool_[i].empty()) {
+      parts.push_back(where[i] + name(slot_tool_[i]));
+    }
+  }
+  if (parts.empty()) {
+    return "지금은 아무 공구도 안 실려 있어요";
+  }
+  std::string s = parts[0];
+  if (parts.size() > 1) {
+    s += ", " + parts[1];
+  }
+  // 받침 있으면 '이', 없으면 '가' (마지막 글자: 한글 3바이트 UTF-8)
+  bool batchim = false;
+  if (s.size() >= 3) {
+    const auto * u = reinterpret_cast<const unsigned char *>(s.data() + s.size() - 3);
+    const int cp = ((u[0] & 0x0F) << 12) | ((u[1] & 0x3F) << 6) | (u[2] & 0x3F);
+    batchim = cp >= 0xAC00 && cp <= 0xD7A3 && (cp - 0xAC00) % 28 != 0;
+  }
+  return s + (batchim ? "이" : "가") + " 실려 있어요";
+}
+
+Cmd JobManager::to_dest(const Job & j) const
+{
+  if (j.dest.empty()) {
+    return tmpl("mobile", "come_to_person");
+  }
+  Cmd g = tmpl("mobile", "go_area");
+  g.area = j.dest;
+  return g;
+}
+
+std::string JobManager::dest_label(const Job & j) const
+{
+  return j.dest.empty() ? std::string("모바일: 사람에게") : "모바일: " + j.dest + " 로";
+}
+
 bool JobManager::build_plan(Job & j, double now)
 {
   j.plan.clear();
@@ -361,14 +417,17 @@ bool JobManager::build_plan(Job & j, double now)
       t.slot = 1;
       j.plan.push_back(line("take", "모바일: 트레이에서 " + j.tool + " 집어 주슬롯", {t}, j.tool));
       j.slot = 1;
-      Cmd g = tmpl("mobile", "go_area");
-      g.area = j.dest;
-      j.plan.push_back(line("tray_home", "오픈암: 트레이 받침대로 ∥ 모바일: " + j.dest + " 로",
-        {tmpl("openarm", "tray_home"), g}));
-    } else {
-      Cmd g = tmpl("mobile", "go_area");
-      g.area = j.dest;
-      j.plan.push_back(line("go_dest", "모바일: " + j.dest + " 로", {g}));
+      std::vector<Cmd> home = {tmpl("openarm", "tray_home")};
+      home.push_back(to_dest(j));
+      j.plan.push_back(line("tray_home", "오픈암: 트레이 받침대로 ∥ " + dest_label(j), home));
+    } else if (!(j.dest.empty() ? mobile_at_ == kPerson : mobile_at_ == j.dest)) {
+      j.plan.push_back(line(j.dest.empty() ? "come" : "go_dest", dest_label(j), {to_dest(j)}));
+    }
+    if (j.dest.empty()) {                                        // 사람 앞에서 OMX 가 주슬롯 공구를 들어 줌
+      Cmd h = tmpl("mobile", "fetch_tool");
+      h.tool = j.tool;
+      h.slot = j.slot;
+      j.plan.push_back(line("hand", "모바일: " + j.tool + " 들어 주기", {h}, j.tool));
     }
     return true;
   }
@@ -467,7 +526,7 @@ void JobManager::step_done(Job & j, PlanStep & p)
     if (c.module_id == "mobile" && c.type == "go_area") {
       mobile_at_ = c.area;
     } else if (c.module_id == "mobile" && c.type == "come_to_person") {
-      mobile_at_.clear();
+      mobile_at_ = kPerson;
     }
   }
   if (p.key == "move_aux") {
@@ -477,6 +536,8 @@ void JobManager::step_done(Job & j, PlanStep & p)
     set(2, "");
   } else if (p.key == "take") {
     set(1, p.tool);
+  } else if (p.key == "hand") {                      // 사람이 받아 감 → 그 칸 비움
+    set(j.slot, "");
   } else if (p.key == "store_tool") {                // 사람이 공구를 칸에 넣음 → 장부 갱신
     if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size())) {
       set(j.slot, j.tool.empty() ? "?" : j.tool);   // "?" = 뭔가 있음 (공구 모름) → 빈 칸으로 안 씀
@@ -485,7 +546,7 @@ void JobManager::step_done(Job & j, PlanStep & p)
       log_("  장부: " + j.tool + " 을 넣은 칸을 모름 (/mobile/slots 로 맞춰짐)");
     }
   }
-  if (p.key == "move_aux" || p.key == "hang" || p.key == "take") {
+  if (p.key == "move_aux" || p.key == "hang" || p.key == "take" || p.key == "hand") {
     log_("  장부: 주슬롯 " + (slot_tool_.empty() || slot_tool_[0].empty() ? std::string("-") : slot_tool_[0]) +
       ", 보조슬롯 " + (slot_tool_.size() < 2 || slot_tool_[1].empty() ? std::string("-") : slot_tool_[1]));
   }

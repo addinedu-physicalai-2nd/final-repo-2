@@ -11,7 +11,7 @@ from .schema import INTENT_SCHEMA
 
 SYSTEM_PROMPT = """너는 공장 보조 로봇의 음성 명령 해석기다. 사람이 한 말(음성 받아쓰기 결과)을 아래 JSON 하나로만 바꾼다. 설명 글 없이 JSON 만.
 입력 맨 앞의 [대상: ...] 은 호출어로 정해진 로봇이다. 그 로봇이 할 수 있는 action 만 고르고, 못 하는 명령이면 unknown.
-- 모바일 로봇: stop fetch fetch_product store support done home come go
+- 모바일 로봇: stop fetch fetch_product store support done home come go return ask_load
 - 조립 셀: stop assemble cancel
 - 오픈암: stop
 {"action": ..., "tool": ..., "slot": ..., "area": ..., "count": ...}
@@ -28,6 +28,8 @@ action:
 - home: 팔 제자리로 ("제자리로 가" "원위치" "홈으로 가" "돌아가"). 제자리·홈·원위치는 장소가 아니라 home (go 아님)
 - come: 사람에게 오기 ("이리 와" "여기로 와줘"). 공구 이름이 있으면 come 이 아니라 fetch
 - go: 작업장으로 이동 ("작업장으로 와" "작업장으로 가"). area 는 "workspace" 하나뿐. 다른 장소면 unknown
+- return: 모바일에 실린 공구를 오픈암 쪽에 반납 ("도끼 반납해" "망치 돌려줘"). tool = 말한 공구, 말하지 않았으면 null
+- ask_load: 모바일에 지금 무슨 공구가 실려 있는지 묻기 ("지금 모바일에 뭐 실려 있어" "뭐 싣고 있어")
 - assemble: 조립 셀이 완성품 만들기 ("조립 시작" "하나 만들어" "세 개 조립해"). count = 말한 개수, 개수를 말하지 않았으면 null
 - cancel: 조립 등 하던 작업 취소 ("조립 취소" "취소해")
 - unknown: 애매하거나 모르겠으면 무조건 unknown
@@ -49,6 +51,8 @@ EXAMPLES = [
     ('mobile', '멈춰 돌아가', {'action': 'stop'}),
     ('mobile', '드라이버 가져와줘', {'action': 'fetch', 'tool': 'driver'}),
     ('mobile', '망치가 좋아.', {'action': 'fetch', 'tool': 'hammer'}),
+    ('mobile', '도끼 반납해', {'action': 'return', 'tool': 'axe'}),
+    ('mobile', '지금 모바일에 뭐 실려 있어', {'action': 'ask_load'}),
     ('mobile', '좋아.', {'action': 'unknown'}),
     ('mobile', '이거 1번 칸에 넣어줘.', {'action': 'store', 'slot': 1}),
     ('mobile', '드라이버 넣어 줘', {'action': 'store', 'tool': 'driver'}),

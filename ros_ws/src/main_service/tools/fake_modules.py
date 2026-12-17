@@ -16,7 +16,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 TYPES = {
-    'mobile': {'go_area', 'come_to_person', 'store_tool', 'support_tray', 'arm_home', 'confirm', 'take_tool', 'move_to_aux'},
+    'mobile': {'go_area', 'come_to_person', 'store_tool', 'support_tray', 'arm_home', 'confirm', 'take_tool', 'move_to_aux', 'fetch_tool'},
     'assembly': {'assemble', 'deliver'},
     'openarm': {'pick_tool', 'tray_home', 'hang_tool'},
 }
@@ -104,13 +104,15 @@ class FakeModules(Node):
                 return
             if c.type == 'take_tool':                  # OMX 가 트레이에서 집어 주슬롯
                 self.slots[0] = c.tool
+            if c.type == 'fetch_tool' and 0 < c.slot <= len(self.slots):   # 사람에게 들어 줌 → 칸 비움
+                self.slots[c.slot - 1] = ''
             if c.type == 'move_to_aux':                # 주슬롯 → 보조슬롯
                 self.slots[1], self.slots[0] = self.slots[0], ''
             if c.type == 'hang_tool':                  # 오픈암 오른팔이 보조슬롯에서 집어 감
                 self.slots[1] = ''
             if c.type == 'store_tool' and 0 < c.slot <= len(self.slots):   # 사람이 넣음 → 카메라 확인
                 self.slots[c.slot - 1] = c.tool or '?'
-            if c.type in ('take_tool', 'move_to_aux', 'hang_tool', 'store_tool'):
+            if c.type in ('take_tool', 'move_to_aux', 'hang_tool', 'store_tool', 'fetch_tool'):
                 self.publish_slots()
             self.event(m, c.task_id, TaskEvent.SUCCEEDED)
         t = self.create_timer(self.delay, done)

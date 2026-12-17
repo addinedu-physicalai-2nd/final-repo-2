@@ -7,7 +7,7 @@ main_service:
     assembly_area: assembly         # 모바일 go_area 의 area: 조립 셀 앞 도킹 (모바일 담당과 맞출 것)
     openarm_area: openarm           # 모바일 go_area 의 area: 오픈암 오른쪽 도킹 (트레이 넘겨받기·반납). 반납 뒤 모바일 홈
     go_areas: [workspace]           # 사람이 말로 부르는 구역 ("작업장으로 와"). assembly·openarm 은 main 이 작업 순서로만
-    tool_dest: workspace            # 공구 가져오기에서 구역을 안 말하면 가져갈 곳. 사람에게는 그다음 '이리 와'
+    tool_dest: ""                   # 공구 가져오기에서 구역을 안 말했을 때. "" = 사람에게 와서 주슬롯 공구를 들어 줌 (fetch_tool)
     resend_s: 1.0                   # ACCEPTED 가 없으면 같은 task_id 로 다시 보내는 간격
     resend_max: 5                   # 이만큼 보내도 ACCEPTED 가 없으면 작업 실패
     max_count: 10
@@ -27,6 +27,7 @@ main_service:
       tray_home: 60.0               # 오픈암: 트레이를 받침대로
       hang_tool: 180.0              # 오픈암: 오른팔이 모바일 보조슬롯에서 집어 타공판에 걸기
       take_tool: 120.0              # 모바일: OMX 가 트레이에서 집어 주슬롯
+      fetch_tool: 120.0             # 모바일: 사람 앞에서 주슬롯 공구를 들어 줌
       move_to_aux: 90.0             # 모바일: OMX 가 주슬롯 → 보조슬롯
       default: 120.0
     module_silence_s: 5.0           # 지금 단계 모듈의 ModuleState(1 s 주기)가 이만큼 안 오면 실패. 0 = 안 봄

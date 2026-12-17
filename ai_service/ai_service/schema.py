@@ -51,7 +51,7 @@ def validate(it, text, module=None):
         area = area if area == rules.find_dest(rules.norm(text)) else None
     if module and not rules.allowed(module, a):
         return rules.intent('unknown')
-    keep = {'fetch': ('tool',), 'store': ('tool', 'slot'), 'go': ('area',), 'assemble': ('count',),
+    keep = {'fetch': ('tool',), 'return': ('tool',), 'store': ('tool', 'slot'), 'go': ('area',), 'assemble': ('count',),
             'fetch_product': ('count', 'area')}.get(a, ())
     out = rules.intent(a)
     for k, v in (('tool', tool), ('slot', slot), ('area', area), ('count', count)):

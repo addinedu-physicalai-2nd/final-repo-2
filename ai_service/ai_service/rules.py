@@ -37,15 +37,17 @@ MAX_COUNT = 10
 
 # 모바일: "부품 두 개 가져와" → 조립 셀 완성품을 실어 와서 사람에게 (main_service: 조립 셀 도킹 → 적재 → 사람에게)
 #       "부품 세 개 작업장으로 갖다줘" → 마지막에 사람 대신 작업장(area workspace)으로
+RETURN_WORDS = ('반납', '돌려줘', '돌려보내', '갖다걸어', '걸어놔', '걸어줘')   # 오픈암 타공판에 다시 걸기 (공구 없으면 실린 것)
+ASK_LOAD_WORDS = ('실려있', '실렸', '뭐실었', '뭐싣고', '뭐들고있', '뭐가있어', '뭐있어', '뭐가실', '뭐실')   # "지금 모바일에 뭐 실려 있어"
 PRODUCT_WORDS = ('부품', '완성품', '조립품', '제품', '결합품')
 
 ACTIONS = ('stop', 'fetch', 'fetch_product', 'store', 'support', 'done', 'home', 'come', 'go', 'assemble', 'cancel',
-           'unknown')
+           'return', 'ask_load', 'unknown')
 
 # 로봇(모듈)마다 받는 명령. 호출어로 정해진 로봇이 못 하는 명령이면 unknown (다른 로봇에게 잘못 가지 않게)
 # openarm 명령은 오픈암 담당이 채움 (VOICE_LLM_DESIGN 5-2)
 MODULE_ACTIONS = {
-    'mobile': ('stop', 'fetch', 'fetch_product', 'store', 'support', 'done', 'home', 'come', 'go'),
+    'mobile': ('stop', 'fetch', 'fetch_product', 'store', 'support', 'done', 'home', 'come', 'go', 'return', 'ask_load'),
     'assembly': ('stop', 'assemble', 'cancel'),
     'openarm': ('stop',),
 }
@@ -114,6 +116,10 @@ def parse(text):
     if any(w in t for w in HOME_WORDS):
         return intent('home')
     tool = find_tool(t)
+    if any(w in t for w in RETURN_WORDS):          # '돌려놔'(store) 보다 먼저. '반납해' = 실린 공구
+        return intent('return', tool=tool)
+    if any(w in t for w in ASK_LOAD_WORDS):        # 질문: main 이 장부로 답해 모바일 스피커로
+        return intent('ask_load')
     if any(w in t for w in STORE_WORDS):
         slot = find_slot(t)
         if slot or tool:

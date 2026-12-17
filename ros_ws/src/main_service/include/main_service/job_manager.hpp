@@ -14,7 +14,8 @@
 //                                         → openarm hang_tool(X, 칸 2)
 //      openarm pick_tool(Y) ∥ mobile go_area(openarm)   (왼팔 → 오른팔 트레이 → 트레이를 오른쪽으로 빼고 대기)
 //      → mobile take_tool(Y, 칸 1)                      (OMX 가 트레이에서 집어 주슬롯)
-//      → openarm tray_home ∥ mobile go_area(dest)       (dest: 말한 구역, 없으면 tool_dest = 작업장)
+//      → openarm tray_home ∥ mobile come_to_person       (구역을 말했으면 go_area(그 구역) 으로 끝)
+//      → mobile fetch_tool(Y, 칸 1)                     (사람 앞에서 OMX 가 주슬롯 공구를 들어 줌)
 //   return  (반납 X):   위 반납 부분만. 끝나면 모바일은 오픈암 앞(홈)에 있음
 //   simple  (한 단계): store_tool · support_tray · arm_home · come_to_person · go_area · (조립) assemble
 //   바로 보냄 (큐 안 거침): done → mobile confirm (받쳐 주기 같은 하던 일을 끝내는 말이라 기다리면 안 됨)
@@ -63,7 +64,7 @@ struct JobConfig
   std::vector<std::string> go_areas = {"workspace"};   // 사람이 말로 부르는 구역 ("작업장으로 와"). assembly·openarm 은 main 이 작업 순서로만
   double resend_s = 1.0;                    // ACCEPTED 가 안 오면 같은 task_id 로 다시 보내는 간격
   int resend_max = 5;                       // 이만큼 보내도 ACCEPTED 가 없으면 작업 실패 (모듈 꺼짐)
-  std::string tool_dest = "workspace";      // 공구 가져오기에서 구역을 안 말했을 때 가져갈 곳 (그 뒤 '이리 와'는 따로)
+  std::string tool_dest = "";               // 공구 가져오기에서 구역을 안 말했을 때. "" = 사람에게 와서 들어 줌 (fetch_tool)
   int max_count = 10;
   int n_slots = 2;                          // 모바일 공구 칸 수: 1 = 주슬롯, 2 = 보조슬롯 (MobileSlotState 를 받기 전 기본)
   std::vector<std::string> slots_init;      // 켤 때 모바일 칸 (예: {"driver", ""}). 비면 n_slots 개 빈 칸
@@ -72,7 +73,8 @@ struct JobConfig
   std::map<std::string, double> step_timeout_s = {   // type → 초. 0 = 제한 없음 (사람이 끝내는 일)
     {"go_area", 180.0}, {"come_to_person", 120.0}, {"store_tool", 120.0}, {"arm_home", 60.0},
     {"deliver", 180.0}, {"assemble", 0.0}, {"support_tray", 0.0},
-    {"pick_tool", 180.0}, {"tray_home", 60.0}, {"hang_tool", 180.0}, {"take_tool", 120.0}, {"move_to_aux", 90.0}};
+    {"pick_tool", 180.0}, {"tray_home", 60.0}, {"hang_tool", 180.0}, {"take_tool", 120.0}, {"move_to_aux", 90.0},
+    {"fetch_tool", 120.0}};
   double default_step_timeout_s = 120.0;    // 표에 없는 type
   double module_silence_s = 5.0;            // 지금 단계 모듈의 ModuleState 가 이만큼 안 오면 실패 (꺼짐·끊김). 0 = 안 봄
 };
@@ -133,7 +135,8 @@ class JobManager
 public:
   using Send = std::function<void (const Cmd &)>;
   using Log = std::function<void (const std::string &)>;
-  using OnJob = std::function<void (const Job &)>;   // 작업이 시작·끝날 때 (DBManager 기록용)
+  using OnJob = std::function<void (const Job &)>;
+  using Say = std::function<void (const std::string &)>;   // 모바일 스피커로 말하기 (/robot/say)   // 작업이 시작·끝날 때 (DBManager 기록용)
 
   JobManager(JobConfig cfg, Send send, Log log);
 
@@ -146,6 +149,7 @@ public:
   void tick(double now);                    // 다시 보내기·기다림 시간 확인 (주기적으로)
 
   void set_on_job(OnJob f) {on_job_ = std::move(f);}
+  void set_say(Say f) {say_ = std::move(f);}
 
   std::string to_json() const;              // 관제·디버그용 상태
   // 명령 종류(D, A, TB …)의 마지막 작업 번호를 정함 (나중에 DB 에 남긴 번호에서 이어 매길 때). 다음은 last + 1
@@ -154,13 +158,17 @@ public:
   const Job * job(const std::string & id) const;
   size_t queued() const { return queue_.size(); }
   const std::vector<std::string> & slots() const { return slot_tool_; }
-  const std::string & mobile_at() const { return mobile_at_; }   // 모바일이 마지막으로 도착한 구역 ("" = 모름·사람 곁)
+  static constexpr const char * kPerson = "person";
+  const std::string & mobile_at() const { return mobile_at_; }   // 모바일이 마지막으로 도착한 구역 ("person" = 사람 앞, "" = 모름)
   void set_mobile_at(const std::string & area) {mobile_at_ = area;}
 
 private:
   void start_next(double now);
   void advance(Job & j, double now);        // 지금 phase 줄의 명령들 보내기 (없으면 끝)
   void send_run(Job & j, StepRun & r, double now);
+  Cmd to_dest(const Job & j) const;
+  std::string load_answer() const;
+  std::string dest_label(const Job & j) const;
   bool build_plan(Job & j, double now);     // false = 시작 못 함 (이유는 finish 로)
   void add_return(Job & j, const std::string & tool, int slot, bool & docked);
   void step_done(Job & j, PlanStep & p);    // 줄이 끝났을 때 장부·위치 고치기
@@ -177,6 +185,7 @@ private:
 
   JobConfig cfg_;
   Send send_;
+  Say say_;
   Log log_;
   OnJob on_job_;
   std::map<std::string, Job> jobs_;

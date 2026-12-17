@@ -15,6 +15,7 @@
 #include <factory_interfaces/msg/task_command.hpp>
 #include <factory_interfaces/msg/task_event.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/string.hpp>
 
 #include <functional>
 #include <map>
@@ -38,6 +39,7 @@ public:
     OnEvent on_event, OnState on_state, OnSlots on_slots, Log log, Clock clock);
 
   void send(const Cmd & c);                       // JobManager 의 send 콜백
+  void say(const std::string & text);             // /robot/say → (브리지 50→53) 모바일 tts_node 스피커
   std::string modules_json(double now) const;     // {"mobile":{state,task_id,...}|null, ...}
   std::string tray_json() const;                  // 조립 트레이 or null
   int product_count() const {return product_count_;}
@@ -50,6 +52,7 @@ private:
   Log log_;
   Clock clock_;
   std::map<std::string, rclcpp::Publisher<factory_interfaces::msg::TaskCommand>::SharedPtr> cmd_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr say_pub_;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subs_;
   std::map<std::string, factory_interfaces::msg::ModuleState> mod_state_;
   std::map<std::string, double> mod_seen_;

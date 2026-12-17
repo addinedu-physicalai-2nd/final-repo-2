@@ -9,6 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(factory_interfaces REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(Threads REQUIRED)
@@ -40,7 +41,7 @@ add_executable(main_node
   src/client_link_manager.cpp
   src/fleet_link_manager.cpp)
 target_link_libraries(main_node job_manager Threads::Threads)
-ament_target_dependencies(main_node rclcpp factory_interfaces ament_index_cpp)
+ament_target_dependencies(main_node rclcpp std_msgs factory_interfaces ament_index_cpp)
 # cpp-httplib (MIT, 헤더 하나) 경고는 끔
 set_source_files_properties(src/client_link_manager.cpp PROPERTIES COMPILE_OPTIONS "-Wno-pedantic")
 

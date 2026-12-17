@@ -201,8 +201,8 @@
         <button class="primary" data-cmd="product">작업장으로</button><button data-cmd="product-me">나에게</button></div>
       <div class="grp"><label>공구</label>
         <select id="c-tool"><option value="driver">드라이버</option><option value="hammer">망치</option><option value="axe">도끼</option><option value="wrench">렌치</option></select>
-        <button class="primary" data-cmd="fetch">가져오기</button><button data-cmd="return">반납</button></div>
-      <div class="grp"><label>모바일</label><button data-cmd="come">이리 와</button><button data-cmd="go">작업장으로</button><button data-cmd="home">팔 제자리</button><button data-cmd="done">됐어</button></div>
+        <button class="primary" data-cmd="fetch">가져와</button><button data-cmd="fetch-ws">작업장으로</button><button data-cmd="return">반납</button></div>
+      <div class="grp"><label>모바일</label><button data-cmd="come">이리 와</button><button data-cmd="go">작업장으로</button><button data-cmd="home">팔 제자리</button><button data-cmd="done">됐어</button><button data-cmd="ask">뭐 실렸어?</button></div>
       <span class="spacer"></span>
       <button class="stop" data-cmd="stop">멈춰</button>
     </div>
@@ -291,10 +291,10 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => {
   const m = {
     product: {action: 'fetch_product', count: n, area: 'workspace', text: `부품 ${n}개 작업장으로`},
     'product-me': {action: 'fetch_product', count: n, text: `부품 ${n}개 가져와`},
-    fetch: {action: 'fetch', tool: t, text: `${ko(t)} 가져와`},
+    fetch: {action: 'fetch', tool: t, text: `${ko(t)} 가져와`}, 'fetch-ws': {action: 'fetch', tool: t, area: 'workspace', text: `${ko(t)} 작업장으로 가져와`},
     'return': {action: 'return', tool: t, text: `${ko(t)} 반납해`},
     come: {action: 'come', text: '이리 와'}, go: {action: 'go', area: 'workspace', text: '작업장으로 가'},
-    home: {action: 'home', text: '제자리로'}, done: {action: 'done', text: '됐어'}, stop: {action: 'stop', text: '멈춰'},
+    home: {action: 'home', text: '제자리로'}, ask: {action: 'ask_load', text: '지금 모바일에 뭐 실려 있어'}, done: {action: 'done', text: '됐어'}, stop: {action: 'stop', text: '멈춰'},
   }[b.dataset.cmd];
   if (b.dataset.cmd === 'return' && !confirm(`${ko(t)} 반납: 모바일이 오픈암 앞으로 가서 걸어 둡니다`)) return;
   send(m);
@@ -308,7 +308,8 @@ const TPL = {
   right: [{label: '반납 (실린 공구가 있으면): 도킹 → 주슬롯이면 보조슬롯으로 → 오픈암이 걸기', modules: 'mobile,openarm', opt: 1},
           {label: '오픈암: 공구 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹', modules: 'openarm,mobile'},
           {label: '모바일: 트레이에서 집어 주슬롯', modules: 'mobile'},
-          {label: '오픈암: 트레이 받침대로 ∥ 모바일: 작업장으로', modules: 'openarm,mobile'}],
+          {label: '오픈암: 트레이 받침대로 ∥ 모바일: 사람에게 (구역을 말하면 그 구역)', modules: 'openarm,mobile'},
+          {label: '모바일: 주슬롯 공구 들어 주기 (사람에게일 때)', modules: 'mobile', opt: 1}],
 };
 const ST = ['대기', '진행 중', '끝', '실패', '취소'];
 const CLS = ['', 'run', 'done', 'bad', 'cxl'];
@@ -377,7 +378,7 @@ function draw(d) {
     const state = s && s.age_s < 5 ? s.state : null;
     let extra = '';
     if (m === 'mobile') {
-      extra = `<div class="sm">위치: ${at ? esc(at === 'openarm' ? '오픈암 앞 (홈)' : at === 'assembly' ? '조립 셀 앞' : at === 'workspace' ? '작업장' : at) : '모름'}</div>
+      extra = `<div class="sm">위치: ${at ? esc(at === 'openarm' ? '오픈암 앞 (홈)' : at === 'assembly' ? '조립 셀 앞' : at === 'workspace' ? '작업장' : at === 'person' ? '사람 앞' : at) : '모름'}</div>
         <div class="slots"><div class="slot main ${slots[0] ? 'full' : ''}">주슬롯 (가운데)<b>${slots[0] ? esc(ko(slots[0])) : '비어 있음'}</b></div>
         <div class="slot ${slots[1] ? 'full' : ''}">보조슬롯 (바깥)<b>${slots[1] ? esc(ko(slots[1])) : '비어 있음'}</b></div></div>`;
     }

@@ -359,9 +359,11 @@ TEST(JobManager, StoreUpdatesLedger)
   EXPECT_EQ(r.last().type, "store_tool");
   r.ok();
   EXPECT_EQ(r.jm.slots()[1], "driver");
-  r.jm.submit(say("fetch", "driver"), 1);          // 넣어 둔 걸 다시 달라 → 오픈암 안 거침
-  EXPECT_EQ(r.last().type, "go_area");
-  EXPECT_EQ(r.last().area, "workspace");
+  r.jm.submit(say("fetch", "driver"), 1);          // 넣어 둔 걸 다시 달라 → 오픈암 안 거침, 사람에게 와서 들어 줌
+  EXPECT_EQ(r.last().type, "come_to_person");
+  r.ok();
+  EXPECT_EQ(r.last().type, "fetch_tool");
+  EXPECT_EQ(r.last().slot, 2);
 }
 
 TEST(JobManager, FetchToolEmptyMobile)          // 빈 모바일: 오픈암 집기 ∥ 모바일 도킹 → OMX 가 주슬롯 → 트레이 원위치 ∥ 작업장
@@ -379,12 +381,68 @@ TEST(JobManager, FetchToolEmptyMobile)          // 빈 모바일: 오픈암 집�
   EXPECT_EQ(r.last().slot, 1);                     // 주슬롯
   r.ok();
   EXPECT_EQ(r.jm.slots()[0], "hammer");
+  EXPECT_EQ(r.types(2), "openarm tray_home, mobile come_to_person");   // 구역을 안 말하면 사람에게
+  r.ok_last(2);
+  EXPECT_EQ(r.types(1), "mobile fetch_tool");       // 사람 앞에서 주슬롯 공구를 들어 줌
+  EXPECT_EQ(r.last().tool, "hammer");
+  EXPECT_EQ(r.last().slot, 1);
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.mobile_at(), "person");
+  EXPECT_EQ(r.jm.slots()[0], "");                  // 사람이 받아 감
+  EXPECT_EQ(r.jm.job(id)->plan.size(), 4u);
+}
+
+TEST(JobManager, FetchToolToWorkspace)          // "망치 작업장으로 가져와": 작업장까지만, 들어 주기 없음
+{
+  Rig r;
+  Intent in = say("fetch", "hammer");
+  in.area = "workspace";
+  const std::string id = r.jm.submit(in, 0);
+  r.ok_last(2);
+  r.ok();
   EXPECT_EQ(r.types(2), "openarm tray_home, mobile go_area");
-  EXPECT_EQ(r.last().area, "workspace");           // 구역을 안 말하면 작업장
+  EXPECT_EQ(r.last().area, "workspace");
   r.ok_last(2);
   EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.slots()[0], "hammer");
   EXPECT_EQ(r.jm.mobile_at(), "workspace");
-  EXPECT_EQ(r.jm.job(id)->plan.size(), 3u);
+  r.jm.submit(say("come"), 1);                     // 그 상태에서 이리 와 = 사람에게 오기만
+  EXPECT_EQ(r.types(1), "mobile come_to_person");
+}
+
+TEST(JobManager, FetchToolLoadedComesAndHands)  // 실려 있고 구역 안 말함: 사람에게 와서 들어 줌, 이미 사람 앞이면 들어 주기만
+{
+  JobConfig cfg;
+  cfg.slots_init = {"hammer", ""};
+  Rig r(cfg);
+  r.jm.submit(say("fetch", "hammer"), 0);
+  EXPECT_EQ(r.types(1), "mobile come_to_person");
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile fetch_tool");
+  r.ok();
+  r.jm.on_slots({"driver", ""}, true, 1);
+  r.jm.submit(say("fetch", "driver"), 1);
+  EXPECT_EQ(r.types(1), "mobile fetch_tool");      // 이미 사람 앞
+}
+
+TEST(JobManager, AskLoadAnswersOnMobileSpeaker) // "지금 모바일에 뭐 실려 있어" → 큐 안 거치고 대답만
+{
+  JobConfig cfg;
+  cfg.slots_init = {"axe", ""};
+  Rig r(cfg);
+  std::vector<std::string> said;
+  r.jm.set_say([&](const std::string & t) {said.push_back(t);});
+  EXPECT_EQ(r.jm.submit(say("ask_load"), 0), "");
+  EXPECT_TRUE(r.sent.empty());
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_EQ(said[0], "가운데 칸에 도끼가 실려 있어요");
+  r.jm.on_slots({"", ""}, true, 1);
+  r.jm.submit(say("ask_load"), 1);
+  EXPECT_EQ(said[1], "지금은 아무 공구도 안 실려 있어요");
+  r.jm.on_slots({"hammer", "?"}, true, 2);
+  r.jm.submit(say("ask_load"), 2);
+  EXPECT_EQ(said[2], "가운데 칸에 망치, 바깥 칸에 무슨 공구인지 모르는 것이 실려 있어요");
 }
 
 TEST(JobManager, FetchToolReturnsOtherFirst)    // 도끼가 주슬롯에 있는데 망치: 도킹 → 보조로 옮김 → 오른팔이 걸기 → 망치 가져오기
@@ -410,9 +468,11 @@ TEST(JobManager, FetchToolReturnsOtherFirst)    // 도끼가 주슬롯에 있는
   r.ok();
   EXPECT_EQ(r.types(1), "mobile take_tool");
   r.ok();
-  r.ok_last(2);
-  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
   EXPECT_EQ(r.jm.slots()[0], "hammer");
+  r.ok_last(2);
+  EXPECT_EQ(r.types(1), "mobile fetch_tool");
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
 }
 
 TEST(JobManager, FetchToolAuxNeedsNoMove)       // 보조슬롯에 있는 공구는 옮기지 않고 바로 걸기

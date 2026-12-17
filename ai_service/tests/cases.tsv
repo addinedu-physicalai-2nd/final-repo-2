@@ -58,3 +58,9 @@ Pinky, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"dri
 정지	{"module": null}
 조립 멈춰	{"module": null}
 핑키야 그만	{"module": "mobile", "action": "stop"}
+핑키야 도끼 반납해	{"module": "mobile", "action": "return", "tool": "axe"}
+핑키야 반납해	{"module": "mobile", "action": "return"}
+핑키야 망치 돌려줘	{"module": "mobile", "action": "return", "tool": "hammer"}
+핑키야 지금 모바일에 뭐 실려있어	{"module": "mobile", "action": "ask_load"}
+핑키야 뭐 싣고 있어?	{"module": "mobile", "action": "ask_load"}
+핑키야 망치 가져와	{"module": "mobile", "action": "fetch", "tool": "hammer"}

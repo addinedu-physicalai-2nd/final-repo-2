@@ -28,9 +28,11 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 | 망치 가져와 | `fetch` (tool) | ① 다른 공구가 실려 있으면 먼저 **반납** (아래) |
 | | | ② openarm `pick_tool(tool)` ∥ mobile `go_area(openarm)` (이미 도킹돼 있으면 pick 만) |
 | | | ③ mobile `take_tool(tool, slot=1)` — 트레이에서 집어 주슬롯 |
-| | | ④ openarm `tray_home` ∥ mobile `go_area(workspace)` (말에 구역이 있으면 그 구역, 기본 `tool_dest`) |
-| | | 이미 그 공구가 실려 있으면 mobile `go_area(목적지)` 만 |
+| | | ④ openarm `tray_home` ∥ mobile `come_to_person` → ⑤ mobile `fetch_tool(tool, 1)` (사람 앞에서 주슬롯 공구를 들어 줌, 끝나면 칸 비움) |
+| 망치 작업장으로 가져와 | `fetch` (tool, area=workspace) | ①~③ 같음 → ④ openarm `tray_home` ∥ mobile `go_area(workspace)` 로 끝 (그다음 "이리 와" = 사람에게 오기만) |
+| | | 이미 그 공구가 실려 있으면 오픈암 안 거침: `come_to_person`(이미 사람 앞이면 생략) → `fetch_tool`, 구역을 말했으면 `go_area` 만 |
 | 도끼 반납해 | `return` (tool, 없으면 실린 것) | mobile `go_area(openarm)` (이미 거기면 생략) → 주슬롯이면 mobile `move_to_aux(tool, slot=2)` → openarm `hang_tool(tool, slot=2)` |
+| 지금 모바일에 뭐 실려 있어 | `ask_load` | **바로** 장부로 대답 → `/robot/say` (브리지 50→53) → 모바일 `tts_node` 스피커 ("가운데 칸에 도끼가 실려 있어요") |
 | 이리 와 | `come` | mobile `come_to_person` (작업장에서 "이리 와" = 사람에게) |
 | 1번 칸에 넣어줘 · 받쳐줘 · 제자리로 · 작업장으로 와 | `store` `support` `home` `go` | mobile 한 단계 (`store_tool` 은 빈 칸 중 주슬롯 먼저) |
 | 됐어 | `done` | mobile `confirm` **바로** (큐 안 거침) |
@@ -40,7 +42,7 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 - `ACCEPTED` 가 `resend_s` 안에 안 오면 그 명령만 **같은 task_id** 로 다시 보냄, `resend_max` 넘으면 "응답 없음" 실패 (응답 없는 모듈에는 cancel 안 보냄)
 - ACCEPTED 뒤 시간 제한 `step_timeout` (type 별 초, 0 = 없음) · 모듈 침묵 `module_silence_s` · ERROR 바로 실패 · PAUSED 동안은 시간 안 셈
 - **장부**: 시작값 `mobile_slots_init` → `/mobile/slots` 가 오면 그 값. 그 전에는 성공한 명령으로 맞춤:
-  `take_tool` 1=공구 · `move_to_aux` 1=빈칸 2=공구 · `hang_tool` 2=빈칸 · `store_tool` 그 칸=공구. 모바일 위치(`mobile_at`)는 `go_area` 성공 때 그 구역, `come_to_person` 뒤 모름
+  `take_tool` 1=공구 · `move_to_aux` 1=빈칸 2=공구 · `hang_tool` 2=빈칸 · `fetch_tool` 그 칸=빈칸 · `store_tool` 그 칸=공구. 모바일 위치(`mobile_at`)는 `go_area` 성공 때 그 구역, `come_to_person` 뒤 `person`
 - 실린 공구를 모르면(`"?"`) 반납할 수 없어 공구 작업은 실패
 - job_id: `D` 부품 · `TB` 공구 가져오기 · `TR` 반납 · `TS` 넣기 · `A` 조립 · `H` 받쳐 주기 · `C` 이리 와 · `R` 복귀 · `G` 장소 이동. **DB 가 켜져 있으면 마지막 번호에서 이어감**
 - task_id: 명령마다 `c<켠 시각>-<번호>`. 예: "망치 가져와"(도끼 실림) = TB1 → go_area · move_to_aux · hang_tool · pick_tool∥(생략) · take_tool · tray_home∥go_area
@@ -119,4 +121,3 @@ QoS 는 보내는 쪽에 자동으로 맞춤. 처음 한 번 설치: `sudo apt i
 
 ## 아직 없는 것
 - 모듈 쪽 새 명령: 오픈암 `pick_tool` · `tray_home` · `hang_tool`, 모바일 `take_tool` · `move_to_aux` (지금은 fake 로만 시험)
-- ai_service: "반납해"(action `return`), "지금 모바일에 뭐 실려 있어" 같은 질문에 답하기

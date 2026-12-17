@@ -30,7 +30,7 @@ main_service ◀─────────────────────�
 |---|---|
 | `module` | 호출어로 정한 로봇. 지금은 `mobile` 만 (`--module` 시험용으로 `assembly` `openarm`) |
 | `text` | 받아 적은 문장 전체 (호출어 포함, 기록용) |
-| `action` | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` `assemble` `cancel` `unknown` |
+| `action` | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` `return` `ask_load` `assemble` `cancel` `unknown` |
 | `tool` | `driver` `hammer` `axe` `wrench` / 없음 `""` |
 | `slot` | `1` `2` / 없음 `-1` (사람이 말한 경우만) |
 | `area` | `workspace` (go, 또는 fetch_product 를 작업장으로) / 없음 `""` |
@@ -42,7 +42,7 @@ main_service ◀─────────────────────�
 로봇마다 받는 action (`rules.MODULE_ACTIONS`, 오픈암은 담당이 채움):
 | module | action |
 |---|---|
-| mobile | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` |
+| mobile | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` `return`(반납해) `ask_load`(뭐 실려 있어 → main 이 모바일 스피커로 대답) |
 | assembly | `stop` `assemble` `cancel` |
 | openarm | `stop` (+ 오픈암 명령) |
 

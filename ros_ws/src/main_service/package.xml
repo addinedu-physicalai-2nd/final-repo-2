@@ -10,6 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
   <depend>factory_interfaces</depend>
   <depend>ament_index_cpp</depend>
   <depend>libmysqlclient-dev</depend>
