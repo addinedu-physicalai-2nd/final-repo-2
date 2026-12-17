@@ -1,0 +1,39 @@
+# 동작 종류별 공통 값 (D135, 12-16). 같은 종류 동작은 자리가 달라도 같은 값 (Nav2 docking 처럼 자리마다 다른 건 길·최종 자리·허용 오차만).
+# 쓰는 곳: openarm_dock (오픈암). 조립대 dock_assembly 는 실기 검증이 끝난 값이라 따로 확인하며 옮길 것.
+#   ros2 run mobile_robot_navigation openarm_dock --ros-args --params-file $(ros2 pkg prefix mobile_robot_navigation)/share/mobile_robot_navigation/config/motion.yaml
+/**:
+  ros__parameters:
+    # 접근 (곧은·굽은 길)
+    speed: 0.25          # m/s (12-17 두 배)
+    accel: 0.25          # m/s²
+    decel: 0.25          # m/s² (곡선 앞 미리 감속)
+    decel_stop: 0.10     # m/s² (서는 곳 앞 스르륵: id1 앞·관문·칸 끝. 12-17 사용자)
+    curve_w: 0.45        # 굽은 길 회전 한도 rad/s → 속도는 곡률로 자동 (12-17 사용자: 곡선도 빠르게. 반지름 0.4 m → 0.18 m/s)
+    use_vcap: false      # 길 파일 곡선 속도(0.10) 대신 위 규칙 하나
+    # 길 따라가기 조향 (12-17): 회전 = 속도 × 길 곡률(미리) + k_head × (길 방향 − atan(k_lat × 옆) − 몸 방향)
+    k_head: 2.0          # 1/s, 방향 되먹임
+    k_lat: 2.0           # rad/m, 옆 어긋남 → 고칠 방향 (4 cm → 4.6°)
+    ff_lag: 0.25         # s, 바퀴 늦음만큼 앞 곡률을 미리
+    w_max: 0.6           # rad/s (제자리 회전과 같게)
+    # 제자리 회전
+    turn_speed: 0.6      # rad/s
+    turn_min: 0.05       # rad/s (바퀴가 도는 최소)
+    turn_scale: 1.06     # 실제 회전 / odom 회전 (12-16 실기: 90° 에 +5.6°)
+    drive_yaw_scale: 1.06  # 달릴 때도 odom 회전에 곱함 (12-17 12:15 길 왼쪽 1.5~4 cm 머묾). 1.0 = 예전
+    # 정밀 진입 (칸·테이블 안 마지막)
+    speed_d: 0.06        # m/s, 관문 뒤 칸 진입은 천천히 (끝 12 cm 부터 0.012 m/s 까지 감속)
+    straight_end: 0.15   # m, 끝에서 방향만 지키는 거리
+    wall_ramp: 0.15      # m, 칸 벽 값을 처음 본 뒤 천천히 반영
+    stop_lead: 0.0       # m, 서는 명령 뒤 미끄러짐 (실기에서 재서)
+    # 서서 위치 맞추기
+    settle: 0.3          # s, 바퀴가 선 뒤 기다림
+    fix_scans: 3
+    marker_min: 6        # 서서 맞출 때 마커 사진 장수 (12-17 12:15: 2 초에 7 장)
+    exit_len: 0.5        # m (12-17 사용자: 1 m 는 많음), transit:=true 때 관문에서 그대로 더 직진해 서는 출구 (작업장 쪽 Nav2 로 넘김)
+    exit_margin: 0.10    # m, 출구 직진 몸 여유 (지도+칸 판). 모자라면 오른쪽으로 5° 씩 비낌
+    # 언도킹 (undock:=true, 칸 = 충전·home → 뒤로 관문 → 돌고 → 출구)
+    speed_back: 0.15     # m/s, 칸 밖 뒤로 (칸 안은 speed_d)
+    # 대기 자리(Nav2 가 놓은 곳) → 가르친 길 합류
+    join_len: 0.6        # m, 합류 곡선 길이 (옆 어긋남 × 4 보다 짧으면 늘림, 최대 1.2)
+    join_margin: 0.03    # m, 합류 곡선 몸 상자 여유 (지도 벽)
+    entry_lat: 0.04      # m, 합류 끝(통로 들어가기 전) 옆 허용

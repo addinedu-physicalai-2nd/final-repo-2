@@ -1,9 +1,83 @@
 # 다음 세션 인수인계 (모바일 로봇 모듈 전체)
 
-마지막 갱신: **2026-12-16 18:00** · 담당: 이준엽 (GitHub `JunYeoby`) · 저장소: `JunYeoby/gongubot_mobile_robot` (노트북 `~/vicpinky_ws/src/vicpinky_voice`)
+마지막 갱신: **2026-12-17 15:20** · 담당: 이준엽 (GitHub `JunYeoby`) · 저장소: `JunYeoby/gongubot_mobile_robot` (노트북 `~/vicpinky_ws/src/vicpinky_voice`)
 **작업 브랜치: `feat/il-mission`** (`feat/il-ros` 에서 땀: 미션에 모방학습 연결, D40 — **실기 확인 전**). `feat/il-ros` 는 로봇에서 확인 끝, main 에 합쳐도 됨
 
 새 세션은 이 문서 → `docs/ENGINEERING_LOG.md`(결정 기록, 모방학습은 D29~D37) 순서로 읽고 시작한다.
+
+## ★ 12-17 15:20 (D147) — 오픈암 끝: 대기 자리(비뚤게 38 cm·21°)에서 도킹 성공 −0.2/+0.4 cm/+0.17°. 언도킹·출구 직진도 실기 확인
+- 남은 것: ① 커밋 (JunYeoby, 아래) → sync_to_team.sh ② 팀 맵에 입구(화살표 자리)·출구 (3.73, −0.80) save_area → go_area 연결
+  (사용자 결정 12-17: 언도킹 뒤로 갈 때 달리며 위치 고치기는 안 넣음 — 1.28 m·옆 2 cm, 관문에서 다시 맞춤, Nav2 undock 과 같은 방식.
+   기록 '관문까지 뒤로: 옆 X cm' 가 4~5 cm 를 자주 넘으면 그때 추가.)
+
+## ★ 12-17 15:00 (D146) — 길 v12: 시작 = 통로 밖 화살표 자리 (짧은 녹화를 앞에 붙임). 입구 검사 기본값으로 실기 전
+- 이 화살표 자리가 Nav2 입구 대기 자리 → 팀 맵 save_area. 출구 대기 자리 (3.73, −0.80) 도.
+
+## ★ 12-17 14:30 (D145) — 오픈암 도킹·언도킹·출구 직진 실기 모두 성공 (도킹 −0.3/+0.4 cm/−0.25° 58 초)
+- 다음: 팀 맵 입구·출구 대기 자리 save_area → go_area 연결, 커밋 (JunYeoby) → sync_to_team.sh.
+
+## ★ 12-17 14:40 (D144) — 언도킹 undock:=true (칸=충전·home → 출구), 출구 검사에 칸 판, 출구 −10° 비낌. 실기 전
+- 실기: 칸 안에서 `openarm_dock ... -p undock:=true` → 출구 도착 지도 자세 확인. transit 도 같은 출구.
+
+## ★ 12-17 14:15 (D143) — 출구 몸 검사 static 지도·exit_len 0.5, 관문 마커는 끝 오차로만 학습, 방향 1° 넘으면 칸 자리 학습 안 함
+
+## ★ 12-17 14:10 (D142) — 실기 성공 0.0/+0.9 cm/−0.32° 61 초. 길 v11 (L2 왼쪽 25 cm). transit:=true → 관문에서 1.0 m 더 직진 = 출구 (Nav2 로)
+- 할 일: v11 실기 → transit 실기 → 출구·입구 자리를 팀 맵에 save_area → go_area (Nav2 → openarm_dock → Nav2). 커밋·팀 동기화.
+
+## ★ 12-17 13:55 (D141) — 서는 곳 스르륵 (decel_stop 0.10), 곡선 앞 미리 감속, 길 v10 (L2 왼쪽 15 cm). 실기 전. v9 = openarm_route_v9_backup.txt
+
+## ★ 12-17 13:45 (D140) — 길 v9 (L2 직선), 곡선 빠르게 (가짜 로봇 54 초), 관문 지나침 고침. 실기 전
+- 되돌리기: 길 v8 = ~/dock_snaps/openarm_route_v8_backup.txt, 예전 속도 = `-p curve_w:=0.08 -p w_max:=0.35 -p use_vcap:=true`.
+
+## ★ 12-17 13:20 (D139) — 칸 기준 받아들임 · 칸 자리 학습 · 마커 불일치 검사. 실기 2~3번으로 옆 오차가 줄어드는지 볼 것
+- 학습 파일 `~/dock_snaps/openarm_learn.txt` (앞 왼 m), 마커 `~/dock_snaps/openarm_markers.txt` (예전 것 openarm_markers_backup_1250.txt).
+- 학습 끄기 `-p learn:=false`, 처음으로 = 학습 파일 지우기.
+
+## ★ 12-17 12:50 (D138) — 길 v8 (L2 왼쪽 8 cm), 달릴 때 odom 회전 고침, 마커 6장, 달리는 스캔 기록. 실기 전
+- 할 일 ① 빌드 → v8 로 실기 (지금 길은 통로 안 시작이라 `-p entry_lat:=0.08 -p entry_head_deg:=10.0`) ② 통로 밖 대기 자리부터 다시 녹화
+  ③ 사진(marker_watch) ↔ 기록 path 벽시계 맞춰 자리별 정답지 만들기 ④ 대기 자리 save_area → go_area.
+- 되돌리기: `-p drive_yaw_scale:=1.0` (예전 odom), 길 v7 = `~/dock_snaps/openarm_route_v7_backup.txt`.
+
+## ★ 12-17 12:10 (D137) — 오픈암 조향 고침(곡률 미리+되먹임) · 2번 곡선 끝 방향 맞춤 · 대기 자리 합류. 실기 전
+- 할 일 ① 빌드 → 지금 길(v7, 통로 입구 시작)로 실기: "다시 돌기" 가 관문 말고 없는지, 곡선이 덜 흔들리는지
+  ② 통로 밖 넓은 곳(입구 0.8~1 m 앞)에서부터 다시 녹화: [2] `ros2 bag record -o ~/dock_logs/openarm_route_<시각> /odom /scan_filtered < /dev/null`
+  + 텔레옵으로 대기 자리 → 통로 → 칸 → `build_openarm_route <bag> ~/dock_snaps/station_openarm_final_195143.json`. 작업장 갈래도 같이 녹화
+  ③ 대기 자리를 팀 맵에 save_area → go_area: Nav2 → openarm_dock (구역 안은 Nav2 끔).
+- 새 값 (motion.yaml): k_head 2, k_lat 2, ff_lag 0.25, w_max 0.35, wall_ramp 0.15, join_len 0.6, join_margin 0.03, entry_lat 0.04.
+
+## ★ 12-17 11:20 (D136) — 오픈암: 관문 방향 = 라이다+id2, 칸 안은 방향만 지키며 곧게, 곧은 길 0.25 m/s (가짜 로봇 70 초). 실기 전
+- 터미널: [1] bringup · [3] docking.launch mux:=true video_device:=Lenovo · [2] 빌드 → `marker_watch --ros-args -p save_every:=0.5` (마커를 도킹으로 보냄) ·
+  [4] `openarm_dock --ros-args --params-file $(ros2 pkg prefix mobile_robot_navigation)/share/mobile_robot_navigation/config/motion.yaml`
+- 로그에 `🧭 L3 방향: 라이다 …, id2 … → …` 가 나오면 마커가 쓰인 것. 끝에 `📚 관문 마커 기준` 으로 기준값 고침.
+- 다음: 실기 확인 → 1번 코너 다시 가르치기(빠르게) → go_area 연결 → 커밋.
+
+## ★ 12-16 22:20 (D135) — 오픈암 첫 완주 성공 (옆 +2.4 cm·0.59°, 162 초) → 속도 올림 (가짜 로봇 90 초) · motion.yaml. 실기 확인 전
+- 실행 (bringup·docking.launch mux:=true 켠 뒤): `ros2 run mobile_robot_navigation openarm_dock --ros-args --params-file $(ros2 pkg prefix mobile_robot_navigation)/share/mobile_robot_navigation/config/motion.yaml`
+- 다음: ① 빠른 판 실기 (1번 코너·3번 콘센트 보기, "더 돌기" 사라졌는지) ② id2 최종 확인 (라이다로 맞추고 마커로 확인) ③ go_area 의 openarm (Nav2 → 통로 입구 20 cm 뒤 → openarm_dock) ④ 조립대 dock_assembly 를 motion.yaml 로 ⑤ 커밋·팀 동기화.
+
+## ★ 12-16 21:50 (D134) — 오픈암 도킹 = 사람이 몬 길 그대로 (1번 코너 책상 상판 충돌 뒤). 실기 다시
+- 2D 라이다는 책상 상판을 못 봄 → 로봇은 사람이 지나간 몸 자리만 감 (제자리 회전도 사람이 돈 곳만). 길이 마음에 안 들면 그 길로 다시 몰아 녹화:
+  [노트북 4] `ros2 bag record -o ~/dock_logs/openarm_route_<시각> /odom /scan_filtered < /dev/null` 켜고 텔레옵으로 통로 입구 → 칸 → Ctrl+C,
+  최종 자리 `station_snap` → `ros2 run mobile_robot_navigation build_openarm_route ~/dock_logs/openarm_route_<시각> ~/dock_snaps/station_openarm_final_<…>.json`.
+- 3번 코너는 지금 녹화(19:43)가 일찍 꺾은 길이라 콘센트를 다시 밟을 수 있음 → 볼 것.
+
+## ★ 12-16 22:00 (D133) — 오픈암 도킹 C++ 노드 (`openarm_dock`). 노트북 빌드·첫 실기는 12-17 학원에서
+- **먼저 (노트북)**: 이 채팅이 파일을 노트북에 넣음 (12-16 밤 노트북 꺼져서 못 넣었으면 다음 대화 첫 일). 지울 파이썬:
+  `mobile_robot_navigation/mobile_robot_navigation/openarm_core.py`, `mobile_robot_navigation/scripts/openarm_dock`, `tests/sim_openarm_dock.py`.
+  길 파일 `~/dock_snaps/openarm_route.txt` (C 선 20 cm 옮긴 판).
+- [노트북 2] 빌드·시험: `cd ~/vicpinky_ws && source ~/venvs/mobile_robot/bin/activate && python -m colcon build --packages-select mobile_robot_navigation && colcon test --packages-select mobile_robot_navigation --ctest-args -R test_openarm && colcon test-result --verbose`
+- 실기: [빅핑키 1] `ros2 launch vicpinky_bringup bringup.launch.xml` · [노트북 3] `ros2 launch mobile_robot_docking docking.launch.xml mux:=true` ·
+  로봇을 통로 입구에 안쪽 보게 · **칸 안 비우기** · [노트북 4] `ros2 run mobile_robot_navigation openarm_dock` (끝: 4 → 3 → 1 Ctrl+C).
+- 첫 실기에서 잴 것: 3번 회전 여유·콘센트 (줄자), 서는 미끄러짐 → `-p stop_lead:=`, 최종 겹침 비율 → `final_inlier`, 최소 회전 → `turn_min`.
+  기록 `~/dock_snaps/openarm_dock_<MMDD_HHMMSS>.log` (say·path·final_err 줄).
+- 그 뒤: go_area openarm 연결, 커밋 (JunYeoby), 팀 동기화.
+
+## ★ 12-16 21:30 (D132) — 오픈암 도킹 새로 (bag 지역 지도 + 곧은 ⊐ 길 + 지도 겹치기, 재시도 없음). 가짜 로봇 끝 오차 0.5 cm 안. 실기 전
+- 길 파일: `~/dock_snaps/openarm_route.json` (다시 만들기: `ros2 run mobile_robot_navigation build_openarm_route ~/dock_logs/openarm_route_1943 ~/dock_snaps/station_openarm_final_195143.json`).
+- 실행: (D133 C++ 판으로 바뀜, 위 참고).
+- 첫 실기에서 잴 것: 3번 회전 때 콘센트·오른쪽 여유(줄자), 서서 잰 방향이 1초 뒤 다시 잰 값과 같은지, 서는 미끄러짐 → `stop_lead`,
+  최종 겹침 비율·rms (가짜 로봇 0.43~0.56) → `final_inlier`, 최소 회전 속도 → `turn_min`, 라이다 끊으면 서는지.
+- 그 뒤: go_area 의 openarm (`go_areas` 에 openarm, areas.yaml), 4문서·팀 동기화.
 
 ## ★ 12-16 18:00 (D128~D131) — 오픈암 가르치기·첫 도킹 성공(옆 +5.6 cm, odom 만), go_area 서버 연결·빠지기·작업장, 라이다 TF 범인 찾음
 - **먼저 빌드 확인** (커밋은 빌드 전): `python -m colcon build --packages-select factory_interfaces mobile_robot_navigation mobile_robot_link mobile_robot_voice mobile_robot_bringup`.
