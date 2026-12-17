@@ -88,6 +88,12 @@ public:
         });
     log_sub_ = create_subscription<std_msgs::msg::String>("/arm_node/log", 50,
         [this](const std_msgs::msg::String & m) {push_log("arm", m.data);});
+    // mission 이 명령을 안 받은 이유·수동 동작 결과 ("!" 로 시작 = 거절·실패)
+    note_sub_ = create_subscription<std_msgs::msg::String>("/mission/log", rclcpp::QoS(20).reliable(),
+        [this](const std_msgs::msg::String & m) {
+          const bool bad = !m.data.empty() && m.data[0] == '!';
+          push_log(bad ? "reject" : "mission", bad ? m.data.substr(1) : m.data);
+        });
     img_sub_ = create_subscription<sensor_msgs::msg::CompressedImage>(cam, rclcpp::SensorDataQoS().keep_last(1),
         [this](sensor_msgs::msg::CompressedImage::ConstSharedPtr m) {
           std::lock_guard<std::mutex> lk(img_m_);
@@ -148,7 +154,7 @@ private:
         }
         const auto subs = agent_->add_local_task(id, n);
         if (subs.empty()) {
-          push_log("cmd", "같은 작업 ID 가 이미 있음: " + id);
+          push_log("reject", "조립 요청 안 받음: 같은 작업 ID 가 이미 있음 (" + id + ")");
           return false;
         }
         for (const auto & sub : subs) {
@@ -160,7 +166,7 @@ private:
       // 수동 그리퍼 열기 (끼인 부품): 멈춤·대기·오류 상태에서만. 움직이는 중이면 여기서 거절
       const std::string st = assembly_robot_link::jstr(cur_state(), "state");
       if (st != "paused" && st != "idle" && st != "error") {
-        push_log("cmd", "그리퍼 열기는 멈춘 상태에서만 (먼저 정지): " + raw);
+        push_log("reject", "그리퍼 열기 안 함: 멈춘 상태에서만 됨 (먼저 정지)");
         return false;
       }
       to_mission_->publish(m);
@@ -170,6 +176,7 @@ private:
       to_policy_->publish(m);
     } else {
       RCLCPP_WARN(get_logger(), "모르는 명령 (%s): %s", from.c_str(), raw.c_str());
+      push_log("reject", "모르는 명령: " + raw);
       return false;
     }
     push_log("cmd", raw + " (" + from + ")");
@@ -224,7 +231,7 @@ private:
       std::lock_guard<std::mutex> lk(ev_m_);
       events_.push_back({++ev_seq_, "log", js});
       logs_.push_back(js);
-      while (logs_.size() > 60) {
+      while (logs_.size() > 300) {             // 새로 접속한 화면에 보여 줄 최근 로그
         logs_.pop_front();
       }
       trim();
@@ -348,7 +355,7 @@ private:
   std::atomic<bool> quit_{false};
 
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr to_mission_, to_policy_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr link_cmd_, state_sub_, log_sub_, layout_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr link_cmd_, state_sub_, log_sub_, layout_sub_, note_sub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr self_cmd_;
   int local_seq_ = 0;
   rclcpp::Subscription<sensor_msgs::msg::CompressedImage>::SharedPtr img_sub_;

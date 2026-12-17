@@ -20,7 +20,7 @@
   - pose: home, ready, pick, place_near, join_left, grip, insert_ik, sync
 - **PolicyRun.action**: + `target_slot` (목표 칸을 입력으로 받는 place 정책), 피드백 `phase`, `insert_p`
 - **DetectSlots.srv** (새로): 탑캠 칸 판정 socket/plug/product 5칸씩
-- 토픽: `/mission/command`, `/mission/state`(JSON), `/link/command`, `/policy_node/command`(release/pause/resume/next/abort),
+- 토픽: `/mission/command`, `/mission/state`(JSON), `/mission/log`(명령을 안 받은 이유·수동 동작 결과, `!` 로 시작 = 거절 → HMI 로그·알람), `/link/command`, `/policy_node/command`(release/pause/resume/next/abort),
   `/camera/{top,left_wrist,right_wrist}/image_raw`, `arm_grip_state`(그리퍼 명령·하한)
 
 ## 도메인

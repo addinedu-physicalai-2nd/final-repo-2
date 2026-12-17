@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OMX 조립 셀 · Local HMI</title>
+<title>OMX 조립 셀 현장 화면</title>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
 <style>
   /* 팔레트 Frost and slate (taste-skill deal: hardware). 화면은 거의 무채색, 색은 상태에만:
-     학습 정책 = teal(accent), IK = 잉크, 주의 = 호박색, 경보 = 빨강 */
+     학습 동작 = teal(accent), 정해진 이동 = 잉크, 주의 = 호박색, 경보 = 빨강 */
   :root {
+    --fs: 15px; --fs-small: 13.5px; --ctl: 40px;
     --ground: #ecf0f2; --panel: #f7f9fa; --white: #ffffff;
-    --ink: #1f3038; --muted: #5d6b72; --faint: #8b989e;
+    --ink: #1f3038; --muted: #5d6b72; --faint: #66747b;
     --line: #d3dade; --line2: #b9c3c8;
     --accent: #0d7480; --accent-dk: #0a5d67; --accent-tint: #e3f0f1;
     --ok: #2e7d4f; --warn: #a85d00; --warn-tint: #fbf1e3; --alarm: #b42318; --alarm-tint: #fbeae8;
@@ -22,43 +23,69 @@
     --mono: "Geist Mono", ui-monospace, "D2Coding", monospace;
   }
   * { box-sizing: border-box; }
+  @media (min-width: 1700px) and (min-height: 950px) { :root { --fs: 17px; --fs-small: 15px; --ctl: 44px; } }
+  @media (max-width: 1400px), (max-height: 800px) { :root { --fs: 14px; --fs-small: 13px; --ctl: 38px; } }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); color: var(--ink);
     font-family: "Pretendard Variable", "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
-    font-size: 14px; -webkit-font-smoothing: antialiased; }
-  .kpi b, .chip, .log, #clock, .controls input.count { font-family: var(--mono); }
+    font-size: var(--fs); word-break: keep-all; -webkit-font-smoothing: antialiased; }
+  .kpi b, .log, .controls input.count { font-family: var(--mono); }
   body { font-variant-numeric: tabular-nums; }
-  .app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+  .app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; }
+  /* 좁은 화면(태블릿 세로 등): 한 줄로 쌓고 스크롤. 헤더(정지 버튼)와 알람 줄은 위에 고정 */
+  @media (max-width: 1100px) {
+    html, body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; }
+    header, .alarms { position: sticky; z-index: 5; } header { top: 0; } .alarms { top: 60px; }
+    main { grid-template-columns: minmax(0, 1fr) !important; }
+    .left, .right { grid-template-rows: none !important; }
+    .left > .card, .right > .card { min-height: 320px; }
+  }
 
-  header { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 52px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
-  header .sub { color: var(--muted); font-size: 13px; }
-  .pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
-    font-size: 13px; font-weight: 500; color: var(--ink); background: var(--white); }
+  header { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px; min-height: 60px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: calc(var(--fs) + 2px); font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: var(--fs-small); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+    font-size: var(--fs-small); font-weight: 500; color: var(--ink); background: var(--white); }
   .pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--muted)); }
   .spacer { flex: 1; }
-  .kpi { display: flex; gap: 20px; font-size: 13px; color: var(--muted); }
+  .kpi { display: flex; gap: 18px; font-size: var(--fs-small); color: var(--muted); }
   .kpi span { display: inline-flex; align-items: baseline; gap: 6px; }
-  .kpi b { color: var(--ink); font-size: 15px; font-weight: 500; }
-  .conn { width: 8px; height: 8px; border-radius: 2px; background: var(--alarm); display: inline-block; margin-right: 6px; vertical-align: 1px; }
-  .conn.on { background: var(--ok); }
+  .kpi b { color: var(--ink); font-size: calc(var(--fs) + 1px); font-weight: 500; }
+  /* 정지: 헤더 오른쪽 끝 고정. 소프트웨어 정지(단계 끝나고 멈춤)라는 걸 버튼에 적음 */
+  button.stop { background: var(--alarm); border-color: var(--alarm); color: #fff; font-weight: 800; padding: 0 18px; height: calc(var(--ctl) + 6px);
+    display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.15; font-size: calc(var(--fs) + 1px); }
+  button.stop small { font-weight: 500; font-size: calc(var(--fs-small) - 2px); opacity: .9; }
+  @media (hover: hover) and (pointer: fine) { button.stop:not(:disabled):hover { background: #911c13 !important; border-color: #911c13 !important; } }
+  .alarms { display: flex; align-items: center; gap: 8px; padding: 6px 16px; min-height: 44px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; font-size: var(--fs-small); }
+  .alarms .sum { font-weight: 700; color: var(--muted); }
+  .alarms .none { color: var(--muted); }
+  .al { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line2); border-left: 4px solid var(--faint); border-radius: 6px; padding: 4px 6px 4px 10px; background: var(--white); max-width: 100%; }
+  .al b { font-weight: 700; } .al .act { color: var(--muted); }
+  .al button { height: 28px; padding: 0 10px; font-size: var(--fs-small); }
+  .al.hi { border-left-color: var(--alarm); background: var(--alarm-tint); border-color: #efc2bd; } .al.hi b { color: var(--alarm); }
+  .al.mid { border-left-color: var(--warn); background: var(--warn-tint); border-color: #ecd3ad; } .al.mid b { color: var(--warn); }
+  .lvl { font-size: calc(var(--fs-small) - 1px); font-weight: 800; }
+  body.stale main { opacity: .4; filter: grayscale(1); }
+  .cmdres { font-size: var(--fs-small); color: var(--muted); margin-top: 8px; min-height: 1.4em; }
+  .cmdres.bad { color: var(--alarm); font-weight: 600; }
 
   main { display: grid; grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
   .left { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, .85fr); gap: 12px; min-height: 0; }
   .right { display: grid; grid-template-rows: minmax(0, 1.5fr) auto minmax(0, .7fr); gap: 12px; min-height: 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; position: relative; }
-  .card h2 { margin: 0 0 10px; flex: none; font-size: 13px; color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 14px; }
+  .card h2 { margin: 0 0 10px; flex: none; font-size: var(--fs-small); color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 14px; }
 
   .cam { position: relative; flex: 1; min-height: 0; aspect-ratio: 4 / 3; max-width: 100%; align-self: center; background: #10181c; border-radius: 6px; overflow: hidden; }
   .cam img { width: 100%; height: 100%; object-fit: contain; display: block; color: transparent; }
-  .cam .nosig { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #9aa6ab; font-size: 13px; }
+  .cam .nosig { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #c9d1d4; font-size: var(--fs); text-align: center; padding: 12px; }
 
   .traysvg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
   .traysvg .body { fill: none; stroke: #e1e6e9; stroke-linecap: round; stroke-linejoin: round; }
   .traysvg .s { stroke-width: 2; transition: fill .2s var(--ease), stroke .2s var(--ease); }
   .traysvg .ring { fill: none; stroke-width: 3; }
-  .traysvg .num { fill: var(--muted); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
-  .traysvg .glab { fill: var(--muted); font-size: 13px; font-weight: 500; }
-  .traysvg .arm { fill: var(--faint); font-size: 12px; text-anchor: middle; }
+  .traysvg .num { fill: var(--muted); font-size: 13px; text-anchor: middle; dominant-baseline: central; }
+  .traysvg .glab { fill: var(--muted); font-size: 15px; font-weight: 500; }
+  .traysvg .arm { fill: var(--faint); font-size: 14px; text-anchor: middle; }
   .traysvg .pinky { fill: var(--white); stroke: var(--line2); stroke-width: 1.5; stroke-dasharray: 5 4; transition: stroke .2s; }
   .traysvg .pinky.on { stroke: var(--ink); stroke-dasharray: none; }
   .traysvg .pinky.busy { stroke: var(--accent); stroke-width: 2; }
@@ -66,7 +93,7 @@
   .traysvg .pdot.full { fill: var(--accent); stroke: var(--accent); }
   .traysvg .arrow { fill: var(--line2); font-size: 15px; text-anchor: middle; dominant-baseline: central; }
   .traysvg .arrow.on { fill: var(--accent); }
-  .key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .key { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); font-weight: 500; color: var(--muted); }
   .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
   .key i.ik { background: var(--ink); } .key i.act { background: var(--accent); }
   .key i.ring { border: 2px solid var(--accent); border-radius: 50%; width: 11px; height: 11px; }
@@ -75,25 +102,26 @@
   .flow svg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
   .box rect { fill: var(--white); stroke: var(--line2); stroke-width: 1.25; transition: fill .2s var(--ease), stroke .2s var(--ease); }
   .box text { fill: var(--ink); font-size: 18px; font-weight: 600; text-anchor: middle; }
-  .box .tag { font-family: var(--mono); font-size: 12.5px; font-weight: 500; fill: var(--faint); text-anchor: start; }
+  .box .tag { font-size: 14px; font-weight: 600; fill: var(--faint); text-anchor: start; }
   .box.act .tag { fill: var(--accent); }
-  .box .sub { fill: var(--muted); font-size: 14px; font-weight: 400; }
+  .box .sub { fill: var(--muted); font-size: 15px; font-weight: 400; }
   .box.done rect { fill: var(--ground); stroke: var(--line); }
   .box.done text { fill: var(--muted); }
   .box.active rect { stroke-width: 2; }
   .box.active.ik rect, .box.active.plain rect { stroke: var(--ink); }
   .box.active.act rect { stroke: var(--accent); fill: var(--accent-tint); }
   .box.active.alert rect { stroke: var(--alarm); fill: var(--alarm-tint); }
+  .box.active.wait rect { stroke: var(--warn); fill: var(--warn-tint); }
   .box.hold rect { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 6 4; fill: var(--warn-tint); }
   .edge path { fill: none; stroke: #d5dcdf; stroke-width: 2; stroke-linecap: round; }
   .edge path.f { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 99999; stroke-dashoffset: 99999; }
-  .edge .lbl { fill: var(--muted); font-size: 12.5px; }
+  .edge .lbl { fill: var(--muted); font-size: 14px; }
   .pulse { fill: var(--ink); }
 
   /* 제어: 버튼 한 가지 모양, 채운 버튼은 조립 요청 하나 */
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  button { height: 34px; padding: 0 14px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
-    font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  button { height: var(--ctl); padding: 0 14px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
+    font: inherit; font-size: calc(var(--fs) - 1px); font-weight: 500; cursor: pointer;
     transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease); }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .4; cursor: not-allowed; }
@@ -106,34 +134,38 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--alarm); border-color: var(--alarm); font-weight: 600; padding: 0 18px; }
   button.auto-on, button.auto-on:hover { background: var(--ink) !important; border-color: var(--ink) !important; color: #fff; }
-  input { height: 34px; background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 10px; font: inherit; font-size: 13px; width: 132px; }
+  input { height: var(--ctl); background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 10px; font: inherit; font-size: calc(var(--fs) - 1px); width: 140px; }
   .controls input.count { width: 58px; font-family: var(--mono); }
   .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; align-items: center; }
-  .chip { font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--white); }
+  .chip { font-size: var(--fs-small); padding: 2px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--white); }
   .chip.cur { border-color: var(--accent); color: var(--accent); }
   .info { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 12px; border-top: 1px solid var(--line); }
-  .info div { padding: 10px 12px 2px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); }
+  .info div { padding: 10px 12px 2px; font-size: var(--fs-small); color: var(--muted); border-left: 1px solid var(--line); }
   .info div:first-child { border-left: 0; padding-left: 0; }
-  .info b { display: block; color: var(--ink); font-size: 16px; font-weight: 500; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .log { flex: 1; min-height: 0; overflow: auto; font-size: 12px; line-height: 1.6; }
+  .info b { display: block; color: var(--ink); font-size: calc(var(--fs) + 2px); font-weight: 500; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log { flex: 1; min-height: 0; overflow: auto; font-size: calc(var(--fs-small) - .5px); line-height: 1.6; }
   .log .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .log .t { color: var(--faint); margin-right: 10px; }
   .log .mission { color: var(--ink); }
   .log .arm { color: var(--muted); }
   .log .r.minor { opacity: .5; }
   .log .cmd { color: var(--accent); }
-  .banner { display: none; position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 2; padding: 9px 12px; border-radius: 6px;
-    font-size: 13px; font-weight: 500; color: var(--ink); border-left: 3px solid; }
+  .log .reject { color: var(--alarm); font-weight: 600; }
+  /* 알림 띠: 다이어그램 아래 (위에 덮으면 멈춘 단계 박스가 가려짐) */
+  .flow svg { order: 1; } .flow .banner { order: 2; }
+  .banner { display: none; flex: none; margin-top: 8px; padding: 9px 12px; border-radius: 6px;
+    font-size: var(--fs-small); font-weight: 500; color: var(--ink); border-left: 3px solid; }
   .banner.show { display: block; }
   .banner.paused { background: var(--alarm-tint); border-color: var(--alarm); }
   .banner.waiting { background: var(--warn-tint); border-color: var(--warn); }
+  .banner.info { background: var(--white); border-color: var(--line2); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <h1>OMX 양팔 조립 셀</h1><span class="sub">현장 HMI</span>
+    <h1>OMX 양팔 조립 셀</h1>
     <span id="statePill" class="pill" style="--c:var(--muted)">연결 중</span>
     <span id="modePill" class="pill" style="--c:var(--muted)">명령 모드</span>
     <span id="dPill" class="pill" style="--c:var(--accent);display:none"></span>
@@ -142,8 +174,11 @@
       <span>완료<b id="kDone">0</b></span><span>실패<b id="kFail">0</b></span>
       <span>사이클<b id="kCycle">0</b></span><span>최근 사이클<b id="kLast">-</b></span>
     </div>
-    <span class="sub"><span id="conn" class="conn"></span><span id="clock"></span></span>
+    <span id="connPill" class="pill" style="--c:var(--line2)">연결 중</span>
+    <span class="sub" id="clock" title="마지막으로 셀 상태를 받은 시각">받은 시각 --:--:--</span>
+    <button class="stop" onclick="cmd('stop')" title="지금 단계를 마치고 멈춤 (부품은 쥔 채로). 재개 = 이어서, 취소 = 그리퍼 열고 끝. 로봇의 비상정지 버튼을 대신하지 않음">정지<small>단계 끝나고 멈춤, 비상정지 아님</small></button>
   </header>
+  <div class="alarms" id="alarms" role="status" aria-live="polite"><span class="none">알람 없음</span></div>
 
   <main>
     <section class="left">
@@ -151,7 +186,7 @@
         <h2>탑캠</h2>
         <div class="cam">
           <img id="cam" src="/stream.mjpg" alt="탑캠">
-          <div class="nosig" id="nosig">영상 없음 (policy_node 카메라 확인)</div>
+          <div class="nosig" id="nosig">탑캠 영상이 안 옴<br>정책 노드가 켜져 있는지, 탑캠이 꽂혀 있는지 확인</div>
         </div>
       </div>
       <div class="card">
@@ -162,7 +197,7 @@
 
     <section class="right">
       <div class="card flow">
-        <h2>작업 사이클 <span class="key"><i class="ik"></i>IK 이동</span><span class="key"><i class="act"></i>학습 정책 (ACT)</span></h2>
+        <h2>작업 사이클 <span class="key"><i class="ik"></i>정해진 이동</span><span class="key"><i class="act"></i>학습 동작</span></h2>
         <div id="banner" class="banner"></div>
         <svg id="flow" viewBox="0 36 1090 318" aria-label="작업 사이클 상태 다이어그램">
           <g id="edges"></g>
@@ -178,17 +213,16 @@
           <input id="taskN" class="count" type="number" min="1" max="10" value="1" title="몇 개 (2개 이상은 작업 하나로 묶임)">
           <button class="primary" onclick="assemble()">조립 요청</button>
           <button id="autoBtn" onclick="toggleAuto()" title="부품이 있는 동안 계속 조립. 켜져 있을 때 누르면 끔">자동 반복</button>
-          <button onclick="cmd('resume')">재개</button>
-          <button onclick="cmd('cancel')" title="기다리는 작업 취소. 결합·놓기(학습 정책) 중이거나 정지 중이면 지금 작업도 바로 취소 (그리퍼 열고 준비 자세로)">취소</button>
+          <button id="resumeBtn" onclick="cmd('resume')" title="정지·멈춤 뒤 이어서 (멈춘 상태에서만)" disabled>재개</button>
+          <button onclick="cancelTask()" title="기다리는 작업 취소. 결합·놓기(학습 정책) 중이거나 정지 중이면 지금 작업도 바로 취소 (그리퍼 열고 준비 자세로)">취소</button>
           <button id="relLeft" onclick="cmd('release')" title="결합 중 왼팔 놓기 강제 (결합할 때만)" disabled>왼팔 놓기</button>
-          <button id="relRight" onclick="cmd('open right')" title="오른팔 그리퍼 열기 (완성품·플러그가 끼었을 때). 정지·멈춤·대기 상태에서만" disabled>오른팔 놓기</button>
-          <div class="spacer"></div>
-          <button class="danger" onclick="cmd('stop')" title="지금 단계를 마치고 멈춤 (부품은 쥔 채로). 재개 = 이어서, 취소 = 그리퍼 열고 끝">정지</button>
+          <button id="relRight" onclick="openRight()" title="오른팔 그리퍼 열기 (완성품·플러그가 끼었을 때). 정지·멈춤·대기 상태에서만" disabled>오른팔 놓기</button>
         </div>
+        <div class="cmdres" id="cmdres" aria-live="polite"></div>
         <div class="info">
           <div>지금 작업<b id="iTask">-</b></div>
           <div>단계 경과<b id="iStep">-</b></div>
-          <div>정책 상태<b id="iPhase">-</b></div>
+          <div>학습 동작<b id="iPhase">-</b></div>
           <div>대기 작업<b id="iQueueN">0</b></div>
         </div>
         <div class="queue" id="queue" style="margin-top:8px"></div>
@@ -207,7 +241,10 @@
 // 서버 작업이면 작업 번호(job_id, 예 D1)로 보임. 조립을 여러 개 나눈 것은 D1 2/3 처럼. 없으면 mission id 그대로
 function J(s, id) {
   const j = s.jobs && s.jobs[id];
-  if (!j) return id;
+  if (!j) {                                   // 서버 작업의 내부 번호(c1214-8/2)는 그대로 안 보임
+    const m = /^c\d+-\d+(?:\/(\d+))?$/.exec(id);
+    return m ? '서버 작업' + (m[1] ? ' ' + m[1] : '') : id;
+  }
   const k = id.lastIndexOf('/');
   return k > 0 ? `${j} ${id.slice(k + 1)}` : j;
 }
@@ -216,12 +253,12 @@ function J(s, id) {
 const BOX = {
   0: { x: 10,  y: 50,  t: '명령 대기', tag: '', kind: 'plain' },
   1: { x: 235, y: 50,  t: '탑캠 판정', tag: '', kind: 'plain' },
-  2: { x: 460, y: 50,  t: '집기', tag: 'IK', kind: 'ik' },
-  3: { x: 685, y: 50,  t: '결합', tag: 'ACT', kind: 'act' },
-  4: { x: 685, y: 250, t: '칸 위로', tag: 'IK', kind: 'ik' },
-  5: { x: 460, y: 250, t: '놓기', tag: 'ACT', kind: 'act' },
-  6: { x: 235, y: 250, t: '다음 / 복귀', tag: 'IK', kind: 'ik' },
-  9: { x: 910, y: 150, t: '배달', tag: 'IK', kind: 'ik' },
+  2: { x: 460, y: 50,  t: '집기', tag: '이동', kind: 'ik' },
+  3: { x: 685, y: 50,  t: '결합', tag: '학습', kind: 'act' },
+  4: { x: 685, y: 250, t: '칸 위로', tag: '이동', kind: 'ik' },
+  5: { x: 460, y: 250, t: '놓기', tag: '학습', kind: 'act' },
+  6: { x: 235, y: 250, t: '다음 / 복귀', tag: '이동', kind: 'ik' },
+  9: { x: 910, y: 150, t: '배달', tag: '이동', kind: 'ik' },
 };
 const W = 165, H = 92;
 const cx = s => BOX[s].x + W / 2, cy = s => BOX[s].y + H / 2;
@@ -319,10 +356,10 @@ function finishEdge(id, kind) {              // 단계가 넘어가면: 남은 �
   const st = n => { if (g !== gen) return; const u = Math.min(1, (n - t0) / 250); f.style.strokeDashoffset = `${Math.min(from, L) * (1 - u)}`; if (u < 1) requestAnimationFrame(st); };
   requestAnimationFrame(st);
 }
-const STATE_TXT = { idle: ['대기', 'var(--muted)'], running: ['진행 중', 'var(--ok)'], waiting: ['부품 대기', 'var(--warn)'], paused: ['멈춤 (확인 필요)', 'var(--alarm)'], error: ['오류', 'var(--alarm)'] };
+const STATE_TXT = { idle: ['대기', 'var(--muted)'], running: ['진행 중', 'var(--accent)'], waiting: ['부품 대기', 'var(--warn)'], paused: ['멈춤 (확인 필요)', 'var(--alarm)'], error: ['오류', 'var(--alarm)'] };
 
 function render(s) {
-  lastState = s;
+  lastState = s; lastRecv = Date.now();
   const step = s.step;
   const stopped = step === 8 && s.stopped;   // 정지 버튼으로 멈춤 (실패 아님): 재개하면 hold_step 부터 이어서
   const [txt, col] = stopped ? ['정지됨 (재개 / 취소)', 'var(--warn)'] : (STATE_TXT[s.state] || [s.state, 'var(--muted)']);
@@ -330,11 +367,12 @@ function render(s) {
   // 놓기 버튼: 쓸 수 있을 때만 켬 (왼팔 = 결합 정책 중, 오른팔 = 팔이 멈춰 있을 때)
   document.getElementById('relLeft').disabled = !(s.state === 'running' && step === 3);
   document.getElementById('relRight').disabled = !['paused', 'idle', 'error'].includes(s.state);
+  document.getElementById('resumeBtn').disabled = s.state !== 'paused';   // 오류(error)는 재개가 아니라 새 조립 요청
   document.getElementById('autoBtn').classList.toggle('auto-on', s.mode === 'auto');
   document.getElementById('autoBtn').textContent = s.mode === 'auto' ? '자동 반복 중' : '자동 반복';
   const mp = document.getElementById('modePill'); mp.textContent = s.mode === 'auto' ? '자동 반복' : '명령 모드'; mp.style.setProperty('--c', s.mode === 'auto' ? 'var(--accent)' : 'var(--muted)');
   document.getElementById('kDone').textContent = s.done; document.getElementById('kFail').textContent = s.failed;
-  document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + ' s' : '-';
+  document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + '초' : '-';
 
   // 부품 대기(7)는 판정 박스, 실패로 멈춤(8)은 멈춘 단계 박스, 정지는 지금 박스 그대로 (화살표 안 바뀜)
   const shown = step === 9 ? 9 : step === 7 ? 1 : step === 8 ? (stopped ? (prevStep ?? 1) : (s.hold_step > 0 ? s.hold_step : 1)) : step;
@@ -362,7 +400,8 @@ function render(s) {
   for (const k in BOX) {
     const b = document.getElementById(`b${k}`); const n = +k;
     b.classList.toggle('active', n === shown);
-    b.classList.toggle('alert', !stopped && n === shown && (step === 7 || step === 8 || s.state === 'error'));
+    b.classList.toggle('alert', !stopped && n === shown && (step === 8 || s.state === 'error'));   // 사람 확인·오류만 빨강
+    b.classList.toggle('wait', !stopped && n === shown && step === 7);                            // 부품 대기는 호박
     b.classList.toggle('hold', stopped && n === s.hold_step);   // 정지: 이어서 할 단계 (점선이 돎)
     b.classList.toggle('done', n !== shown && visited.has(n) && n !== 0);
     document.getElementById(`s${k}`).textContent = '';
@@ -373,15 +412,15 @@ function render(s) {
   // 박스 안 보조 글자
   const sub = document.getElementById(`s${shown}`), tim = document.getElementById(`t${shown}`);
   if (sub) {
-    if (shown === 2) sub.textContent = `소켓 ${s.socket} · 플러그 ${s.plug}`;
-    else if (shown === 3) sub.textContent = s.phase || '정책 실행';
-    else if (shown === 4) sub.textContent = `→ 칸 ${s.product}` + (s.pre_socket > 0 ? ` · 왼팔 slot${s.pre_socket}` : '');
-    else if (shown === 5) sub.textContent = s.phase || `칸 ${s.product}`;
+    if (shown === 2) sub.textContent = `소켓 ${s.socket}번, 플러그 ${s.plug}번`;
+    else if (shown === 3) sub.textContent = s.phase || '학습 동작 중';
+    else if (shown === 4) sub.textContent = `완성품 ${s.product}번 칸` + (s.pre_socket > 0 ? `, 왼팔 소켓 ${s.pre_socket}번` : '');
+    else if (shown === 5) sub.textContent = s.phase || `완성품 ${s.product}번 칸`;
     else if (shown === 1) sub.textContent = step === 7 ? '부품·빈칸 대기' : step === 8 && !stopped ? '사람 확인 필요' : '칸 판정';
     else if (shown === 0) sub.textContent = s.queue.length ? `대기 ${s.queue.length}` : '';
     else if (shown === 6) sub.textContent = s.message.includes('준비') ? '준비 자세로' : '다음 작업으로';
-    else if (shown === 9) sub.textContent = `${s.d_done}/${s.d_n}개` + (s.d_slot > 0 ? ` · 칸 ${s.d_slot}` : s.message.includes('결합한') ? ' · 결합한 것' : '');
-    if (s.state !== 'idle') tim.textContent = `${s.step_s.toFixed(1)} s`;
+    else if (shown === 9) sub.textContent = `${s.d_done}/${s.d_n}개 실음` + (s.d_slot > 0 ? `, ${s.d_slot}번 칸` : s.message.includes('결합한') ? ', 결합한 것' : '');
+    if (s.state !== 'idle') tim.textContent = `${s.step_s.toFixed(0)}초째`;
   }
   if (step === 8 && !stopped && sub) sub.textContent = '사람 확인 필요';
   if (stopped && s.hold_step >= 0) {        // 이어서 할 단계 박스에 표시
@@ -389,14 +428,15 @@ function render(s) {
     if (hs) hs.textContent = '여기부터 재개';
   }
   const bn = document.getElementById('banner');
-  bn.className = 'banner' + (stopped || step === 7 || step === 9 ? ' show waiting' : step === 8 || s.state === 'error' ? ' show paused' : '');
-  bn.textContent = (step === 7 || step === 8 || step === 9 || s.state === 'error') ? s.message : '';
+  const warnRun = s.state === 'running' && /못 /.test(s.message || '');   // 진행 중이지만 문제 (칸 위로 못 감 등)
+  bn.className = 'banner' + (step === 8 && !stopped || s.state === 'error' ? ' show paused' : stopped || step === 7 || warnRun ? ' show waiting' : step === 9 ? ' show info' : '');
+  bn.textContent = (step >= 7 || s.state === 'error' || warnRun) ? koMsg(s.message) : '';
 
   const dp = document.getElementById('dPill');   // 배달 중이면 헤더에 작업 번호·실은 개수
   dp.style.display = s.d_id ? '' : 'none';
-  if (s.d_id) dp.textContent = `배달 ${J(s, s.d_id)} ${s.d_done}/${s.d_n}`;
+  if (s.d_id) dp.textContent = `배달 ${J(s, s.d_id)}: ${s.d_done}/${s.d_n}개 실음`;
   document.getElementById('iTask').textContent = s.task ? J(s, s.task) : '-';
-  document.getElementById('iStep').textContent = s.state === 'idle' ? '-' : `${s.step_s.toFixed(1)} s`;
+  document.getElementById('iStep').textContent = s.state === 'idle' ? '-' : `${s.step_s.toFixed(1)}초`;
   document.getElementById('iPhase').textContent = (step === 3 || step === 5) ? (s.phase || '실행 중') + (s.insert_p >= 0 ? ` (${(s.insert_p * 100).toFixed(0)}%)` : '') : '-';
   document.getElementById('iQueueN').textContent = s.queue.length;
   const q = document.getElementById('queue'); q.innerHTML = '';
@@ -488,19 +528,47 @@ function renderTrays(s) {
   document.getElementById('pinkyCnt').textContent = on ? `${d}/${n}` : '';
 }
 
-// ---------------------------------------------------------------- 로그
+// ---------------------------------------------------------------- 내부 이름 → 현장 말 (오류 문장 안의 팔 기술·정책 이름)
+const ARM_KO = { left: '왼팔', right: '오른팔', both: '두 팔' };
+const POSE_KO = { home: '홈 자세', ready: '준비 자세', pick: '집기', place_near: '완성품 칸 위로', join_left: '왼팔 미리 집기', grip: '그리퍼',
+  insert_ik: '결합 마무리', sync: '동기화', place_back: '플러그 도로 놓기', deliver_pick: '배달 꺼내기', deliver_drop: '배달 놓기' };
+function koMsg(t) {
+  return String(t || '').replace(/\barm (left|right|both) (\w+)/g, (m, a, p) => `${ARM_KO[a]} ${POSE_KO[p] || p}`)
+    .replace(/\bpolicy (combine|place)\b/g, (m, p) => p === 'combine' ? '결합 학습 동작' : '놓기 학습 동작')
+    .replace(/\bIK 해 없음/g, '팔이 닿는 자세를 못 찾음').replace(/(arm|policy|perception)_node 없음/g, (m, n) => ({ arm: '팔 노드', policy: '정책 노드', perception: '탑캠 노드' })[n] + '가 꺼져 있음');
+}
+
+// ---------------------------------------------------------------- 로그 (명령 단어는 화면 버튼 이름으로)
+const CMD_KO = [[/^assemble\b/, '조립 요청'], [/^once\b/, '조립 요청'], [/^start\b/, '자동 반복'], [/^auto_off\b/, '자동 반복 끔'], [/^stop\b/, '정지'],
+  [/^resume\b/, '재개'], [/^cancel\b/, '취소'], [/^release\b/, '왼팔 놓기'], [/^open right\b/, '오른팔 놓기'], [/^open left\b/, '왼팔 그리퍼 열기'], [/^deliver\b/, '배달']];
+function koCmd(t) {
+  for (const [re, k] of CMD_KO) if (re.test(t)) { t = t.replace(re, k); break; }
+  return t.replace('(server)', '(서버)').replace(/\bc\d+-\d+(\/\d+)?/g, '');
+}
+const rejects = [];                          // 알람 줄에 띄울 최근 거절 (확인하면 사라짐)
 function addLog(l) {
   const box = document.getElementById('log'); const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
   const r = document.createElement('div'); r.className = 'r' + (l.text.trim().startsWith('처짐') ? ' minor' : '');
-  r.innerHTML = `<span class="t">${l.t}</span><span class="${l.src}"></span>`; r.lastChild.textContent = l.text;
+  const text = l.src === 'cmd' ? koCmd(l.text) : koMsg(l.text);
+  r.innerHTML = `<span class="t">${l.t}</span><span class="${l.src}"></span>`; r.lastChild.textContent = text;
   box.appendChild(r); while (box.children.length > 300) box.removeChild(box.firstChild);
   if (atEnd) box.scrollTop = box.scrollHeight;
+  if (l.src === 'reject' && live) {          // 접속 직후 옛 로그는 알람으로 안 올림
+    rejects.push({key: 'rej:' + l.t + l.text, text: l.text});
+    if (sentAt && Date.now() - sentAt < 4000) setRes('bad', '안 됨: ' + l.text);
+  }
 }
 
-// ---------------------------------------------------------------- 명령
+// ---------------------------------------------------------------- 명령 (결과는 아래 줄에: 보냄 / 안 됨 이유)
+let sentAt = 0;
+function setRes(cls, t) { const e = document.getElementById('cmdres'); e.className = 'cmdres ' + cls; e.textContent = t; }
 async function cmd(c) {
-  try { const r = await fetch('/api/command', { method: 'POST', body: c }); if (!r.ok) alert('명령 실패: ' + c); }
-  catch (e) { alert('연결 안 됨'); }
+  const name = koCmd(c);
+  try {
+    const r = await fetch('/api/command', { method: 'POST', body: c });
+    if (r.ok) { sentAt = Date.now(); setRes('', `보냄: ${name}`); }
+    else setRes('bad', `안 됨: ${name} (셀이 모르는 명령)`);
+  } catch (e) { setRes('bad', `안 됨: ${name} (셀 화면 서버에 연결 안 됨)`); }
 }
 function assemble() {
   const id = document.getElementById('taskId').value.trim().replace(/\s+/g, '_');
@@ -509,22 +577,84 @@ function assemble() {
   document.getElementById('taskId').value = ''; document.getElementById('taskN').value = 1;
 }
 function toggleAuto() { cmd(lastState && lastState.mode === 'auto' ? 'auto_off' : 'start'); }
+// 그리퍼를 여는 조작만 확인창 (쥔 부품이 떨어질 수 있음). 나머지 명령은 바로
+function cancelTask() {
+  const s = lastState || {};
+  const opens = s.state === 'paused' || (s.state === 'running' && (s.step === 3 || s.step === 5));
+  if (opens && !confirm('지금 작업을 취소하고 두 그리퍼를 엽니다.\n쥔 부품이 떨어질 수 있으니 손으로 받을 준비를 하세요.')) return;
+  cmd('cancel');
+}
+function openRight() {
+  if (!confirm('오른팔 그리퍼를 엽니다.\n쥔 완성품이나 플러그가 떨어질 수 있으니 손으로 받을 준비를 하세요.')) return;
+  cmd('open right');
+}
 
-// ---------------------------------------------------------------- 연결
+// ---------------------------------------------------------------- 알람 (높음 빨강, 중간 호박, 낮음 회색)
+let acked = new Set();
+try { acked = new Set(JSON.parse(localStorage.getItem('acked') || '[]')); } catch (e) {}
+function ack(k) { acked.add(k); try { localStorage.setItem('acked', JSON.stringify([...acked].slice(-200))); } catch (e) {} drawAlarms(); }
+const LV_KO = { hi: '높음', mid: '중간', lo: '낮음' };
+function alarmList() {
+  const out = [], s = lastState, age = lastRecv ? (Date.now() - lastRecv) / 1000 : 99;
+  if (age >= 3) out.push({ lv: 'hi', what: lastRecv ? `셀 상태가 ${Math.floor(age)}초째 안 옴 (화면은 옛 값)` : '셀 상태를 아직 못 받음', act: '셀 노트북에서 assembly.launch (mission·link) 가 켜져 있는지 확인' });
+  else if (s) {
+    if (s.state === 'error') out.push({ lv: 'hi', what: '오류로 멈춤', act: '배너의 할 일 참고 (재개 안 됨, 새 조립 요청)', key: 'err:' + s.message });
+    else if (s.step === 8 && !s.stopped) out.push({ lv: 'hi', what: '멈춤, 사람 확인 필요', act: '배너 확인 뒤 재개' });
+    else if (s.step === 8 && s.stopped) out.push({ lv: 'mid', what: '정지됨', act: '재개 = 이어서, 취소 = 그리퍼 열고 작업 취소' });
+    else if (s.step === 7) out.push({ lv: 'mid', what: '부품·빈칸 대기', act: koMsg(s.message) + ' (채우면 자동으로 이어감)' });
+    else if (s.state === 'running' && /못 /.test(s.message || '')) out.push({ lv: 'mid', what: '진행 중 문제', act: koMsg(s.message) });
+  }
+  if (!camOk) out.push({ lv: 'mid', what: '탑캠 영상 없음', act: '정책 노드와 탑캠 연결 확인 (칸 판정이 안 될 수 있음)', key: 'cam' });
+  rejects.slice(-3).forEach(r => out.push({ lv: 'lo', what: '명령 안 됨', act: r.text, key: r.key }));
+  return out.filter(a => !a.key || !acked.has(a.key));
+}
+function drawAlarms() {
+  const list = alarmList();
+  const n = l => list.filter(a => a.lv === l).length;
+  const html = !list.length ? '<span class="none">알람 없음</span>' :
+    `<span class="sum">알람 높음 ${n('hi')}, 중간 ${n('mid')}, 낮음 ${n('lo')}</span>` + list.map(a => {
+      const e = document.createElement('span'); e.textContent = a.act; const act = e.innerHTML; e.textContent = a.what; const what = e.innerHTML;
+      return `<span class="al ${a.lv}"><span class="lvl">${LV_KO[a.lv]}</span><b>${what}</b><span class="act">${act}</span>` +
+        (a.key ? `<button data-ack="${encodeURIComponent(a.key)}">확인</button>` : '') + '</span>';
+    }).join('');
+  const box = document.getElementById('alarms');
+  if (box._h !== html) { box.innerHTML = html; box._h = html; box.querySelectorAll('[data-ack]').forEach(b => b.onclick = () => ack(decodeURIComponent(b.dataset.ack))); }
+}
+
+// ---------------------------------------------------------------- 연결 + 신선도 (mission 이 1 초마다 상태를 보냄 → 3 초 넘게 없으면 끊김)
+let lastRecv = 0, live = false, camOk = true;
 function connect() {
   const es = new EventSource('/events');
-  const conn = document.getElementById('conn');
-  es.onopen = () => conn.classList.add('on');
-  es.onerror = () => conn.classList.remove('on');
   es.addEventListener('state', e => render(JSON.parse(e.data)));
   es.addEventListener('log', e => addLog(JSON.parse(e.data)));
   es.addEventListener('layout', e => { try { LAYOUT = JSON.parse(e.data); buildTrays(); } catch (_) {} });
+  setTimeout(() => { live = true; }, 1500);
 }
+function fresh() {
+  const age = lastRecv ? (Date.now() - lastRecv) / 1000 : 99;
+  const stale = age >= 3;
+  document.body.classList.toggle('stale', stale);
+  const cp = document.getElementById('connPill');
+  cp.textContent = stale ? (lastRecv ? `끊김 ${Math.floor(age)}초` : '연결 안 됨') : '연결됨';
+  cp.style.setProperty('--c', stale ? 'var(--alarm)' : 'var(--muted)');
+  if (lastRecv) document.getElementById('clock').textContent = '받은 시각 ' + new Date(lastRecv).toLocaleTimeString('ko-KR', { hour12: false });
+  if (stale) {                                // 옛 값을 지금처럼 보이지 않게: 상태 글자, 흐름 애니메이션, 버튼(정지 빼고)
+    const sp = document.getElementById('statePill'); sp.textContent = '상태 모름'; sp.style.setProperty('--c', 'var(--line2)');
+    cur.running = false;
+    document.querySelectorAll('.controls button').forEach(b => { b.disabled = true; });
+  } else if (lastState && document.querySelector('.controls button:disabled[onclick="assemble()"]')) {
+    document.querySelectorAll('.controls button').forEach(b => { b.disabled = false; });
+    render(lastState);                        // 버튼 켜짐 조건 다시 적용
+  }
+  drawAlarms();
+}
+setInterval(fresh, 500);
+// 탑캠: MJPEG 는 프레임이 안 와도 오류가 안 나서, 4 초 뒤 그림 크기로 영상이 왔는지 봄
 const cam = document.getElementById('cam');
-cam.onerror = () => { document.getElementById('nosig').style.display = 'flex'; setTimeout(() => { cam.src = '/stream.mjpg?' + Date.now(); }, 2000); };
-cam.onload = () => { document.getElementById('nosig').style.display = 'none'; };
-setInterval(() => { document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB', { hour12: false }); }, 1000);
-buildFlow(); clearFills(); buildTrays(); connect(); requestAnimationFrame(animate);
+cam.onerror = () => { camOk = false; document.getElementById('nosig').style.display = 'flex'; setTimeout(() => { cam.src = '/stream.mjpg?' + Date.now(); }, 2000); };
+cam.onload = () => { camOk = true; document.getElementById('nosig').style.display = 'none'; };
+setInterval(() => { const ok = cam.naturalWidth > 0; camOk = ok; document.getElementById('nosig').style.display = ok ? 'none' : 'flex'; }, 4000);
+buildFlow(); clearFills(); buildTrays(); connect(); requestAnimationFrame(animate); fresh();
 </script>
 </body>
 </html>

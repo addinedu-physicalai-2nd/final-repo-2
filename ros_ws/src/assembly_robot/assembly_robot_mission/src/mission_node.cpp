@@ -93,6 +93,8 @@ public:
     state_pub_ = create_publisher<std_msgs::msg::String>("/mission/state", rclcpp::QoS(10).transient_local());
     // 작업(큐 항목)마다 시작·끝 이벤트 → link_node 가 서버용 TaskEvent 로 바꿈
     event_pub_ = create_publisher<std_msgs::msg::String>("/mission/event", rclcpp::QoS(50).reliable());
+    // 명령을 안 받은 이유·수동 동작 결과 → link_node 가 HMI 로그에 (화면에서 거절 이유가 보이게)
+    note_pub_ = create_publisher<std_msgs::msg::String>("/mission/log", rclcpp::QoS(20).reliable());
     cmd_sub_ = create_subscription<std_msgs::msg::String>("/mission/command", 10,
         [this](const std_msgs::msg::String & m) {command(m.data);});
     // 실시간 칸 판정 (perception): 안 가려진 칸 값이 바뀌면 바로 반영 (겹치기 중 사람이 부품 옮겨도 다음 칸 고를 때 씀)
@@ -100,7 +102,7 @@ public:
         [this](const std_msgs::msg::String & m) {on_live(m.data);});
     timer_ = create_wall_timer(1s, [this] {publish();});          // 화면용: 단계 경과 시간 갱신
     worker_ = std::thread([this] {loop();});
-    set_state("idle", 0, "명령 대기 (assemble / start)");
+    set_state("idle", 0, "명령 대기 (조립 요청 또는 자동 반복)");
   }
 
   ~MissionNode() override
@@ -139,7 +141,7 @@ private:
         arg = "D" + std::to_string(++task_seq_);
       }
       if (d_active_) {
-        RCLCPP_WARN(get_logger(), "배달 %s 거절: %s 하는 중", arg.c_str(), d_id_.c_str());
+        note("배달 " + arg + " 안 받음: 다른 배달(" + d_id_ + ") 하는 중");
         emit_event(arg, "failed", "배달 하는 중 (" + d_id_ + ")");
         return;
       }
@@ -159,19 +161,19 @@ private:
       auto_ = false;
     } else if (c == "open") {             // open right|left: 그리퍼 열기 (끼인 부품 빼기). 팔이 쉬고 있을 때만
       if (arg != "right" && arg != "left") {
-        RCLCPP_WARN(get_logger(), "open right|left");
+        note("그리퍼 열기: 오른팔 또는 왼팔을 정해야 함");
         return;
       }
       if (!idle_hands_) {
-        RCLCPP_WARN(get_logger(), "그리퍼 열기 거절: 작업 중 (먼저 정지)");
+        note("그리퍼 열기 안 함: 팔이 움직이는 중 (먼저 정지하고 멈춘 뒤)");
         return;
       }
       std::thread([this, arg] {           // 명령 콜백을 막지 않게 따로 (팔 동작이 끝날 때까지 기다림)
           try {
             arm(arg, "grip", -1, -1, "open");
-            RCLCPP_INFO(get_logger(), "%s 그리퍼 열기 (수동)", arg == "right" ? "오른팔" : "왼팔");
+            note(std::string(arg == "right" ? "오른팔" : "왼팔") + " 그리퍼 열었음 (수동)", false);
           } catch (const std::exception & e) {
-            RCLCPP_WARN(get_logger(), "그리퍼 열기 실패: %s", e.what());
+            note(std::string("그리퍼 열기 실패: ") + e.what());
           }
         }).detach();
       return;
@@ -210,9 +212,12 @@ private:
         }
       }
     } else if (c == "resume") {
+      if (!paused_ && !waiting_resume_) {
+        note("재개할 것이 없음 (멈춘 상태가 아님)");
+      }
       resume_ = true;
     } else {
-      RCLCPP_WARN(get_logger(), "모르는 명령: %s", raw.c_str());
+      note("모르는 명령: " + raw);
       return;
     }
     cv_.notify_all();
@@ -437,11 +442,13 @@ private:
       std::lock_guard<std::mutex> ls(s_m_);
       hold_step_ = step_;                // 화면: 멈춘 단계
     }
-    set_state("paused", 8, why + " → 확인 뒤 resume");
+    set_state("paused", 8, why + " → 확인한 뒤 재개");
     std::unique_lock<std::mutex> lk(m_);
     resume_ = false;
     idle_hands_ = true;
+    waiting_resume_ = true;
     cv_.wait(lk, [this] {return resume_ || stop_ || quit_;});
+    waiting_resume_ = false;
     idle_hands_ = false;
     hold_step_ = -1;
     lk.unlock();
@@ -567,7 +574,7 @@ private:
           break;
         }
         const int k = take[i];
-        const std::string cnt = std::to_string(d_done_ + 1) + "/" + std::to_string(d_n_.load());
+        const std::string cnt = std::to_string(d_n_.load()) + "개 중 " + std::to_string(d_done_ + 1) + "번째";
         d_slot_ = k;
         set_state("running", 9, "배달 " + cnt + ": 완성품 칸 " + std::to_string(k) + " 꺼내기");
         arm("right", "deliver_pick", k, -1, "", vb(prod));
@@ -615,7 +622,7 @@ private:
     }
     DeliverTask dt(this);
     try {
-      const std::string cnt = std::to_string(d_done_ + 1) + "/" + std::to_string(d_n_.load());
+      const std::string cnt = std::to_string(d_n_.load()) + "개 중 " + std::to_string(d_done_ + 1) + "번째";
       set_state("running", 9, "배달 " + cnt + ": 결합한 완성품 바로 빅핑키 트레이에");
       // 남은 건 트레이에서: 놓은 뒤 준비 자세 거치지 않고 첫 칸 위로 바로 (serve_tray(…, true) 가 이어서)
       const Occ prod = snap().product;
@@ -768,7 +775,7 @@ private:
         stop_pre_watch(false);           // 멈춘 동안 왼팔이 새로 출발하지 않게 (이미 집는 중이면 그 동작은 끝냄)
         paused_ = true;
         hold_step_ = next_step;          // 화면: 이 단계부터 이어서
-        set_state("paused", 8, "정지 (" + next + " 전): resume = 이어서 / cancel = 그리퍼 열고 작업 취소 (쥔 부품 받을 준비)");
+        set_state("paused", 8, "정지 (" + next + " 전): 재개 = 이어서, 취소 = 그리퍼 열고 작업 취소 (쥔 부품 받을 준비)");
         bool ab = false;
         {
           std::unique_lock<std::mutex> lk(m_);
@@ -808,7 +815,7 @@ private:
         }
         in_cycle_ = false;
         pause_req_ = false;
-        set_state("idle", 0, "명령 대기 (assemble / start)");
+        set_state("idle", 0, "명령 대기 (조립 요청 또는 자동 반복)");
         std::unique_lock<std::mutex> lk(m_);
         idle_hands_ = true;
         cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty() || d_active_;});
@@ -897,7 +904,7 @@ private:
         // ---- 2 집기
         pause_point("집기", 2);
         at_ready = arms_clear_ = false;
-        set_state("running", 2, "집기: 소켓 slot" + std::to_string(si_) + " / 플러그 plug" + std::to_string(pi_));
+        set_state("running", 2, "집기: 소켓 " + std::to_string(si_) + "번 칸, 플러그 " + std::to_string(pi_) + "번 칸");
         if (pre_si_ >= 0) {
           arm("right", "pick", pi_);
           const int got = arm("left", "join_left")->held_slot;
@@ -928,18 +935,18 @@ private:
           } else {
             {
               DeliverTask dt(this);
-              set_state("running", 9, "배달: 플러그 plug" + std::to_string(pi_) + " 도로 내려놓기 (왼팔은 소켓 쥔 채 대기)");
+              set_state("running", 9, "배달: 플러그를 " + std::to_string(pi_) + "번 칸에 도로 내려놓기 (왼팔은 소켓 쥔 채 대기)");
               arm("right", "place_back", pi_);
             }
             bool away = true;
             serve_tray(away);
-            set_state("running", 2, "플러그 다시 집기: plug" + std::to_string(pi_));
+            set_state("running", 2, "플러그 다시 집기: " + std::to_string(pi_) + "번 칸");
             arm("right", "pick", pi_);
           }
         }
         // ---- 3 결합
         pause_point("결합", 3);
-        set_state("running", 3, "결합 (정책 combine)");
+        set_state("running", 3, "결합 (학습 동작)");
         auto rb = policy("combine", combine_timeout_);
         if (!rb->ok && pol_cancel_.exchange(false)) {
           throw Stop("cancel 명령");     // 결합 중 취소: 아래 Stop 처리에서 그리퍼 열고 준비 자세로
@@ -999,7 +1006,7 @@ private:
         }
         pre_si_ = next_si;               // 화면: 왼팔이 지금부터 다음 소켓 집으러 감 (실패하면 reset_pipe 가 지움)
         set_state("running", 4, "완성품 → 칸 " + std::to_string(tgt_) + (next_si > 0 ?
-          " (왼팔은 slot" + std::to_string(next_si) + " 미리 집기)" : ""));
+          " (왼팔은 소켓 " + std::to_string(next_si) + "번 칸 미리 집기)" : ""));
         bool place_ok = true;
         try {
           arm("right", "place_near", tgt_, next_si, "", std::vector<bool>(filled.begin(), filled.end()));
@@ -1009,7 +1016,8 @@ private:
           }
         } catch (const std::exception & e) {
           place_ok = false;
-          set_state("running", 4, std::string("!! 칸 위로 못 감: ") + e.what());
+          note(std::string("완성품 칸 위로 못 감: ") + e.what());
+          set_state("running", 4, std::string("칸 위로 못 감: ") + e.what());
         }
         // 칸 위로 가는 동안 배달 요청: 꽂지 않고 바로 실음 (왼팔 미리 집기는 그대로)
         if (place_ok && serve_direct()) {
@@ -1026,7 +1034,7 @@ private:
         // ---- 5 놓기
         if (place_ok) {
           pause_point("놓기", 5);
-          set_state("running", 5, "놓기 (정책 place) → 칸 " + std::to_string(tgt_));
+          set_state("running", 5, "놓기 (학습 동작) → 완성품 " + std::to_string(tgt_) + "번 칸");
           place_ok = policy("place", place_timeout_, tgt_)->ok;
           if (!place_ok && pol_cancel_.exchange(false)) {
             throw Stop("cancel 명령");   // 놓기 중 취소: 그리퍼 열고 준비 자세로
@@ -1090,7 +1098,7 @@ private:
             }
             queue_.clear();
           }
-          set_state("idle", 0, "멈춤 (stop)");
+          set_state("idle", 0, "멈춤 (명령 대기)");
         } else if (std::string(e.what()) == "배달 끝") {
           try {
             go_home_ready();
@@ -1111,11 +1119,18 @@ private:
           queue_.clear();
           auto_ = false;
         }
-        set_state("error", 8, std::string("정지: ") + e.what());
+        {
+          std::lock_guard<std::mutex> ls(s_m_);
+          const int st = step_;
+          hold_step_ = (st >= 1 && st <= 6) || st == 9 ? st : -1;   // 화면: 오류가 난 단계
+        }
+        set_state("error", 8, std::string("오류: ") + e.what() +
+          " → 팔·부품 상태를 확인하고 필요하면 오른팔 놓기, 그다음 새 조립 요청 (재개는 안 됨)");
         std::unique_lock<std::mutex> lk(m_);   // 오류 뒤에는 새 명령이 올 때까지
         idle_hands_ = true;
         cv_.wait(lk, [this] {return quit_ || auto_ || !queue_.empty() || d_active_;});
         idle_hands_ = false;
+        hold_step_ = -1;
       }
     }
   }
@@ -1136,6 +1151,18 @@ private:
   }
 
   // {"task":"t-17/1","event":"started|done|failed|canceled","message":"..."}  (m_ 잡은 채로 불러도 됨)
+  void note(const std::string & text, bool warn = true)
+  {
+    if (warn) {
+      RCLCPP_WARN(get_logger(), "%s", text.c_str());
+    } else {
+      RCLCPP_INFO(get_logger(), "%s", text.c_str());
+    }
+    std_msgs::msg::String m;
+    m.data = (warn ? "!" : "") + text;      // ! = 거절·실패 (화면에서 빨강)
+    note_pub_->publish(m);
+  }
+
   void emit_event(const std::string & task, const std::string & ev, const std::string & why)
   {
     std_msgs::msg::String m;
@@ -1150,7 +1177,8 @@ private:
   rclcpp_action::Client<ArmMove>::SharedPtr arm_;
   rclcpp_action::Client<PolicyRun>::SharedPtr pol_;
   rclcpp::Client<DetectSlots>::SharedPtr det_;
-  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_, event_pub_, pol_cmd_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_, event_pub_, pol_cmd_, note_pub_;
+  std::atomic<bool> waiting_resume_{false};   // wait_resume 중 (실패로 멈춤, 재개 기다림)
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr cmd_sub_, live_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 
