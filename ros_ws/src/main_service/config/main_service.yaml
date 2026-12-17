@@ -31,9 +31,10 @@ main_service:
       move_to_aux: 90.0             # 모바일: OMX 가 주슬롯 → 보조슬롯
       default: 120.0
     module_silence_s: 5.0           # 지금 단계 모듈의 ModuleState(1 s 주기)가 이만큼 안 오면 실패. 0 = 안 봄
-    # 기록 (DBManager). 지금은 연결 코드가 없어 켜도 기록 없이 계속. 비밀번호는 환경변수 MAIN_DB_PASSWORD
-    db_enabled: false
+    # 기록 (DBManager): 5090 로컬 MySQL (db/setup_mysql.sh). 비밀번호는 환경변수 MAIN_DB_PASSWORD
+    # MySQL 이 없거나 연결이 안 되면 로그만 남기고 기록 없이 계속 돈다
+    db_enabled: true
     db_host: 127.0.0.1
     db_port: 3306
     db_name: factory
-    db_user: ""
+    db_user: factory

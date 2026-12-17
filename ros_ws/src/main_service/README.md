@@ -89,7 +89,7 @@ echo 'export MAIN_DB_PASSWORD=<그 비밀번호>' >> ~/.bashrc                  
 ```
 - 표: `voice_intents`(들은 말) · `jobs`(작업, 계획 문자열·걸린 시간) · `task_commands`(모듈 명령, 보냄·수락·끝 시각, 다시 보낸 수) · `task_events` · `module_states`(바뀔 때만) · `mobile_slots`(바뀔 때만)
 - 뷰: `v_daily_jobs`(날짜·종류별 성공/실패/평균) · `v_step_stats`(명령 type 별 성공률·평균 시간)
-- 켜기: `config/main_service.yaml` 의 `db_enabled: true`. DB 가 꺼져 있거나 끊겨도 작업은 그대로 돈다 (기록만 빠짐, 다시 붙으면 이어 씀)
+- 기본으로 켜짐 (`db_enabled: true`, `db_user: factory`). MySQL 이 없거나 비밀번호가 없으면 로그 한 줄 남기고 기록 없이 돈다. 끄려면 `-p db_enabled:=false`
 
 ## 관제 UI
 브라우저로 `http://<5090 IP>:8090/`
