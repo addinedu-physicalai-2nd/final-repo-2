@@ -5,6 +5,11 @@
 
 새 세션은 이 문서 → `docs/ENGINEERING_LOG.md`(결정 기록, 모방학습은 D29~D37) 순서로 읽고 시작한다.
 
+## ★ 12-17 15:40 — 다음 세션 할 일 (새 세션은 docs/NEXT_SESSION_PROMPT.md 부터)
+1. (팀 맵 뒤) 대기 자리·출구 save_area → go_area openarm (Nav2 → openarm_dock / undock → Nav2) → mobile_robot_link 연결.
+2. 공구 칸 옮기기: slot1 = 사용자에게 건넬 때 두는 칸 (받쳐줘 트레이 옆), slot2 = 항상 빈 칸 (팔 안쪽).
+   오픈암 도킹 뒤 OMX 로 slot1 공구 → slot2, 오픈암이 slot2 에서 가져감. tray_seq 쥐는 점 몸통 각: 트레이 +12°, slot1 −5°, slot2 −22°.
+
 ## ★ 12-17 15:20 (D147) — 오픈암 끝: 대기 자리(비뚤게 38 cm·21°)에서 도킹 성공 −0.2/+0.4 cm/+0.17°. 언도킹·출구 직진도 실기 확인
 - 남은 것: ① 커밋 (JunYeoby, 아래) → sync_to_team.sh ② 팀 맵에 입구(화살표 자리)·출구 (3.73, −0.80) save_area → go_area 연결
   (사용자 결정 12-17: 언도킹 뒤로 갈 때 달리며 위치 고치기는 안 넣음 — 1.28 m·옆 2 cm, 관문에서 다시 맞춤, Nav2 undock 과 같은 방식.
