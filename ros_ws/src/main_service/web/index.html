@@ -248,7 +248,7 @@
     </div>
     <div class="dbmain">
       <div class="subtabs" id="db-tabs">
-        <button class="on" data-t="jobs">작업</button><button data-t="intents">들은 명령</button>
+        <button class="on" data-t="jobs">작업</button><button data-t="intents">음성 명령</button>
         <button data-t="events">모듈 이벤트</button><button data-t="module_states">모듈 상태 변화</button>
         <button data-t="mobile_slots">모바일 칸</button><button data-t="stats">통계</button>
       </div>
@@ -449,7 +449,7 @@ async function dbSummary() {
     $('#db-name').textContent = s.database;
     $('#db-sum').innerHTML = [
       ['작업', s.tables.jobs], ['　성공', st.succeeded || 0], ['　실패', st.failed || 0], ['　취소', st.canceled || 0],
-      ['모듈 명령', s.tables.task_commands], ['모듈 이벤트', s.tables.task_events], ['들은 명령', s.tables.voice_intents],
+      ['모듈 명령', s.tables.task_commands], ['모듈 이벤트', s.tables.task_events], ['음성 명령', s.tables.voice_intents],
       ['상태 변화', s.tables.module_states], ['모바일 칸', s.tables.mobile_slots],
       ['처음', (s.range.oldest || '-').slice(0, 16)], ['마지막', (s.range.newest || '-').slice(0, 16)],
       ['크기', (s.size_kb.kb || 0) + ' KB'], ['쓰기 대기', s.writer.pending], ['쓰기 실패', s.writer.failed],
