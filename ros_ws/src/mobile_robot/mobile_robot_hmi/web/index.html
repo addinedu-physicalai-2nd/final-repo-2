@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>빅핑키 모바일 현장 화면</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  /* 조립 셀 현장 화면(assembly_robot_link/web)·main_service 관제와 같은 팔레트·크기 (Frost and slate).
+     화면은 거의 무채색, 색은 상태에만: 움직이는 중 = teal(accent), 주의 = 호박색, 경보 = 빨강 */
+  :root {
+    --fs: 15px; --fs-small: 13.5px; --ctl: 40px;
+    --ground: #ecf0f2; --panel: #f7f9fa; --white: #ffffff;
+    --ink: #1f3038; --muted: #5d6b72; --faint: #66747b;
+    --line: #d3dade; --line2: #b9c3c8;
+    --accent: #0d7480; --accent-dk: #0a5d67; --accent-tint: #e3f0f1;
+    --ok: #2e7d4f; --warn: #a85d00; --warn-tint: #fbf1e3; --alarm: #b42318; --alarm-tint: #fbeae8;
+    --r-card: 10px; --r-ctl: 6px;
+    --ease: cubic-bezier(.2,.8,.2,1);
+    --mono: "Geist Mono", ui-monospace, "D2Coding", monospace;
+  }
+  * { box-sizing: border-box; }
+  @media (min-width: 1700px) and (min-height: 950px) { :root { --fs: 17px; --fs-small: 15px; --ctl: 44px; } }
+  @media (max-width: 1400px), (max-height: 800px) { :root { --fs: 14px; --fs-small: 13px; --ctl: 38px; } }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); color: var(--ink);
+    font-family: "Pretendard Variable", "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
+    font-size: var(--fs); word-break: keep-all; -webkit-font-smoothing: antialiased; }
+  body { font-variant-numeric: tabular-nums; }
+  .app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+  @media (max-width: 1100px) {
+    html, body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; }
+    header, .alarms { position: sticky; z-index: 5; } header { top: 0; } .alarms { top: 60px; }
+    main { grid-template-columns: minmax(0, 1fr) !important; }
+    .left, .right { grid-template-rows: none !important; }
+    .left > .card, .right > .card { min-height: 320px; }
+  }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px; min-height: 60px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: calc(var(--fs) + 2px); font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  header .sub, .sub { color: var(--muted); font-size: var(--fs-small); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+    font-size: var(--fs-small); font-weight: 500; color: var(--ink); background: var(--white); white-space: nowrap; }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c, var(--muted)); }
+  .pill.ok { --c: var(--ok); } .pill.busy { --c: var(--accent); } .pill.warn { --c: var(--warn); } .pill.bad { --c: var(--alarm); border-color: #efc2bd; }
+  .pill.off { --c: var(--line2); color: var(--muted); }
+  .spacer { flex: 1; }
+  button.stop { background: var(--alarm); border-color: var(--alarm); color: #fff; font-weight: 800; padding: 0 18px; height: calc(var(--ctl) + 6px);
+    display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.15; font-size: calc(var(--fs) + 1px); }
+  button.stop small { font-weight: 500; font-size: calc(var(--fs-small) - 2px); opacity: .9; }
+  @media (hover: hover) and (pointer: fine) { button.stop:not(:disabled):hover { background: #911c13 !important; border-color: #911c13 !important; } }
+
+  .alarms { display: flex; align-items: center; gap: 8px; padding: 6px 16px; min-height: 44px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; font-size: var(--fs-small); }
+  .alarms .none { color: var(--muted); }
+  .al { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line2); border-left: 4px solid var(--faint); border-radius: 6px; padding: 4px 10px; background: var(--white); max-width: 100%; }
+  .al.bad { border-left-color: var(--alarm); background: var(--alarm-tint); border-color: #efc2bd; }
+  .al.warn { border-left-color: var(--warn); background: var(--warn-tint); border-color: #ecd3ad; }
+  body.stale main { opacity: .4; filter: grayscale(1); }
+
+  /* 화면: 왼쪽 = 지금 하는 일 (main 관제처럼 위→아래 흐름), 오른쪽 = 위치 노선도 · 안쪽 상태 · 명령 · 로그.
+     로봇에 실린 노트북에서 멀리서 읽히게: 글자 크게, 색은 상태에만 */
+  main { display: grid; grid-template-columns: minmax(0, 55fr) minmax(0, 45fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
+  .left { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .right { display: grid; grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .card h2 { margin: 0 0 10px; flex: none; font-size: var(--fs-small); color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+  /* 지금 하는 일 */
+  .job { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .job .title { font-size: calc(var(--fs) + 9px); font-weight: 700; letter-spacing: -.01em; }
+  .job .tag { font-size: var(--fs-small); color: var(--muted); border: 1px solid var(--line2); border-radius: 4px; padding: 1px 7px; background: var(--white); }
+  .job .res { margin-left: auto; font-size: calc(var(--fs) + 1px); font-weight: 700; }
+  .job .res.ok { color: var(--ok); } .job .res.bad { color: var(--alarm); } .job .res.run { color: var(--accent); }
+  .jmsg { color: var(--muted); font-size: var(--fs-small); min-height: 1.4em; margin-bottom: 10px; overflow-wrap: anywhere; }
+  .flow { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; }
+  .step { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; position: relative; padding: 0 12px 0 0; border-radius: 8px; min-height: 52px; transition: background .25s var(--ease); }
+  .step::before { content: ""; position: absolute; left: 16px; top: 38px; bottom: -14px; width: 2px; background: var(--line); }
+  .step:last-child::before { display: none; }
+  .step .dot { width: 30px; height: 30px; margin-left: 2px; border-radius: 50%; border: 2px solid var(--line2); background: var(--white);
+    display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--faint); position: relative; z-index: 1; }
+  .step .t { font-size: calc(var(--fs) + 3px); font-weight: 600; color: var(--faint); }
+  .step .st { font-size: var(--fs-small); color: var(--faint); white-space: nowrap; font-family: var(--mono); }
+  .step.done .dot { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .step.done::before { background: var(--ink); }
+  .step.done .t { color: var(--muted); font-weight: 500; }
+  .step.run { background: var(--accent-tint); }
+  .step.run .dot { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .step.run .dot::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: ring 1.6s var(--ease) infinite; }
+  @keyframes ring { 0% { opacity: .7; transform: scale(.8); } 100% { opacity: 0; transform: scale(1.35); } }
+  .step.run .t { color: var(--ink); font-weight: 700; }
+  .step.run .st { color: var(--accent); font-weight: 700; }
+  .step.bad { background: var(--alarm-tint); }
+  .step.bad .dot { border-color: var(--alarm); background: var(--alarm); color: #fff; }
+  .step.bad .t, .step.bad .st { color: var(--alarm); font-weight: 700; }
+  .idle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); text-align: center; }
+  .idle b { font-size: calc(var(--fs) + 14px); color: var(--ink); font-weight: 700; }
+
+  /* 위치 노선도: 실제 맵 대신 한 줄. 자리 = 점, 로봇 = 주황 점, 가는 구간 = teal */
+  .line { position: relative; height: 92px; margin: 4px 36px 0; }
+  .line .rail { position: absolute; left: 0; right: 0; top: 30px; height: 4px; background: var(--line); border-radius: 2px; }
+  .line .go { position: absolute; top: 30px; height: 4px; background: var(--accent); border-radius: 2px; transition: left .4s var(--ease), width .4s var(--ease); }
+  .line .stn { position: absolute; top: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .line .stn i { width: 20px; height: 20px; border-radius: 50%; background: var(--white); border: 3px solid var(--ink); display: block; }
+  .line .stn.small i { width: 14px; height: 14px; margin-top: 3px; border-width: 2px; border-color: var(--line2); }
+  .line .stn.target i { border-color: var(--accent); background: var(--accent-tint); }
+  .line .stn span { font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+  .line .stn.small span { font-weight: 500; color: var(--muted); }
+  .line .stn.target span { color: var(--accent); font-weight: 700; }
+  .line .bot { position: absolute; top: 4px; transform: translateX(-50%); transition: left .4s var(--ease); display: flex; flex-direction: column; align-items: center; }
+  .line .bot b { width: 22px; height: 22px; border-radius: 6px; background: var(--warn); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--warn); margin-top: 23px; }
+  .line .bot.off b { background: var(--line2); box-shadow: 0 0 0 1px var(--line2); }
+  .plan { flex: 1; min-height: 0; width: 100%; display: block; }
+  .plan .wall { fill: var(--white); stroke: #7d8c96; stroke-width: 10; stroke-linejoin: round; }
+  .plan .floor { fill: var(--white); } .plan .floor.here { fill: var(--accent-tint); }
+  .plan .block { fill: #e6eaed; stroke: #7d8c96; stroke-width: 10; stroke-linejoin: round; }
+  .plan .wl { stroke: #7d8c96; stroke-width: 10; stroke-linecap: round; }
+  .plan .rl { fill: #a8b4bc; font-size: 34px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+  .plan .rl.on { fill: var(--accent-dk); }
+  .plan .route { fill: none; stroke: var(--accent); stroke-width: 6; stroke-dasharray: 14 10; stroke-linecap: round; stroke-linejoin: round; }
+  .plan .route.done { stroke: var(--line2); opacity: .8; }
+  .plan .route.flow { animation: flow 1s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -24; } }
+  .plan .pulse { fill: none; stroke: var(--accent); stroke-width: 4; transform-box: fill-box; transform-origin: center; animation: pulse 1.6s ease-out infinite; }
+  @keyframes pulse { from { transform: scale(1); opacity: .9; } to { transform: scale(3.2); opacity: 0; } }
+  .plan .botg { transition: transform .6s linear; }
+  @media (prefers-reduced-motion: reduce) { .plan .route.flow, .plan .pulse { animation: none; } .plan .botg { transition: none; } }
+  .plan .spot { fill: var(--ink); stroke: #fff; stroke-width: 4; } .plan .spot.goal { fill: var(--accent); }
+  .plan .start { fill: #fff; stroke: var(--muted); stroke-width: 4; } .plan .start.goal { stroke: var(--accent); }
+  .plan .slot { fill: none; stroke: var(--muted); stroke-width: 3; stroke-dasharray: 6 5; }
+  .plan .arm { fill: var(--ink); } .plan .armt { fill: #fff; font-size: 22px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+  .plan .sl { fill: var(--ink); font-size: 28px; font-weight: 700; text-anchor: middle; }
+  .plan .sm { fill: var(--muted); font-size: 22px; font-weight: 700; text-anchor: middle; }
+  .plan .bot { fill: var(--warn); stroke: #fff; stroke-width: 3; transition: transform .4s var(--ease); }
+  .plan .bot.old { fill: var(--line2); }
+  .wherenote { font-size: var(--fs-small); color: var(--muted); margin-top: 2px; min-height: 1.4em; }
+
+  .info { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .info div { padding: 2px 12px; font-size: var(--fs-small); color: var(--muted); border-left: 1px solid var(--line); min-width: 0; }
+  .info div:first-child { border-left: 0; padding-left: 0; }
+  .info b { display: block; color: var(--ink); font-size: calc(var(--fs) + 1px); font-weight: 600; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 명령 (접어 둠 — 평소엔 서버·음성으로) */
+  details.cmds summary { cursor: pointer; font-size: var(--fs-small); font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details.cmds summary::before { content: "▸"; color: var(--muted); }
+  details.cmds[open] summary::before { content: "▾"; }
+  .grp { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .grp:first-of-type { margin-top: 10px; }
+  .grp label { width: 3.6em; color: var(--muted); font-size: var(--fs-small); font-weight: 600; flex: none; }
+  button { height: var(--ctl); padding: 0 14px; background: var(--white); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-ctl);
+    font: inherit; font-size: calc(var(--fs) - 1px); font-weight: 500; cursor: pointer;
+    transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease); }
+  button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover { transform: translateY(-1px); border-color: var(--muted); background: #f1f4f5; }
+    button.primary:not(:disabled):hover { background: var(--accent-dk); border-color: var(--accent-dk); }
+  }
+  button:not(:disabled):active { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  select { height: var(--ctl); background: var(--white); border: 1px solid var(--line2); color: var(--ink); border-radius: var(--r-ctl); padding: 0 8px; font: inherit; font-size: calc(var(--fs) - 1px); }
+  .cmdres { font-size: var(--fs-small); color: var(--muted); margin-top: 6px; min-height: 1.4em; }
+  .cmdres.bad { color: var(--alarm); font-weight: 600; }
+
+  .log { flex: 1; min-height: 0; overflow: auto; font-size: calc(var(--fs-small) - .5px); line-height: 1.7; }
+  .log .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log .t { color: var(--faint); margin-right: 10px; font-family: var(--mono); }
+  .log .cmd { color: var(--accent); } .log .bad { color: var(--alarm); font-weight: 600; } .log .good { color: var(--ok); }
+  .log .say { color: var(--ink); } .log .event, .log .state, .log .task { color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .step.run .dot::after { animation: none; opacity: .5; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>빅핑키 모바일</h1>
+    <span class="sub">현장 화면</span>
+    <span class="pill off" id="p-link">link</span>
+    <span class="pill off" id="p-nav">Nav2</span>
+    <span class="pill off" id="p-dock">도킹</span>
+    <span class="pill off" id="p-arm">팔</span>
+    <span class="pill off" id="p-pose">위치</span>
+    <span class="spacer"></span>
+    <span id="clock" class="sub" title="마지막으로 상태를 받은 시각">받은 시각 --:--:--</span>
+    <button class="stop" id="stop" disabled title="지금 작업을 취소 (말로 '멈춰' 와 같음: 바퀴 잠금·팔 멈춤). 로봇의 비상정지 버튼을 대신하지 않음">멈춰<small>지금 작업 취소 · 비상정지 아님</small></button>
+  </header>
+  <main>
+    <section class="left">
+      <div class="card">
+        <h2>지금 하는 일 <span class="sub" id="taskid"></span></h2>
+        <div id="jobbox"></div>
+      </div>
+    </section>
+    <section class="right">
+      <div class="card">
+        <h2>위치 <span class="sub" id="where"></span></h2>
+        <svg class="plan" id="plan" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+      <div class="card">
+        <h2>로그 <span class="sub">최신이 위</span></h2>
+        <div class="log" id="log"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const TOOL_WORD = {driver: '드라이버', hammer: '망치', axe: '도끼', wrench: '스패너'};
+const AREA_WORD = {workspace: '작업장', assembly: '조립대', openarm: '오픈암', home: '오픈암 칸'};
+// 위치 그림: 12-17 맵(.pgm)을 보고 손으로 단순화한 평면도 (지도 좌표 m). 맵을 시계방향 90° 돌림: 맵 위 → 오른쪽, 맵 오른쪽 → 아래.
+//   방 = 네모 합집합(테두리만 바깥), 벽 = 문 자리를 비운 선. 로봇은 실제 좌표·실제 크기.
+const ROOMS = [
+  {k: 'corr', g: 'corr', x0: -3.15, x1: -1.45, y0: -10.2, y1: 1.95},
+  {k: 'top', g: 'asm', x0: -1.45, x1: 2.9, y0: -1.43, y1: 1.95},
+  {k: 'east', g: 'asm', x0: 0.75, x1: 2.9, y0: -7.2, y1: -1.43},
+  {k: 'mid', g: 'asm', x0: -1.45, x1: 2.9, y0: -7.2, y1: -5.3},
+  {k: 'work', g: 'work', x0: -1.45, x1: 4.65, y0: -11.75, y1: -7.35},
+];
+const BLOCK = {x0: -1.45, x1: 0.75, y0: -5.3, y1: -1.43};          // 가운데 막힌 곳
+const WALLS = [[2.1, -4.48, 2.9, -4.48], [2.1, -5.28, 2.9, -5.28],  // 오픈암 칸 양옆 벽 (맵에서 읽음)
+  [-1.45, -0.64, -1.45, -6.27], [-1.45, -8.15, -1.45, -10.2], [-1.45, -7.2, -1.45, -7.35]];  // 통로 벽 (문 자리 비움)
+const GROUP_WORD = {corr: '통로', asm: '조립대 방', work: '작업장'};
+const GROUP_LABEL = {corr: [-2.3, -3.2], asm: [-0.9, 0.25], work: [3.9, -9.6]};
+const AREA_GROUP = {workspace: 'work', assembly: 'asm', openarm: 'asm'};
+const ARM_AT = [2.5, -3.95];
+const CELL_Y = (-4.48 + -5.28) / 2;                               // 오픈암 칸 양옆 벽(WALLS 첫 둘) 가운데                                       // 오픈암 로봇팔: home 에 도킹한 핑키 왼쪽 벽 너머
+let routeFrom = {id: '', from: ''};
+let S = null, MAP = null, fails = 0;
+
+function pill(id, p, name) { const e = $(id); if (!p) return; e.className = 'pill ' + p.level; e.textContent = p.text; e.title = name; }
+function hhmmss(d) { return d.toTimeString().slice(0, 8); }
+function secs(s) { if (s < 0) return ''; s = Math.round(s); return s < 60 ? s + '초' : Math.floor(s / 60) + '분 ' + (s % 60) + '초'; }
+
+// ---------- 지금 하는 일 (위 → 아래) ----------
+function drawJob() {
+  const box = $('jobbox'), t = S.task;
+  $('taskid').textContent = t.task_id ? '작업 ' + t.task_id : '';
+  if (!t.task_id) {
+    box.className = 'idle';
+    box.innerHTML = `<b>${S.module.word}</b><span>${S.module.message || '명령을 기다리는 중 (서버 · 말 · 아래 명령)'}</span>`;
+    return;
+  }
+  box.className = '';
+  box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.flex = '1'; box.style.minHeight = '0';
+  const res = t.state === 2 ? ['ok', '성공'] : (t.state === 3 || t.state === 5) ? ['bad', t.word] : t.state === 4 ? ['bad', '취소됨'] : ['run', t.word || '받음'];
+  const head = `<div class="job"><span class="title">${esc(t.title || t.stage || '작업')}</span>` +
+    (t.from ? `<span class="tag">${t.from}에서</span>` : '') + `<span class="res ${res[0]}">${esc(res[1])}</span></div>` +
+    `<div class="jmsg">${esc(t.message || S.module.message || '')}</div>`;
+  const rows = (t.flow || []).map((f, i) => {
+    const cls = f.status === 2 ? 'done' : f.status === 1 ? 'run' : f.status === 3 ? 'bad' : '';
+    const mark = f.status === 2 ? '✓' : f.status === 3 ? '!' : (i + 1);
+    const st = f.status === 1 ? '하는 중 ' + secs(f.secs) : f.status === 3 ? '실패' : f.seen && f.secs >= 0 ? secs(f.secs) : '';
+    return `<li class="step ${cls}"><span class="dot">${mark}</span><span class="t">${esc(f.name)}</span><span class="st">${st}</span></li>`;
+  }).join('');
+  box.innerHTML = head + `<ol class="flow">${rows}</ol>`;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])); }
+
+// ---------- 위치 (도형) ----------
+async function loadMap() {
+  try { MAP = await fetch('/api/map', {cache: 'no-store'}).then(r => r.json()); } catch (e) { MAP = null; }
+}
+function snap(pl, p) {                             // pl 위에서 p 와 가장 가까운 점 {x, y, yaw(구간 방향), i(구간), d}
+  let best = {d: 1e9};
+  for (let i = 0; i + 1 < pl.length; i++) {
+    const a = pl[i], b = pl[i + 1], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1e-9;
+    const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L));
+    const x = a.x + u * dx, y = a.y + u * dy, d = Math.hypot(p.x - x, p.y - y);
+    if (d < best.d) best = {x, y, d, i, yaw: Math.atan2(dy, dx)};
+  }
+  return best;
+}
+function drawPlan() {
+  const svg = $('plan');
+  const X0 = -3.4, X1 = 4.9, Y0 = -12.0, Y1 = 2.2, K = 60;          // 1 m = 60 (svg 좌표)
+  svg.setAttribute('viewBox', `-10 -10 ${(Y1 - Y0) * K + 20} ${(X1 - X0) * K + 20}`);
+  const sx = (x, y) => (y - Y0) * K, sy = (x, y) => (x - X0) * K;  // 시계방향 90°
+  const ang = (yaw) => Math.atan2(Math.cos(yaw), Math.sin(yaw)) * 57.2958;
+  const rect = (r, cls) => `<rect class="${cls}" x="${sx(r.x0, r.y0)}" y="${sy(r.x0, r.y0)}" width="${(r.y1 - r.y0) * K}" height="${(r.x1 - r.x0) * K}"/>`;
+  const P = {}; (MAP && MAP.places || []).forEach(p => P[p.name] = p);
+  const inside = (r, x, y) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+  const pose = S && S.pose;
+  const t = S && S.task, going = t && t.type === 'go_area' && (t.state === 0 || t.state === 1);
+  const room = pose ? ROOMS.find(r => inside(r, pose.x, pose.y)) : null;
+  const here = room ? room.g : null;
+  let h = '', shown = null;
+  ROOMS.forEach(r => h += rect(r, 'wall'));
+  ROOMS.forEach(r => h += rect(r, 'floor' + (r.g === here ? ' here' : '')));
+  h += rect(BLOCK, 'block');
+  WALLS.forEach(w => h += `<line class="wl" x1="${sx(w[0], w[1])}" y1="${sy(w[0], w[1])}" x2="${sx(w[2], w[3])}" y2="${sy(w[2], w[3])}"/>`);
+  Object.keys(GROUP_WORD).forEach(g => { const [x, y] = GROUP_LABEL[g];
+    h += `<text class="rl${g === here ? ' on' : ''}" x="${sx(x, y)}" y="${sy(x, y)}">${GROUP_WORD[g]}</text>`; });
+  // 길: 작업 시작 때 가장 가까운 자리 → 정해 둔 경유점 → 목적지
+  if (going && pose) {
+    if (routeFrom.id !== t.task_id && MAP && P[t.area]) {   // 작업 처음 볼 때 한 번 (지도 받은 뒤): 목적지로 끝나는 길 중 지금 위치에 가장 가까운 것
+      let best = null, bd = 1e9;
+      (MAP && MAP.routes || []).filter(r => r.key.endsWith('>' + t.area)).forEach(r => {
+        const pl = [P[r.key.split('>')[0]]].concat(r.via.map(n => P[n]), [P[t.area]]).filter(Boolean);
+        const d = snap(pl, pose).d; if (d < bd) { bd = d; best = pl; } });
+      routeFrom = {id: t.task_id, pts: best && bd < 1.5 ? best : [pose, P[t.area]].filter(Boolean)};
+    }
+    const pl = routeFrom.id === t.task_id ? routeFrom.pts : [];
+    if (pl.length > 1) {
+      const q = snap(pl, pose);
+      const done = pl.slice(0, q.i + 1).concat([q]), left = [q].concat(pl.slice(q.i + 1));
+      const line = (a) => a.map(p => sx(p.x, p.y) + ',' + sy(p.x, p.y)).join(' ');
+      h += `<polyline class="route done" points="${line(done)}"/><polyline class="route flow" points="${line(left)}"/>`;
+      shown = {x: q.x, y: q.y, yaw: q.yaw};
+    }
+  }
+  if (!going && pose) {                            // 멈춤: 가까운 자리(1 m 안)에 붙임, 멀면 방 칸만 칠함
+    let best = null, bd = 1.0;
+    ['assembly', 'workspace', 'openarm', 'home'].forEach(n => { const p = P[n]; if (!p) return;
+      const d = Math.hypot(p.x - pose.x, p.y - pose.y); if (d < bd) { bd = d; best = n === 'home' ? Object.assign({}, p, {y: CELL_Y}) : p; } });
+    if (best) shown = {x: best.x, y: best.y, yaw: best.yaw != null ? best.yaw : pose.yaw};
+  }
+  // 오픈암: 도킹 시작점(작은 동그라미) · home 도킹 자리(점선 몸) · 로봇팔
+  const hm = P.home && Object.assign({}, P.home, {y: CELL_Y});   // 그림은 칸 양옆 벽 가운데에 (평면도는 단순화라 실제 y 대신)
+  if (hm) h += `<g transform="translate(${sx(hm.x, hm.y)} ${sy(hm.x, hm.y)}) rotate(${ang(hm.yaw || 0)})"><rect class="slot" x="${-0.52 * K}" y="${-0.29 * K}" width="${0.64 * K}" height="${0.58 * K}" rx="8"/></g>`;
+  const ax = sx(ARM_AT[0], ARM_AT[1]), ay = sy(ARM_AT[0], ARM_AT[1]);
+  h += `<rect class="arm" x="${ax - 20}" y="${ay - 20}" width="40" height="40" rx="10"/><text class="armt" x="${ax}" y="${ay}">팔</text>` +
+    `<text class="sl" x="${ax}" y="${ay - 34}">오픈암</text>`;
+  if (P.openarm) { const o = P.openarm;
+    if (going && t.area === 'openarm') h += `<circle class="pulse" cx="${sx(o.x, o.y)}" cy="${sy(o.x, o.y)}" r="8"/>`;
+    h += `<circle class="start${going && t.area === 'openarm' ? ' goal' : ''}" cx="${sx(o.x, o.y)}" cy="${sy(o.x, o.y)}" r="8"/><text class="sm" x="${sx(o.x, o.y)}" y="${sy(o.x, o.y) - 22}">도킹 시작</text>`; }
+  [['assembly', '조립대'], ['workspace', '작업대']].forEach(([n, w]) => { const p = P[n]; if (!p) return;
+    if (going && t.area === n) h += `<circle class="pulse" cx="${sx(p.x, p.y)}" cy="${sy(p.x, p.y)}" r="13"/>`;
+    h += `<circle class="spot${going && t.area === n ? ' goal' : ''}" cx="${sx(p.x, p.y)}" cy="${sy(p.x, p.y)}" r="13"/><text class="sl" x="${sx(p.x, p.y)}" y="${sy(p.x, p.y) + 46}">${w}</text>`; });
+  if (!svg.querySelector('#pl')) svg.innerHTML = '<g id="pl"></g><g id="bot" class="botg"><rect class="bot" x="' + (-0.52 * K) + '" y="' + (-0.29 * K) +
+    '" width="' + (0.64 * K) + '" height="' + (0.58 * K) + '" rx="8"/><path d="M ' + (0.12 * K) + ' 0 L ' + (0.12 * K - 16) + ' -12 L ' + (0.12 * K - 16) + ' 12 Z" fill="#fff"/></g>';
+  svg.querySelector('#pl').innerHTML = h;
+  const bot = svg.querySelector('#bot');
+  bot.style.display = shown ? '' : 'none';
+  bot.querySelector('.bot').classList.toggle('old', !!pose && pose.age >= 2);
+  if (shown) {                                     // 회전은 가까운 쪽으로 (359° → 1° 가 한 바퀴 돌지 않게)
+    let d = ang(shown.yaw); const prev = +bot.dataset.deg || d; d = prev + ((d - prev + 540) % 360 - 180); bot.dataset.deg = d;
+    bot.style.transform = `translate(${sx(shown.x, shown.y)}px, ${sy(shown.x, shown.y)}px) rotate(${d}deg)`;
+  }
+  const inCell = pose && hm && pose.x > 2.1 && pose.y < -4.48 && pose.y > -5.28;
+  $('where').textContent = !pose ? '위치 없음 (amcl)' : going ? `${t.title} 중` + (here ? ' · ' + GROUP_WORD[here] : '') : inCell ? '오픈암 도킹 자리' : here ? GROUP_WORD[here] : '';
+}
+
+// ---------- 상태 ----------
+function render() {
+  if (!S) return;
+  pill('p-link', S.pills.link, 'mobile_robot_link (/mobile/state)');
+  pill('p-nav', S.pills.nav, 'go_area 서버 (navigation.launch)');
+  pill('p-dock', S.pills.dock, '~/.ros/mobile_dock_state');
+  pill('p-arm', S.pills.arm, '/arm/state');
+  pill('p-pose', S.pills.pose, 'TF map → base_footprint (amcl)');
+  drawJob();
+  drawPlan();
+  $('stop').disabled = !S.can.cancel;
+  const lg = $('log'); lg.innerHTML = '';
+  S.log.slice(0, 30).forEach(l => {
+    const d = document.createElement('div'); d.className = 'r ' + l.kind;
+    const tm = document.createElement('span'); tm.className = 't'; tm.textContent = hhmmss(new Date(l.t * 1000));
+    d.appendChild(tm); d.appendChild(document.createTextNode(l.text)); d.title = l.text; lg.appendChild(d);
+  });
+}
+
+async function poll() {
+  try {
+    S = await fetch('/api/state', {cache: 'no-store'}).then(r => r.json()); fails = 0;
+    document.body.classList.remove('stale');
+    $('clock').textContent = '받은 시각 ' + hhmmss(new Date());
+    render();
+  } catch (e) {
+    if (++fails >= 3) { document.body.classList.add('stale'); $('clock').textContent = '화면 서버 연결 끊김'; }
+  }
+}
+
+// 멈춰 (지금 작업 취소 = 말로 '멈춰'). 그 밖의 명령은 서버·말로 (화면은 보기용, /api/command 는 그대로 있음)
+$('stop').addEventListener('click', async () => {
+  if (!S || !S.module.task_id) return;
+  try {
+    await fetch('/api/command', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({type: 'cancel', target_task_id: S.module.task_id})});
+  } catch (e) {}
+  poll();
+});
+
+loadMap();
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

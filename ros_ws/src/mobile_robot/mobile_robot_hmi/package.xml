@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mobile_robot_hmi</name>
+  <version>0.1.0</version>
+  <description>Mobile robot local HMI (web page served by C++ httplib), same style as assembly_robot_link local HMI and main_service. Commands go through factory_interfaces TaskCommand like main_service.</description>
+  <maintainer email="junyeoby@users.noreply.github.com">JunYeoby</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>factory_interfaces</depend>
+  <depend>mobile_robot_interfaces</depend>
+  <depend>mobile_robot_mission</depend>
+  <depend>yaml_cpp_vendor</depend>
+  <exec_depend>mobile_robot_navigation</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
