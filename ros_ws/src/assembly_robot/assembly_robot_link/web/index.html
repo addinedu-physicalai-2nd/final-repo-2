@@ -71,7 +71,7 @@
 
   main { display: grid; grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
   .left { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, .85fr); gap: 12px; min-height: 0; }
-  .right { display: grid; grid-template-rows: minmax(0, 1.5fr) auto minmax(0, .7fr); gap: 12px; min-height: 0; }
+  .right { display: grid; grid-template-rows: minmax(0, 2fr) auto minmax(0, .55fr); gap: 12px; min-height: 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; position: relative; }
   .card h2 { margin: 0 0 10px; flex: none; font-size: var(--fs-small); color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 14px; }
 
@@ -98,25 +98,49 @@
   .key i.ik { background: var(--ink); } .key i.act { background: var(--accent); }
   .key i.ring { border: 2px solid var(--accent); border-radius: 50%; width: 11px; height: 11px; }
 
-  /* 상태 다이어그램 */
-  .flow svg { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
-  .box rect { fill: var(--white); stroke: var(--line2); stroke-width: 1.25; transition: fill .2s var(--ease), stroke .2s var(--ease); }
-  .box text { fill: var(--ink); font-size: 18px; font-weight: 600; text-anchor: middle; }
-  .box .tag { font-size: 14px; font-weight: 600; fill: var(--faint); text-anchor: start; }
-  .box.act .tag { fill: var(--accent); }
-  .box .sub { fill: var(--muted); font-size: 15px; font-weight: 400; }
-  .box.done rect { fill: var(--ground); stroke: var(--line); }
-  .box.done text { fill: var(--muted); }
-  .box.active rect { stroke-width: 2; }
-  .box.active.ik rect, .box.active.plain rect { stroke: var(--ink); }
-  .box.active.act rect { stroke: var(--accent); fill: var(--accent-tint); }
-  .box.active.alert rect { stroke: var(--alarm); fill: var(--alarm-tint); }
-  .box.active.wait rect { stroke: var(--warn); fill: var(--warn-tint); }
-  .box.hold rect { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 6 4; fill: var(--warn-tint); }
-  .edge path { fill: none; stroke: #d5dcdf; stroke-width: 2; stroke-linecap: round; }
-  .edge path.f { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 99999; stroke-dashoffset: 99999; }
-  .edge .lbl { fill: var(--muted); font-size: 14px; }
-  .pulse { fill: var(--ink); }
+  /* 지금 하는 일: 관제 화면·모바일 현장 화면과 같은 단계 목록 (번호 원 + 이어지는 선) */
+  .flowcard { overflow: hidden; }
+  .job { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .job .title { font-size: calc(var(--fs) + 9px); font-weight: 700; letter-spacing: -.01em; }
+  .job .tag { font-size: var(--fs-small); color: var(--muted); border: 1px solid var(--line2); border-radius: 4px; padding: 1px 7px; background: var(--white); }
+  .job .res { margin-left: auto; font-size: calc(var(--fs) + 1px); font-weight: 700; color: var(--muted); }
+  .job .res.ok { color: var(--ok); } .job .res.bad { color: var(--alarm); } .job .res.run { color: var(--accent); } .job .res.warn { color: var(--warn); }
+  .jmsg { color: var(--muted); font-size: var(--fs-small); min-height: 1.4em; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .flow { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; }
+  .step { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; position: relative; padding: 0 12px 0 0; border-radius: 8px; min-height: 48px; transition: background .25s var(--ease); }
+  .step::before { content: ""; position: absolute; left: 16px; top: 36px; bottom: -12px; width: 2px; background: var(--line); }
+  .step:last-child::before { display: none; }
+  .step .dot { width: 30px; height: 30px; margin-left: 2px; border-radius: 50%; border: 2px solid var(--line2); background: var(--white);
+    display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--faint); position: relative; z-index: 1; }
+  .step .t { font-size: calc(var(--fs) + 3px); font-weight: 600; color: var(--faint); }
+  .step .t small { font-size: var(--fs-small); font-weight: 500; margin-left: 8px; color: var(--faint); }
+  .step .t small.act { color: var(--accent); }
+  .step .st { font-size: var(--fs-small); color: var(--faint); white-space: nowrap; font-family: var(--mono); }
+  .step.done .dot { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .step.done::before { background: var(--ink); }
+  .step.done .t { color: var(--muted); font-weight: 500; }
+  .step.run { background: var(--accent-tint); }
+  .step.run .dot { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .step.run .dot::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: ring 1.6s var(--ease) infinite; }
+  @keyframes ring { 0% { opacity: .7; transform: scale(.8); } 100% { opacity: 0; transform: scale(1.35); } }
+  .step.run .t { color: var(--ink); font-weight: 700; }
+  .step.run .st { color: var(--accent); font-weight: 700; }
+  .step.bad { background: var(--alarm-tint); }
+  .step.bad .dot { border-color: var(--alarm); background: var(--alarm); color: #fff; }
+  .step.bad .t, .step.bad .st { color: var(--alarm); font-weight: 700; }
+  .step.wait { background: var(--warn-tint); }
+  .step.wait .dot { border-color: var(--warn); background: var(--warn); color: #fff; }
+  .step.wait .t, .step.wait .st { color: var(--warn); font-weight: 700; }
+  .step.hold .dot { border: 2px dashed var(--warn); color: var(--warn); }
+  .step.hold .t, .step.hold .st { color: var(--warn); font-weight: 700; }
+  @media (max-height: 860px) {               /* 노트북 화면: 여섯 단계가 스크롤 없이 다 보이게 */
+    .right { grid-template-rows: minmax(0, 2.6fr) auto minmax(0, .5fr); }
+    .step { min-height: 33px; } .step::before { top: 29px; bottom: -5px; left: 15px; } .flowcard h2 { margin-bottom: 6px; }
+    .banner { padding: 6px 10px; }
+    .step .dot { width: 26px; height: 26px; font-size: 12px; } .step .t { font-size: calc(var(--fs) + 1px); }
+    .job .title { font-size: calc(var(--fs) + 6px); } .jmsg { margin-bottom: 4px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .step.run .dot::after { animation: none; opacity: .5; } }
 
   /* 제어: 버튼 한 가지 모양, 채운 버튼은 조립 요청 하나 */
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -139,7 +163,7 @@
   .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; align-items: center; }
   .chip { font-size: var(--fs-small); padding: 2px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--white); }
   .chip.cur { border-color: var(--accent); color: var(--accent); }
-  .info { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 12px; border-top: 1px solid var(--line); }
+  .info { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 6px; border-top: 1px solid var(--line); }
   .info div { padding: 10px 12px 2px; font-size: var(--fs-small); color: var(--muted); border-left: 1px solid var(--line); }
   .info div:first-child { border-left: 0; padding-left: 0; }
   .info b { display: block; color: var(--ink); font-size: calc(var(--fs) + 2px); font-weight: 500; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -152,8 +176,7 @@
   .log .cmd { color: var(--accent); }
   .log .reject { color: var(--alarm); font-weight: 600; }
   /* 알림 띠: 다이어그램 아래 (위에 덮으면 멈춘 단계 박스가 가려짐) */
-  .flow svg { order: 1; } .flow .banner { order: 2; }
-  .banner { display: none; flex: none; margin-top: 8px; padding: 9px 12px; border-radius: 6px;
+  .banner { display: none; flex: none; margin: 0 0 8px; padding: 9px 12px; border-radius: 6px;
     font-size: var(--fs-small); font-weight: 500; color: var(--ink); border-left: 3px solid; }
   .banner.show { display: block; }
   .banner.paused { background: var(--alarm-tint); border-color: var(--alarm); }
@@ -196,14 +219,12 @@
     </section>
 
     <section class="right">
-      <div class="card flow">
-        <h2>작업 사이클 <span class="key"><i class="ik"></i>정해진 이동</span><span class="key"><i class="act"></i>학습 동작</span></h2>
+      <div class="card flowcard">
+        <h2>지금 하는 일 <span class="sub" id="taskid"></span><span class="key"><i class="ik"></i>정해진 이동</span><span class="key"><i class="act"></i>학습 동작</span></h2>
+        <div class="job"><span class="title" id="jTitle">명령 대기</span><span class="tag" id="jTag" style="display:none"></span><span class="res" id="jRes">대기</span></div>
+        <div class="jmsg" id="jMsg"></div>
         <div id="banner" class="banner"></div>
-        <svg id="flow" viewBox="0 36 1090 318" aria-label="작업 사이클 상태 다이어그램">
-          <g id="edges"></g>
-          <g id="boxes"></g>
-          <circle id="pulse" class="pulse" r="4" cx="-50" cy="-50"/>
-        </svg>
+        <ol class="flow" id="flow"></ol>
       </div>
 
       <div class="card">
@@ -237,7 +258,7 @@
 </div>
 
 <script>
-// ---------------------------------------------------------------- 다이어그램 정의
+// ---------------------------------------------------------------- 지금 하는 일 (관제·모바일 현장 화면과 같은 단계 목록)
 // 서버 작업이면 작업 번호(job_id, 예 D1)로 보임. 조립을 여러 개 나눈 것은 D1 2/3 처럼. 없으면 mission id 그대로
 function J(s, id) {
   const j = s.jobs && s.jobs[id];
@@ -249,114 +270,33 @@ function J(s, id) {
   return k > 0 ? `${j} ${id.slice(k + 1)}` : j;
 }
 // 단계 번호는 mission_node 와 같음: 0 대기, 1 판정, 2 집기, 3 결합, 4 칸 위로, 5 놓기, 6 준비/다음, 7 부품 대기, 8 멈춤, 9 배달
-// 배달은 사이클 옆 가지: 결합 끝·칸 위에서 바로 실을 때는 선으로 들어오고, 트레이에서 꺼낼 때는 박스만 켜짐
-const BOX = {
-  0: { x: 10,  y: 50,  t: '명령 대기', tag: '', kind: 'plain' },
-  1: { x: 235, y: 50,  t: '탑캠 판정', tag: '', kind: 'plain' },
-  2: { x: 460, y: 50,  t: '집기', tag: '이동', kind: 'ik' },
-  3: { x: 685, y: 50,  t: '결합', tag: '학습', kind: 'act' },
-  4: { x: 685, y: 250, t: '칸 위로', tag: '이동', kind: 'ik' },
-  5: { x: 460, y: 250, t: '놓기', tag: '학습', kind: 'act' },
-  6: { x: 235, y: 250, t: '다음 / 복귀', tag: '이동', kind: 'ik' },
-  9: { x: 910, y: 150, t: '배달', tag: '이동', kind: 'ik' },
-};
-const W = 165, H = 92;
-const cx = s => BOX[s].x + W / 2, cy = s => BOX[s].y + H / 2;
-// 화살표 (from, to, path, 라벨)
-const EDGES = [
-  [0, 1, () => `M${BOX[0].x + W},${cy(0)} L${BOX[1].x - 4},${cy(1)}`, '명령'],
-  [1, 2, () => `M${BOX[1].x + W},${cy(1)} L${BOX[2].x - 4},${cy(2)}`, ''],
-  [2, 3, () => `M${BOX[2].x + W},${cy(2)} L${BOX[3].x - 4},${cy(3)}`, ''],
-  [3, 4, () => `M${cx(3)},${BOX[3].y + H} L${cx(4)},${BOX[4].y - 4}`, '결합 확인'],
-  [4, 5, () => `M${BOX[4].x},${cy(4)} L${BOX[5].x + W + 4},${cy(5)}`, ''],
-  [5, 6, () => `M${BOX[5].x},${cy(5)} L${BOX[6].x + W + 4},${cy(6)}`, '놓음'],
-  [6, 2, () => `M${BOX[6].x + W - 30},${BOX[6].y} C${BOX[6].x + W - 30},${BOX[6].y - 60} ${BOX[2].x + 30},${BOX[2].y + H + 60} ${BOX[2].x + 30},${BOX[2].y + H + 4}`, '다음 작업 (겹치기)'],
-  [6, 1, () => `M${BOX[6].x + 40},${BOX[6].y} L${BOX[1].x + 40},${BOX[1].y + H + 4}`, '다시 판정'],
-  [6, 0, () => `M${BOX[6].x},${cy(6)} C${cx(0)},${cy(6)} ${cx(0)},${BOX[0].y + H + 60} ${cx(0)},${BOX[0].y + H + 4}`, '할 일 없음'],
-  [3, 9, () => `M${BOX[3].x + W},${cy(3)} L${BOX[9].x - 4},${cy(9) - 18}`, ''],
-  [4, 9, () => `M${BOX[4].x + W},${cy(4)} L${BOX[9].x - 4},${cy(9) + 18}`, '바로 실음'],
+// 화면 목록은 한 사이클 1~6. 7 은 1번(판정)에, 8 은 멈춘 단계(hold_step)에 표시. 9(배달)는 실을 개수만큼의 목록으로 바뀜
+const STEPS = [
+  { n: 1, t: '탑캠 판정' },
+  { n: 2, t: '집기', kind: 'ik' },
+  { n: 3, t: '결합', kind: 'act' },
+  { n: 4, t: '완성품 칸 위로', kind: 'ik' },
+  { n: 5, t: '놓기', kind: 'act' },
+  { n: 6, t: '다음 / 복귀', kind: 'ik' },
 ];
-const NS = 'http://www.w3.org/2000/svg';
+const NS = 'http://www.w3.org/2000/svg';   // 트레이 그림용
 const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const KIND_KO = { ik: '정해진 이동', act: '학습 동작' };
+function secs(x) { if (x == null || x < 0) return ''; x = Math.round(x); return x < 60 ? x + '초' : Math.floor(x / 60) + '분 ' + (x % 60) + '초'; }
+function esc(t) { return String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
-function buildFlow() {
-  const ge = document.getElementById('edges'), gb = document.getElementById('boxes');
-  for (const [a, b, d, lbl] of EDGES) {
-    const g = el('g', { class: 'edge', id: `e${a}${b}` }, ge);
-    el('path', { d: d() }, g);
-    el('path', { d: d(), class: 'f' }, g);
-    if (lbl) {
-      const p = g.querySelector('path'); const L = p.getTotalLength(); const m = p.getPointAtLength(L / 2);
-      const vert = a === 3, curve = a === 6, dlv = b === 9;   // 배달로 가는 선: 라벨은 선 오른쪽 아래 (배달 박스 밑)
-      el('text', { x: m.x + (dlv ? 12 : vert ? 10 : curve ? 8 : 0), y: m.y + (dlv ? 18 : vert ? 4 : -9), class: 'lbl',
-        'text-anchor': dlv || vert || curve ? 'start' : 'middle' }, g).textContent = lbl;
-    }
-  }
-  for (const s in BOX) {
-    const B = BOX[s];
-    const g = el('g', { class: `box ${B.kind}`, id: `b${s}` }, gb);
-    el('rect', { x: B.x, y: B.y, width: W, height: H, rx: 8 }, g);
-    el('text', { x: B.x + W / 2, y: B.y + 46 }, g).textContent = B.t;
-    if (B.tag) el('text', { x: B.x + 12, y: B.y + 20, class: 'tag' }, g).textContent = B.tag;   // 왼쪽 위: IK / ACT
-    el('text', { x: B.x + W / 2, y: B.y + 66, class: 'sub', id: `s${s}` }, g).textContent = '';
-    el('text', { x: B.x + W / 2, y: B.y + 83, class: 'sub', id: `t${s}` }, g).textContent = '';
-  }
-}
-
-// ---------------------------------------------------------------- 상태 반영
-let prevStep = null, visited = new Set(), lastState = null;
-// 선 채우기: 지금 단계에서 다음 단계로 가는 선이 빠르게 반복해서 차오름 (진행 중 느낌)
-// EXPECT: 단계별 평균 시간 (실물 기준으로 시작, 실제 걸린 시간으로 고침) — 화면 표시용
-const EXPECT = { 0: 1.0, 1: 1.5, 2: 8.0, 3: 6.0, 4: 4.0, 5: 6.5, 6: 1.5, 9: 6.0 };
-const filled = new Set();                    // 이번 사이클에 지나간 화살표 (다 채운 채로)
-let cur = { edge: null, step: null, base: 0, recv: 0, recv0: 0, running: false };
-function edgeFor(a, b) {
-  if (a == null || a === b) return null;
-  if (a === 7 || a === 8) a = 1;
-  const id = `e${a}${b}`;
-  return document.getElementById(id) ? id : null;
-}
-function nextOf(step, s) {
-  if (step === 6) return s.queue.length ? 2 : 0;
-  return { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6 }[step];
-}
-const colorOf = kind => kind === 'act' ? 'var(--accent)' : kind === 'ik' ? 'var(--ink)' : 'var(--muted)';
-function setFill(id, p, color) {             // p: 0~1
-  const f = document.querySelector(`#${id} path.f`); if (!f) return null;
-  const L = f.getTotalLength();
-  f.style.strokeDasharray = `${L} ${L}`;
-  f.style.strokeDashoffset = `${L * (1 - p)}`;
-  if (color) f.style.stroke = color;
-  return f.getPointAtLength(L * p);
-}
-let gen = 0;                                 // 사이클이 바뀌면 진행 중인 채우기 애니메이션 취소
-function clearFills() {                     // 대시 길이 = 화살표 길이, 오프셋 = 길이 → 하나도 안 보임
-  gen++;
-  document.querySelectorAll('.edge path.f').forEach(f => {
-    const L = f.getTotalLength(); f.style.strokeDasharray = `${L} ${L}`; f.style.strokeDashoffset = `${L}`;
-  });
-}
-const LOOP = 1.1;                            // 한 번 채우는 데 걸리는 시간 (s), 단계가 끝날 때까지 반복
-function animate(now) {                      // 매 프레임: 다음 단계로 가는 선이 계속 차오르고, 끝에 빛나는 점
-  const dot = document.getElementById('pulse');
-  if (cur.edge && cur.running) {
-    const u = ((now - cur.recv0) / 1000 % LOOP) / LOOP;
-    const p = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-    const kind = (BOX[cur.step] || {}).kind;
-    const pt = setFill(cur.edge, p, colorOf(kind));
-    if (pt) { dot.setAttribute('cx', pt.x); dot.setAttribute('cy', pt.y); dot.style.fill = colorOf(kind); dot.style.opacity = String(1 - Math.max(0, u - .85) / .15); }
-  } else { dot.setAttribute('cx', -50); dot.setAttribute('cy', -50); }
-  requestAnimationFrame(animate);
-}
-function finishEdge(id, kind) {              // 단계가 넘어가면: 남은 부분을 빠르게 채움
-  const f = document.querySelector(`#${id} path.f`); if (!f) return;
-  const L = f.getTotalLength(); const from = parseFloat(f.style.strokeDashoffset) || L; const t0 = performance.now();
-  f.style.stroke = colorOf(kind); f.style.strokeDasharray = `${L} ${L}`;
-  const g = gen;
-  const st = n => { if (g !== gen) return; const u = Math.min(1, (n - t0) / 250); f.style.strokeDashoffset = `${Math.min(from, L) * (1 - u)}`; if (u < 1) requestAnimationFrame(st); };
-  requestAnimationFrame(st);
-}
+let prevShown = null, lastState = null, took = {}, stepT0 = 0, cycleKey = '';
+let cur = { running: false };                // fresh() 가 끊김 때 끔 (예전 애니메이션 자리)
 const STATE_TXT = { idle: ['대기', 'var(--muted)'], running: ['진행 중', 'var(--accent)'], waiting: ['부품 대기', 'var(--warn)'], paused: ['멈춤 (확인 필요)', 'var(--alarm)'], error: ['오류', 'var(--alarm)'] };
+
+function stepDetail(n, s) {                  // 단계 옆 작은 글씨 (지금 단계만)
+  if (n === 2) return `소켓 ${s.socket}번, 플러그 ${s.plug}번`;
+  if (n === 3) return (s.phase || '') + (s.insert_p >= 0 ? ` ${(s.insert_p * 100).toFixed(0)}%` : '');
+  if (n === 4) return `완성품 ${s.product}번 칸` + (s.pre_socket > 0 ? `, 왼팔 소켓 ${s.pre_socket}번 미리` : '');
+  if (n === 5) return s.phase || `완성품 ${s.product}번 칸`;
+  if (n === 6) return (s.message || '').includes('준비') ? '준비 자세로' : '다음 작업으로';
+  return '';
+}
 
 function render(s) {
   lastState = s; lastRecv = Date.now();
@@ -374,63 +314,72 @@ function render(s) {
   document.getElementById('kDone').textContent = s.done; document.getElementById('kFail').textContent = s.failed;
   document.getElementById('kCycle').textContent = s.cycle; document.getElementById('kLast').textContent = s.last_cycle_s ? s.last_cycle_s.toFixed(1) + '초' : '-';
 
-  // 부품 대기(7)는 판정 박스, 실패로 멈춤(8)은 멈춘 단계 박스, 정지는 지금 박스 그대로 (화살표 안 바뀜)
-  const shown = step === 9 ? 9 : step === 7 ? 1 : step === 8 ? (stopped ? (prevStep ?? 1) : (s.hold_step > 0 ? s.hold_step : 1)) : step;
-  if (shown !== prevStep) {          // 보이는 박스가 바뀔 때만 (멈춤·대기로 같은 박스면 화살표 그대로)
-    // 지나온 화살표는 끝까지 채워 둠, 걸린 시간으로 예상 시간 고침
-    const eid = edgeFor(prevStep, shown);
-    if (prevStep != null && cur.step === prevStep && cur.running) {
-      const took = cur.base + (performance.now() - cur.recv) / 1000;
-      if (took > 0.3 && took < 60 && prevStep !== 7 && prevStep !== 8) EXPECT[prevStep] = 0.7 * EXPECT[prevStep] + 0.3 * took;
-    }
-    const rank = x => (x == null || x === 0 ? -1 : x);
-    const newCycle = shown === 0 || (prevStep != null && rank(shown) <= rank(prevStep) && shown !== 6);
-    if (newCycle) { visited = new Set(); filled.clear(); clearFills(); }
-    if (prevStep != null && prevStep !== shown && !newCycle) visited.add(prevStep);
-    if (eid) { filled.add(eid); finishEdge(eid, (BOX[prevStep === 7 || prevStep === 8 ? 1 : prevStep] || {}).kind); }
-    if (cur.edge && cur.edge !== eid && !filled.has(cur.edge)) setFill(cur.edge, 0);   // 다른 길로 갔으면 비움
-    prevStep = shown;
-    const nx = nextOf(shown, s);
-    cur = { edge: nx != null ? edgeFor(shown, nx) : null, step: shown, base: s.step_s, recv: performance.now(), recv0: performance.now(), running: false };
-  } else {
-    cur.base = s.step_s; cur.recv = performance.now();
-    if (shown === 6) { const ne = edgeFor(6, nextOf(6, s)); if (ne !== cur.edge) { if (cur.edge) setFill(cur.edge, 0); cur.edge = ne; } }
+  // 지금 보일 단계: 부품 대기(7) → 1 판정, 실패 멈춤(8) → 멈춘 단계, 정지 → 이어서 할 단계, 배달(9) → 배달 목록
+  const shown = step === 7 ? 1 : step === 8 ? (s.hold_step > 0 ? s.hold_step : (prevShown || 1)) : step;
+  // 단계별 걸린 시간 (화면이 본 시각 기준). 새 사이클(번호가 줄어듦)이면 지움
+  const key = `${s.task}|${s.cycle}`;
+  if (key !== cycleKey || (prevShown != null && shown >= 1 && shown <= 6 && prevShown <= 6 && shown < prevShown)) { took = {}; cycleKey = key; }
+  if (shown !== prevShown) {
+    if (prevShown != null && stepT0) took[prevShown] = (performance.now() - stepT0) / 1000;
+    stepT0 = performance.now() - (s.step_s || 0) * 1000; prevShown = shown;
   }
   cur.running = s.state === 'running';
-  for (const k in BOX) {
-    const b = document.getElementById(`b${k}`); const n = +k;
-    b.classList.toggle('active', n === shown);
-    b.classList.toggle('alert', !stopped && n === shown && (step === 8 || s.state === 'error'));   // 사람 확인·오류만 빨강
-    b.classList.toggle('wait', !stopped && n === shown && step === 7);                            // 부품 대기는 호박
-    b.classList.toggle('hold', stopped && n === s.hold_step);   // 정지: 이어서 할 단계 (점선이 돎)
-    b.classList.toggle('done', n !== shown && visited.has(n) && n !== 0);
-    document.getElementById(`s${k}`).textContent = '';
-    document.getElementById(`t${k}`).textContent = '';
-  }
-  if (s.state === 'idle' && shown === 0) { clearFills(); filled.clear(); }
 
-  // 박스 안 보조 글자
-  const sub = document.getElementById(`s${shown}`), tim = document.getElementById(`t${shown}`);
-  if (sub) {
-    if (shown === 2) sub.textContent = `소켓 ${s.socket}번, 플러그 ${s.plug}번`;
-    else if (shown === 3) sub.textContent = s.phase || '학습 동작 중';
-    else if (shown === 4) sub.textContent = `완성품 ${s.product}번 칸` + (s.pre_socket > 0 ? `, 왼팔 소켓 ${s.pre_socket}번` : '');
-    else if (shown === 5) sub.textContent = s.phase || `완성품 ${s.product}번 칸`;
-    else if (shown === 1) sub.textContent = step === 7 ? '부품·빈칸 대기' : step === 8 && !stopped ? '사람 확인 필요' : '칸 판정';
-    else if (shown === 0) sub.textContent = s.queue.length ? `대기 ${s.queue.length}` : '';
-    else if (shown === 6) sub.textContent = s.message.includes('준비') ? '준비 자세로' : '다음 작업으로';
-    else if (shown === 9) sub.textContent = `${s.d_done}/${s.d_n}개 실음` + (s.d_slot > 0 ? `, ${s.d_slot}번 칸` : s.message.includes('결합한') ? ', 결합한 것' : '');
-    if (s.state !== 'idle') tim.textContent = `${s.step_s.toFixed(0)}초째`;
+  // 머리: 제목 · 출처 · 결과
+  const tEl = document.getElementById('jTitle'), tag = document.getElementById('jTag'), res = document.getElementById('jRes');
+  const fromServer = s.task && /^c\d/.test(s.task);
+  let title = '명령 대기', resTxt = '대기', resCls = '';
+  if (step === 9 || (s.d_id && step !== 0)) { title = `배달 ${J(s, s.d_id)}`; }
+  else if (s.task) { title = `조립 ${J(s, s.task)}`; }
+  if (s.state === 'running') { resTxt = '하는 중'; resCls = 'run'; }
+  else if (s.state === 'waiting') { resTxt = '부품 대기'; resCls = 'warn'; }
+  else if (stopped) { resTxt = '정지됨'; resCls = 'warn'; }
+  else if (s.state === 'paused') { resTxt = '확인 필요'; resCls = 'bad'; }
+  else if (s.state === 'error') { resTxt = '오류'; resCls = 'bad'; }
+  tEl.textContent = title;
+  tag.style.display = s.task || s.d_id ? '' : 'none';
+  tag.textContent = s.mode === 'auto' ? '자동 반복' : fromServer || s.d_id ? '서버에서' : '현장 화면에서';
+  res.textContent = resTxt; res.className = 'res ' + resCls;
+  document.getElementById('taskid').textContent = step === 9 && s.d_id ? '작업 ' + J(s, s.d_id) : s.task ? '작업 ' + J(s, s.task) : '';
+  document.getElementById('jMsg').textContent = s.state === 'idle' ? (s.queue.length ? `대기 작업 ${s.queue.length}개` : '조립 요청 · 자동 반복 · 서버 명령을 기다리는 중') : koMsg(s.message);
+
+  // 단계 목록
+  let rows;
+  if (step === 9) {                          // 배달: 실을 개수만큼 (k번째 꺼내 싣기)
+    rows = Array.from({ length: Math.max(1, s.d_n) }, (_, i) => {
+      const k = i + 1, done = k <= s.d_done, run = !done && k === s.d_done + 1;
+      const cls = done ? 'done' : run ? (s.state === 'running' ? 'run' : s.state === 'error' ? 'bad' : '') : '';
+      const st = run ? (s.state === 'running' ? '하는 중 ' + secs(s.step_s) : resTxt) : '';
+      const what = run && s.d_slot > 0 ? `완성품 ${s.d_slot}번 칸에서` : run && (s.message || '').includes('결합한') ? '방금 결합한 것' : '';
+      return `<li class="step ${cls}"><span class="dot">${done ? '✓' : k}</span><span class="t">완성품 ${k}번째 싣기<small>${esc(what)}</small></span><span class="st">${st}</span></li>`;
+    }).join('');
+  } else {
+    const idle = s.state === 'idle' && step === 0;
+    rows = STEPS.map(S => {
+      const n = S.n;
+      let cls = idle ? 'tpl' : '', st = '', mark = n, small = S.kind ? `<small class="${S.kind}">${KIND_KO[S.kind]}</small>` : '';
+      if (!idle) {
+        if (n < shown) { cls = 'done'; mark = '✓'; st = secs(took[n]); }
+        else if (n === shown) {
+          const d = stepDetail(n, s); if (d) small = `<small class="${S.kind || ''}">${esc(d)}</small>`;
+          if (stopped) { cls = 'hold'; st = '여기부터 재개'; }
+          else if (s.state === 'error') { cls = 'bad'; mark = '!'; st = '오류'; }
+          else if (step === 8) { cls = 'bad'; mark = '!'; st = '확인 필요'; }
+          else if (step === 7) { cls = 'wait'; st = '부품·빈칸 대기 ' + secs(s.step_s); }
+          else { cls = 'run'; st = '하는 중 ' + secs(s.step_s); }
+        }
+      }
+      return `<li class="step ${cls}"><span class="dot">${mark}</span><span class="t">${S.t}${small}</span><span class="st">${st}</span></li>`;
+    }).join('');
   }
-  if (step === 8 && !stopped && sub) sub.textContent = '사람 확인 필요';
-  if (stopped && s.hold_step >= 0) {        // 이어서 할 단계 박스에 표시
-    const hs = document.getElementById(`s${s.hold_step}`);
-    if (hs) hs.textContent = '여기부터 재개';
-  }
+  const fl = document.getElementById('flow');
+  if (fl._h !== rows) { fl.innerHTML = rows; fl._h = rows; const c = fl.querySelector('.run, .bad, .wait, .hold'); if (c) c.scrollIntoView({ block: 'nearest' }); }
+
   const bn = document.getElementById('banner');
   const warnRun = s.state === 'running' && /못 /.test(s.message || '');   // 진행 중이지만 문제 (칸 위로 못 감 등)
-  bn.className = 'banner' + (step === 8 && !stopped || s.state === 'error' ? ' show paused' : stopped || step === 7 || warnRun ? ' show waiting' : step === 9 ? ' show info' : '');
-  bn.textContent = (step >= 7 || s.state === 'error' || warnRun) ? koMsg(s.message) : '';
+  bn.className = 'banner' + (step === 8 && !stopped || s.state === 'error' ? ' show paused' : stopped || step === 7 || warnRun ? ' show waiting' : '');
+  bn.textContent = (step === 7 || step === 8 || s.state === 'error' || warnRun) ? koMsg(s.message) : '';
+  document.getElementById('jMsg').style.display = bn.textContent ? 'none' : '';
 
   const dp = document.getElementById('dPill');   // 배달 중이면 헤더에 작업 번호·실은 개수
   dp.style.display = s.d_id ? '' : 'none';
@@ -654,7 +603,7 @@ const cam = document.getElementById('cam');
 cam.onerror = () => { camOk = false; document.getElementById('nosig').style.display = 'flex'; setTimeout(() => { cam.src = '/stream.mjpg?' + Date.now(); }, 2000); };
 cam.onload = () => { camOk = true; document.getElementById('nosig').style.display = 'none'; };
 setInterval(() => { const ok = cam.naturalWidth > 0; camOk = ok; document.getElementById('nosig').style.display = ok ? 'none' : 'flex'; }, 4000);
-buildFlow(); clearFills(); buildTrays(); connect(); requestAnimationFrame(animate); fresh();
+buildTrays(); connect(); fresh();
 </script>
 </body>
 </html>

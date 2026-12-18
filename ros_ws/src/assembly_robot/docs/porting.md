@@ -62,7 +62,7 @@ python3 tests/sim/fake_policy_server.py &
   - 자동 반복은 `start`, 멈춤 `stop`(큐 비움), 재개 `resume`, 대기 작업 취소 `cancel`
 - link_node = Local HMI 웹 서버 (cpp-httplib): 브라우저 `http://<노트북 IP>:8080`
   - 왼쪽: 탑캠 실시간 (policy_node 가 10 Hz JPEG `/camera/top/image_raw/compressed` 로 내보냄, 정책 중에도)
-  - 오른쪽: 작업 사이클 다이어그램 (지금 단계 박스 빛남, 들어온 화살표에 흐름 애니메이션, 정책 단계·경과 시간)
+  - 오른쪽: 지금 하는 일 (관제·모바일 현장 화면과 같은 세로 단계 목록: 끝난 단계 ✓와 걸린 초, 지금 단계 "하는 중 N초", 부품 대기 호박, 오류·확인 빨강, 정지는 "여기부터 재개". 배달은 "완성품 k번째 싣기" 목록)
   - 트레이 점유(소켓·플러그·완성품), 작업 큐, 버튼(조립 요청·자동 반복·재개·취소·왼팔 놓기·정지), 로그
 - 데이터 흐름: HMI 입력 → link → mission (서버 안 거침) / 결과: mission 상태 → HMI + (TODO) 메인 서버 → 관제 UI
 - 로봇 없이 화면 확인: tests/sim 의 fake_follower ×2, fake_policy_server, fake_topcam(녹화 영상 재생) + 노드들
