@@ -69,6 +69,9 @@ struct JobConfig
   int max_count = 10;
   int n_slots = 2;                          // 모바일 공구 칸 수: 1 = 주슬롯, 2 = 보조슬롯 (MobileSlotState 를 받기 전 기본)
   std::vector<std::string> slots_init;      // 켤 때 모바일 칸 (예: {"driver", ""}). 비면 n_slots 개 빈 칸
+  // 모바일 주차 시험: 모바일이 오픈암 앞에 세워져 있고 바퀴를 안 씀 (팔만). 켜면 모바일 위치 = openarm,
+  // 공구 가져오기는 주슬롯에 넣으면 끝 (사람에게 가기·들어 주기 없음), 모바일을 움직이는 작업은 실패로 받지 않음
+  bool mobile_parked = false;
   // 트레이 받기: 오픈암 tray_home 이 이 stage 를 알리면 모바일에 confirm (트레이가 OMX 길에서 비켜난 때). "" = tray_home 이 끝난 뒤
   std::string take_confirm_stage = "";
 

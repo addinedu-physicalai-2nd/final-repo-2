@@ -65,6 +65,7 @@ public:
     cfg.resend_max = static_cast<int>(declare_parameter<int>("resend_max", cfg.resend_max));
     cfg.tool_dest = declare_parameter<std::string>("tool_dest", cfg.tool_dest);
     cfg.take_confirm_stage = declare_parameter<std::string>("take_confirm_stage", cfg.take_confirm_stage);
+    cfg.mobile_parked = declare_parameter<bool>("mobile_parked", cfg.mobile_parked);
     cfg.go_areas = declare_parameter<std::vector<std::string>>("go_areas", cfg.go_areas);
     cfg.max_count = static_cast<int>(declare_parameter<int>("max_count", cfg.max_count));
     cfg.n_slots = static_cast<int>(declare_parameter<int>("mobile_slots", cfg.n_slots));

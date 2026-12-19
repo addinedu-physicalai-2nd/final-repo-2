@@ -62,6 +62,9 @@ JobManager::JobManager(JobConfig cfg, Send send, Log log)
   if (!cfg_.slots_init.empty()) {
     slot_tool_ = cfg_.slots_init;
   }
+  if (cfg_.mobile_parked) {
+    mobile_at_ = cfg_.openarm_area;
+  }
 }
 
 // task_id: 모듈로 가는 명령마다 하나 (기계용). job_id: 사람 명령 하나 = 작업 하나 (화면·로그·DB 용)
@@ -420,7 +423,13 @@ bool JobManager::build_plan(Job & j, double now)
       take.on_hold = {tmpl("openarm", "tray_home")};   // 모바일이 들고 기다리면 (WAIT_CLEAR) 트레이 치우기
       j.plan.push_back(take);
       j.slot = 1;
+      if (cfg_.mobile_parked) {                                  // 주차 시험: 주슬롯에 넣으면 끝
+        return true;
+      }
       j.plan.push_back(line(j.dest.empty() ? "come" : "go_dest", dest_label(j), {to_dest(j)}));
+    } else if (cfg_.mobile_parked) {
+      log_("  주차 시험: " + j.tool + " 이 이미 모바일에 있어 할 일 없음");
+      return true;
     } else if (!(j.dest.empty() ? mobile_at_ == kPerson : mobile_at_ == j.dest)) {
       j.plan.push_back(line(j.dest.empty() ? "come" : "go_dest", dest_label(j), {to_dest(j)}));
     }
@@ -462,6 +471,18 @@ void JobManager::start_next(double now)
     }
     if (!build_plan(j, now)) {
       continue;                                      // finish 가 cur_ 를 비우고 다음을 시작함
+    }
+    if (cfg_.mobile_parked) {                        // 주차 시험: 모바일을 움직이는 명령이 있으면 시작 안 함
+      bool moves = false;
+      for (const auto & p : j.plan) {
+        for (const auto & c : p.cmds) {
+          moves = moves || (c.module_id == "mobile" && (c.type == "go_area" || c.type == "come_to_person"));
+        }
+      }
+      if (moves) {
+        finish(j, JobStatus::Failed, "모바일 주차 시험 중 (mobile_parked): 모바일 이동 작업은 안 함", now);
+        continue;
+      }
     }
     std::string p;
     for (const auto & s : j.plan) {

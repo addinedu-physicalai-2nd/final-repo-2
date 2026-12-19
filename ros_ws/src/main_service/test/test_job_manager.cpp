@@ -743,3 +743,29 @@ TEST(JobManager, TakeTrayHomeFailStopsMobile)   // 트레이 치우기 실패 �
   EXPECT_EQ(r.last().target_task_id, take.task_id);
   EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
 }
+
+TEST(JobManager, MobileParkedEndsAtSlot)        // 주차 시험: 도킹 안 보냄, 주슬롯에 넣으면 끝, 이동 작업은 안 받음
+{
+  JobConfig cfg;
+  cfg.mobile_parked = true;
+  Rig r(cfg);
+  EXPECT_EQ(r.jm.mobile_at(), "openarm");
+  const std::string id = r.jm.submit(say("fetch", "hammer"), 0);
+  EXPECT_EQ(r.types(1), "openarm pick_tool");      // 도킹 없음
+  EXPECT_EQ(r.sent.size(), 1u);
+  r.ok();
+  const Cmd take = r.last();
+  EXPECT_EQ(take.type, "take_from_tray");
+  r.ev(take, RUNNING, "", "WAIT_CLEAR");
+  r.ok();                                          // tray_home
+  EXPECT_EQ(r.types(1), "mobile confirm");
+  r.ok_cmd(take);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.slots()[0], "hammer");
+  const size_t n = r.sent.size();
+  const std::string c = r.jm.submit(say("come"), 1);
+  EXPECT_EQ(r.jm.job(c)->status, JobStatus::Failed);
+  EXPECT_EQ(r.sent.size(), n);
+  const std::string rt = r.jm.submit(say("return", "hammer"), 2);   // 반납은 도킹 없이 (주슬롯 → 보조 → 걸기)
+  EXPECT_EQ(r.types(1), "mobile move_to_aux");
+}
