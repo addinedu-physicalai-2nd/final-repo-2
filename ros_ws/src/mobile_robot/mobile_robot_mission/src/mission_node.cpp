@@ -1,6 +1,6 @@
 // mission_node (C++, 12-14 C++ 전환 ⑤): 파이썬 mission_node.py 를 그대로 옮김. 판단은 ROS 없는 라이브러리
 // (fetch_mission = 임무 상태 머신, mission_logic = 당김·요청·steer·Stall, handover = 손) — 파이썬과 gtest 로 같음 확인.
-// 이름·토픽·서비스·액션·파라미터가 파이썬과 같음 → launch·설정 파일 그대로. 되돌리기: robot mission_node:=mission_node_py
+// 이름·토픽·서비스·액션·파라미터가 예전 파이썬과 같음 → launch·설정 파일 그대로 (되돌리기 mission_node_py 는 12-17 지움)
 //
 // 구독  /mission/request (String JSON) ← command_node, /arm/state, /cmd_vel_mux/active, /odom, /person/wrists, /front/person/wrists,
 //       /omx/joint_states·/omx/dynamic_joint_states (당김·그리퍼), 라이다(scan_topic) + TF
@@ -202,7 +202,13 @@ public:
   : Node("mission_node")
   {
     take_timeout_ = declare_parameter<double>("take_timeout", 30.0);
+    take_wait_ = declare_parameter<double>("take_wait", 120.0);   // 트레이 받기: 들고 confirm 기다리는 최대 초 (12-19, 넘으면 트레이에 도로 놓고 실패)
     slots_ = declare_parameter<std::vector<std::string>>("slots", {"driver", "wrench"});
+    {                                                    // 팔 경로 파일 = arm_node 와 같은 곳 (12-17 저장소 config)
+      const char * env_seq = std::getenv("TRAY_SEQ");
+      seq_file_ = declare_parameter<std::string>("seq_file", env_seq && *env_seq ? std::string(env_seq) :
+          home() + "/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json");
+    }
     rcl_interfaces::msg::ParameterDescriptor dyn;
     dyn.dynamic_typing = true;                           // launch 가 '2' 를 숫자로 바꿔도 받게
     auto ps = declare_parameter("policy_slots", rclcpp::ParameterValue(std::string("")), dyn);
@@ -213,7 +219,7 @@ public:
     declare_parameter<int64_t>("arm_port", 5577);
     arm_backend_ = declare_parameter<std::string>("arm_backend", "ros2_control");
     if (arm_backend_ != "ros2_control") {
-      RCLCPP_ERROR(get_logger(), "C++ mission_node 는 ros2_control 팔만 (예전 lerobot 소켓은 mission_node_py)");
+      RCLCPP_ERROR(get_logger(), "C++ mission_node 는 ros2_control 팔만 (예전 lerobot 소켓 임무는 12-17 지움, 보정 도구는 임무 없이 씀)");
     }
     pull_.grasp_min = grasp_min_ = declare_parameter<double>("grasp_min", 48.2);
     pull_.use_pull = declare_parameter<bool>("use_pull", true);
@@ -358,7 +364,7 @@ public:
   }
   bool has_path(const std::string & name) override
   {
-    auto d = read_json(home() + "/tray_seq.json");
+    auto d = read_json(seq_file_);
     return d && d->get(name).truthy();
   }
   std::pair<bool, std::string> arm_run(const std::string & seq, const std::string & after, bool reverse,
@@ -518,7 +524,7 @@ public:
   Json path_q(const std::string & name) override
   {
     Json out = Json::array();
-    auto d = read_json(home() + "/tray_seq.json");
+    auto d = read_json(seq_file_);
     if (d) {
       for (const auto & w : d->get(name).arr()) {out.push(w.get("q"));}
     }
@@ -527,7 +533,7 @@ public:
   std::vector<bool> path_slow(const std::string & name) override
   {
     std::vector<bool> out;
-    auto d = read_json(home() + "/tray_seq.json");
+    auto d = read_json(seq_file_);
     if (d) {
       for (const auto & w : d->get(name).arr()) {out.push_back(w.get("slow").truthy());}
     }
@@ -969,7 +975,9 @@ private:
     }
     if (!d.log.empty()) {log(d.log);}
     if (!d.say.empty()) {say(d.say);}
-    if (d.act.empty() && !d.say.empty() && (cmd == "fetch" || cmd == "store")) {mission_event(tid, "failed", d.say);}
+    if (d.act.empty() && !d.say.empty() && (cmd == "fetch" || cmd == "store" || cmd == "move" || cmd == "take")) {
+      mission_event(tid, "failed", d.say);
+    }
     if (d.act == "cancel") {
       cancel_ = true;
       confirm_cv_.notify_all();
@@ -1025,6 +1033,51 @@ private:
             throw;
           }
           keep_last(*m, false);
+          return r;
+        }, tid);
+    } else if (d.act == "move") {                        // 칸 → 칸 (12-17 반납: 1 → 2, 오픈암이 2번에서 집어 감)
+      mm::MissionOptions o;
+      o.grasp_min = grasp_min_;
+      o.policy = d.policy;
+      o.approach_up = approach_up_;
+      o.start_up = start_up_;
+      last_tool_ = d.tool.empty() ? "tool" : d.tool;
+      auto m = std::make_shared<mm::MoveMission>(*this, d.tool, *d.slot, *d.to, o);
+      start([this, m]() {                              // 멈춘 뒤 "됐어" = 넣던 중이면 to 칸, 집던 중이면 from 칸에 좌표로
+          std::string r;
+          try {
+            r = m->run();
+          } catch (...) {
+            keep_last(*m, true);
+            last_pick_ = m->pick;
+            last_slot_ = m->slot;
+            throw;
+          }
+          keep_last(*m, true);
+          last_pick_ = m->pick;
+          last_slot_ = m->slot;
+          return r;
+        }, tid);
+    } else if (d.act == "take") {                        // 오픈암 트레이에서 받기 (12-19): 3 → 들고 기다림(confirm) → 1
+      mm::MissionOptions o;
+      o.grasp_min = grasp_min_;
+      o.approach_up = approach_up_;
+      o.start_up = start_up_;
+      last_tool_ = d.tool.empty() ? "tool" : d.tool;
+      auto m = std::make_shared<mm::TakeMission>(*this, d.tool, *d.slot, *d.to, take_wait_, o);
+      start([this, m]() {                              // 멈춘 뒤 "됐어" = 쥐고 있었으면 to 칸에 좌표로
+          std::string r;
+          try {
+            r = m->run();
+          } catch (...) {
+            keep_last(*m, true);
+            last_pick_ = m->pick;
+            last_slot_ = m->slot;
+            throw;
+          }
+          keep_last(*m, true);
+          last_pick_ = m->pick;
+          last_slot_ = m->slot;
           return r;
         }, tid);
     } else if (d.act == "home") {
@@ -1098,9 +1151,11 @@ private:
   }
 
   // 파라미터
+  double take_wait_ = 120.0;
   double take_timeout_, policy_timeout_, approach_up_, start_up_, grasp_min_, cam_x_, dist_tol_, dist_max_move_,
     dist_speed_;
   std::vector<std::string> slots_;
+  std::string seq_file_;
   std::set<int> policy_slots_;
   std::string arm_backend_;
   mm::PullParams pull_;

@@ -39,12 +39,14 @@
        고정 높이로 하려면 hand_give:=false -->
   <arg name="hand_give" default="true"/>
   <arg name="dry_run" default="false"/>
-  <arg name="wheel_guard" default="wheel_guard"/>   <!-- C++ (12-10). 예전 파이썬: wheel_guard_py -->
-  <arg name="approach" default="approach_node"/>     <!-- C++ (12-10). 예전 파이썬: approach_node_py -->
-  <arg name="arm_node" default="arm_node"/>          <!-- C++ (12-14). 예전 파이썬: arm_node_py -->
-  <arg name="mission_node" default="mission_node"/>  <!-- C++ (12-14). 예전 파이썬: mission_node_py -->
+  <arg name="wheel_guard" default="wheel_guard"/>   <!-- C++ (12-10). 예전 파이썬 되돌리기는 12-17 지움 -->
+  <arg name="approach" default="approach_node"/>     <!-- C++ (12-10). 예전 파이썬 되돌리기는 12-17 지움 -->
+  <arg name="arm_node" default="arm_node"/>          <!-- C++ (12-14). 예전 파이썬 되돌리기는 12-17 지움 -->
+  <arg name="mission_node" default="mission_node"/>  <!-- C++ (12-14). 예전 파이썬 되돌리기는 12-17 지움 -->
   <!-- 팀 서버 연결 (12-14, mobile_robot_link): TaskCommand → 임무, 결과 → TaskEvent·ModuleState. 서버·domain_bridge 가 모일 때 켬 -->
   <arg name="link" default="false"/>
+  <!-- 현장 화면 (12-17 밤, mobile_robot_hmi): http://<노트북>:8090. 명령은 link 로 (link 꺼져 있으면 화면에 알람) -->
+  <arg name="hmi" default="true"/>
   <!-- 카메라 두 개 (2026-12-02, docs/ENGINEERING_LOG D12-20)
        앞(노트북 내장): 이리 와 = 손 든 사람 찾기·방향 → /person/target
        손(로봇 몸 아래 Lenovo, 거꾸로 달림 → 180° 돌림): 손 건네기 = 내민 손 높이 → /person/wrists. 임무 중에만 전부 인식, 평소엔 초당 1장
@@ -87,6 +89,7 @@
 
   <!-- 임무 노드: 가져와줘처럼 여러 단계 작업 지휘 -->
   <node pkg="mobile_robot_link" exec="link_node" name="mobile_robot_link" output="$(var out)" if="$(var link)"/>
+  <node pkg="mobile_robot_hmi" exec="hmi_node" name="mobile_robot_hmi" output="$(var out)" if="$(var hmi)"/>
   <node pkg="mobile_robot_mission" exec="$(var mission_node)" name="mission_node" output="$(var out)" if="$(var arm)">
     <param from="$(var params_file)"/>
     <param name="hand_give" value="$(var hand_give)"/>
@@ -109,7 +112,7 @@
     <param from="$(find-pkg-share mobile_robot_safety)/config/twist_mux.yaml"/>
     <remap from="cmd_vel_out" to="/cmd_vel"/>
   </node>
-  <!-- wheel_guard: 12-10 부터 C++ (같은 이름·토픽·파라미터). 되돌리기: robot wheel_guard:=wheel_guard_py -->
+  <!-- wheel_guard: 12-10 부터 C++ (같은 이름·토픽·파라미터) -->
   <node pkg="mobile_robot_safety" exec="$(var wheel_guard)" name="wheel_guard" output="$(var out)">
     <param name="use_arm" value="$(var arm)"/>
   </node>
@@ -121,7 +124,7 @@
       <param name="camera_name" value="$(var front_camera_name)"/>
       <param name="video_device" value="$(var front_video_device)"/>
       <param name="rotate180" value="false"/>
-      <param name="model" value="yolo11n-pose.pt"/>
+      <param name="model" value="$(find-pkg-share mobile_robot_perception)/models/yolo11n-pose.pt"/>
       <param name="select_window" value="8.0"/>   <!-- "이리 와" 를 들은 뒤 8초 동안만 손 든 사람을 고른다 -->
       <!-- 집는 동안(PICK)은 초당 1장만: GPU 를 정책(모방학습)에 비워 줌 (12-09 실기: 정책 추론이 느려 멈춤). 이리 와는 PICK 일 때 안 씀 -->
       <param name="active_topic" value="/mission/state"/>
@@ -141,7 +144,7 @@
       <param name="camera_name" value="$(var hand_camera_name)"/>
       <param name="video_device" value="$(var video_device)"/>
       <param name="rotate180" value="$(var camera_rotate180)"/>
-      <param name="model" value="yolo11n-pose.pt"/>
+      <param name="model" value="$(find-pkg-share mobile_robot_perception)/models/yolo11n-pose.pt"/>
       <param name="diag_name" value="perception"/>
       <param name="active_topic" value="/mission/state"/>
       <!-- 보정 도구·녹화가 "start" 를 보내면 임무가 아니어도 전부 인식 (12-14: 초당 1장이라 give_sweep 이 손을 하나도 못 잼) -->
@@ -163,7 +166,7 @@
   </group>
 
   <group if="$(var follow)">
-    <!-- approach_node: 12-10 부터 C++ (같은 이름·토픽·파라미터). 되돌리기: robot approach:=approach_node_py -->
+    <!-- approach_node: 12-10 부터 C++ (같은 이름·토픽·파라미터) -->
     <node pkg="mobile_robot_approach" exec="$(var approach)" name="approach_node" output="$(var out)">
       <param name="dry_run" value="$(var dry_run)"/>
       <!-- 바로 /cmd_vel 로 보내지 않고 twist_mux 를 거친다 -->

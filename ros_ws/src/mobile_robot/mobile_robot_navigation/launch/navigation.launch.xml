@@ -10,13 +10,16 @@
 -->
 <launch>
   <set_env name="RCUTILS_LOGGING_BUFFERED_STREAM" value="1"/>
-  <arg name="map" default="$(find-pkg-share mobile_robot_navigation)/maps/finalproject_map.yaml"/>
-  <arg name="params_file" default="$(find-pkg-share mobile_robot_navigation)/params/nav2_params_vic1.yaml"/>
+  <arg name="map" default="$(find-pkg-share mobile_robot_navigation)/maps/map_1217_clean.yaml"/>   <!-- 12-17 새 맵 -->
+  <arg name="nav" default="vic1"/>   <!-- vic1 = NavFn+DWB (지금), smac = Smac Hybrid-A* + RPP (12-17 밤 D151 시험). 파라미터 파일 nav2_params_<nav>.yaml -->
+  <arg name="params_file" default="$(find-pkg-share mobile_robot_navigation)/params/nav2_params_$(var nav).yaml"/>
   <arg name="cmd_vel_out" default="/cmd_vel"/>
   <arg name="use_sim_time" default="False"/>
   <arg name="autostart" default="True"/>
   <arg name="log_level" default="info"/>
-  <arg name="rviz" default="False"/>   <!-- True = RViz 도 같이 (vicpinky_navigation nav2_view) — 터미널 하나 아낌 -->
+  <arg name="rviz" default="False"/>
+  <arg name="door_transit" default="False"/>   <!-- 12-17 밤 D151 차선책: True = areas.yaml doors 쌍(작업장 문)은 Nav2 대신 '서서 보고 곧게' (go_area) -->
+  <arg name="go_area" default="True"/>   <!-- go_area 액션 서버 (12-17 C++): /go_area = [빠지기] → Nav2 → [도킹]. mobile_robot_link 가 부름 -->   <!-- True = RViz 도 같이 (vicpinky_navigation nav2_view) — 터미널 하나 아낌 -->
 
   <!-- 위치 (지도 + amcl) -->
   <node pkg="nav2_map_server" exec="map_server" name="map_server" output="screen" args="--ros-args --log-level $(var log_level)">
@@ -67,6 +70,12 @@
     <param name="use_sim_time" value="$(var use_sim_time)"/>
     <param name="autostart" value="$(var autostart)"/>
     <param name="node_names" value="['controller_server', 'planner_server', 'behavior_server', 'bt_navigator', 'waypoint_follower', 'velocity_smoother']"/>
+  </node>
+
+  <!-- 자리로 가기 (Nav2 위의 기술, opennav_docking 의 docking_server 처럼 Nav2 와 같이 켬). 수명 관리 없음 (보통 노드) -->
+  <node pkg="mobile_robot_navigation" exec="go_area_server" name="go_area_server" output="screen" if="$(var go_area)">
+    <param name="door_transit" value="$(var door_transit)"/>
+    <param name="map_file" value="$(var map)"/>
   </node>
 
   <include file="$(find-pkg-share vicpinky_navigation)/launch/nav2_view.launch.xml" if="$(var rviz)"/>

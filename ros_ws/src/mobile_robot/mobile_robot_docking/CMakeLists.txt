@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.8)
 project(mobile_robot_docking)
 # 12-15 C++ 전환 (D107): 가르치기·도킹·odom TF 를 C++ 로. 판단(dock_core·dock_machine·dock_io)은 ROS 없는 라이브러리 →
 # gtest 로 파이썬 정답과 비교 (test_dock_core) + 가짜 로봇으로 처음부터 끝까지 (test_dock_machine) + 기록 파일 (test_dock_io).
-# 파이썬 패키지(dock_core.py 등)도 그대로 설치: 정답 만들기·dock_make_config·되돌리기(dock_teach_py·dock_assembly_py·odom_tf_relay_py)용.
+# 12-17: 되돌리기용 파이썬(*_py) 지움 (C++ 실기 확인 끝, 같은 판단 두 벌 안 둠 §58). marker_watch 도 C++ 컴포넌트로 (카메라와 한 프로세스).
+# 파이썬은 오프라인 도구만: dock_make_config (+ 그 계산 dock_core.py, 정답 만들기 tests/dock_golden.py 가 씀).
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -22,6 +23,8 @@ find_package(tf2_ros REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(yaml_cpp_vendor REQUIRED)
 find_package(yaml-cpp REQUIRED)
+find_package(rclcpp_components REQUIRED)
+find_package(OpenCV REQUIRED)
 if(TARGET yaml-cpp::yaml-cpp)
   set(YAML_TARGET yaml-cpp::yaml-cpp)
 else()
@@ -46,17 +49,29 @@ endforeach()
 add_executable(odom_tf_relay src/odom_tf_relay.cpp)
 ament_target_dependencies(odom_tf_relay rclcpp geometry_msgs nav_msgs tf2_ros)
 
-install(TARGETS dock_core dock_teach dock_assembly odom_tf_relay
+# 마커 보기 (12-17): 판단 marker_core (ROS·OpenCV 없음) + 컴포넌트 (docking.launch 의 dock_cam 에 같이) + 혼자 켜는 실행 파일
+add_library(marker_core src/marker_core.cpp)
+target_include_directories(marker_core PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+set_target_properties(marker_core PROPERTIES POSITION_INDEPENDENT_CODE ON)   # 공유 라이브러리(컴포넌트)에 들어감
+add_library(marker_watch_component SHARED src/marker_watch_node.cpp)
+target_link_libraries(marker_watch_component marker_core ${OpenCV_LIBS})
+target_include_directories(marker_watch_component PRIVATE ${OpenCV_INCLUDE_DIRS})
+ament_target_dependencies(marker_watch_component rclcpp rclcpp_components sensor_msgs std_msgs)
+rclcpp_components_register_node(marker_watch_component
+  PLUGIN "mobile_robot_docking::MarkerWatch" EXECUTABLE marker_watch)
+
+install(TARGETS dock_core marker_core marker_watch_component dock_teach dock_assembly odom_tf_relay
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch config data DESTINATION share/${PROJECT_NAME})
 
-# 파이썬 (도구 dock_make_config + 되돌리기: dock_teach_py·dock_assembly_py·odom_tf_relay_py)
+# 파이썬 = 오프라인 도구 dock_make_config 만
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/dock_make_config scripts/dock_teach_py scripts/dock_assembly_py scripts/odom_tf_relay_py
-  DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/dock_make_config DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
@@ -70,6 +85,8 @@ if(BUILD_TESTING)
   target_compile_definitions(test_dock_io PRIVATE TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test"
     TEST_OUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/test_io")
   target_link_libraries(test_dock_io dock_core ${YAML_TARGET})
+  ament_add_gtest(test_marker_core test/test_marker_core.cpp)
+  target_link_libraries(test_marker_core marker_core)
 endif()
 
 ament_package()

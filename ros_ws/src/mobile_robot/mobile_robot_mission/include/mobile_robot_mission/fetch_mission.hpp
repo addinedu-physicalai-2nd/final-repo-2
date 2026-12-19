@@ -174,6 +174,48 @@ protected:
   std::string go_home_empty(const Json & pts);
 };
 
+// 칸 → 칸 옮기기 (12-17, 반납: OMX 가 1번(주슬롯) → 2번(보조슬롯), 오픈암 오른팔이 2번에서 집어 감).
+// 집기 = 가져와줘와 같음 (정책이 켜진 칸이면 정책으로 쥐고 RESUME 부터, 아니면 pick_slot<from> 좌표) → pick_slot<from> 끝 자세.
+// 넣기 = pick_slot<to> 를 거꾸로 (끝 자세 → 칸 위 → 그리퍼 열기 → home, 넣기는 좌표 D49).
+// 두 경로의 끝 자세가 같아야만 함 (tray_seq.json: pick_slot1·2 의 7번 점이 같은 '나르는 자세') — 다르면 팔이 경로 밖으로
+// 곧게 가므로 시작하지 않음. 멈춘 뒤 "됐어": 넣는 중이었으면 to 칸에, 집는 중이었으면 from 칸에 넣음 (place_pick·place_slot).
+class MoveMission : public FetchMission
+{
+public:
+  MoveMission(MissionIO & io, const std::string & tool, int from, int to, MissionOptions o = {});
+  std::string run() override;
+  bool placing = false;                                   // 넣는 중 (멈추면 to 칸으로 정리)
+  int from_slot, to_slot;
+  static constexpr double SAME_POSE_DEG = 2.0;            // 끝 자세가 같다고 보는 관절 차이 (그리퍼 빼고)
+
+protected:
+  std::string run_body() override;
+};
+// 오픈암 트레이에서 받기 (12-19). 오픈암이 공구를 담은 트레이를 고정 자세로 들고 있고 핑키는 openarm 에 도킹.
+// 1) pick_slot<from>(=3, 3점: home·최고점·트레이 위) 로 트레이 위 → 정책(칸+공구별 모델)으로 쥐고 칸 위 높이로 듦
+// 2) 쥔 채 최고점(경로 2번 점)으로 올라가 WAIT_CLEAR — 메인이 오픈암에 트레이를 치우게 한 뒤 confirm 을 보냄
+// 3) confirm → pick_slot<to>(=1) 의 끝 점(나르는 자세)으로 천천히 → 그 경로를 거꾸로 = 칸 위 → 열기 → home (넣기는 좌표, D49)
+//    최고점과 나르는 자세는 둘 다 몸 위 높은 자세, 관절 차이 ≈25° (12-19 tray_seq 확인) → 경로 없이 곧게 이음
+// wait_sec 안에 confirm 이 없으면: 트레이 위로 돌아가 정책 place(쥐었던 자리에 내려놓기) → home → FAILED (오래 들면 어깨 과부하)
+class TakeMission : public FetchMission
+{
+public:
+  TakeMission(MissionIO & io, const std::string & tool, int from, int to, double wait_sec, MissionOptions o = {});
+  std::string run() override;
+  bool placing = false;                                   // 1번 칸으로 가는 중 (멈추면 to 칸으로 정리)
+  bool held_high = false;                                 // 쥐고 최고점까지 올라옴 (멈추면 to 칸에 좌표로 넣기)
+  int from_slot, to_slot;
+  double wait_sec;
+  static constexpr int HIGH = 2;                          // pick_slot<from> 의 최고점 (1부터 센 점 번호)
+
+protected:
+  std::string run_body() override;
+  std::string put_back_to_tray(const std::string & why);
+};
+
+// 두 경로의 끝 자세 관절 차이 중 가장 큰 값 (그리퍼 빼고, 도). 경로가 비면 nullopt
+std::optional<double> end_pose_gap(const Json & a, const Json & b);
+
 // STOPPED 뒤 "됐어": 공구를 제자리에
 std::string recover(MissionIO & io, const std::string & tool, const std::string & gave, double yaw,
   const std::string & pick, std::optional<int> slot, bool by_policy, bool policy_mid, bool near_slot);

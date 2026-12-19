@@ -16,13 +16,13 @@
 2. docs/ENGINEERING_LOG.md D132 ~ D147 (오픈암 정밀 도킹 전체 과정·이유·실기 숫자)
 3. docs/PRINCIPLES.md 57 ~ 61장, docs/PORTFOLIO.md 마지막 부분
 4. mobile_robot_navigation: include/.../openarm.hpp, src/openarm_core.cpp, src/openarm_dock_node.cpp, config/motion.yaml, test/test_openarm.cpp
-5. 팔: mobile_robot_arm/README.md, src/arm_core.cpp, scripts/arm_server.py, ~/tray_seq.json 경로 이름 (cycle, pick_slot1, pick_slot2)
+5. 팔: mobile_robot_arm/README.md, src/arm_core.cpp, config/tray_seq.json 경로 이름 (cycle, pick_slot1, pick_slot2 — 12-17 저장소로)
 6. 임무: mobile_robot_mission (가져와줘 FetchMission), mobile_robot_link (main_service TaskCommand), 팀 main_service README (go_area, area = assembly·openarm·workspace)
 
 [12-17 끝 상태 — 오픈암 정밀 도킹 완성]
 - 오픈암 칸 = 최종 도킹 자리 = 충전 자리 = home.
 - 방식 = Teach & Repeat + 지도 겹치기 (Nav2 docking 의 staging → 정밀 접근 → undock 구조와 같음):
-  사람이 한 번 몬 bag → 길 파일 (~/dock_snaps/openarm_route.txt, v12) = 지도·사람 길·구간 L1/L2/L3·최종 30장.
+  사람이 한 번 몬 bag → 길 파일 (저장소 config/openarm_route.txt, v12 — 12-17 홈에서 옮김) = 지도·사람 길·구간 L1/L2/L3·최종 30장.
   C++ 판단 라이브러리 openarm_core (ROS 없음, gtest 21개·가짜 로봇) + 얇은 rclcpp 노드 openarm_dock.
 - 길: 대기 자리(통로 밖 빨간 화살표, 새 START) → 입구 검사(옆 4 cm·4°) → L1 (1번 코너 사람 길 + 2번 반지름 0.4 m 곡선)
   → 2번에서 서서 id1 천장 마커+라이다로 방향 → L2 곧게 (사람 길보다 왼쪽 25 cm, 오른쪽 벽 50 cm) → 3번 관문 서서 좌로 돌고 id2+라이다
@@ -36,17 +36,13 @@
 - 오픈암 구역 안은 Nav2 를 끄고 우리 주행 (책상 상판을 라이다가 못 봄, 좁은 통로, 반복성). 구역 밖은 Nav2.
 - 길을 바꾸는 도구: scripts/build_openarm_route (bag + 최종 30장 → 길), tools/extend_openarm_start.py (짧은 녹화를 길 앞에 붙임).
 
-[다음 할 일 — 순서대로]
-1. (팀 맵이 그려진 뒤) Nav2 ↔ 오픈암 넘김
-   - 대기 자리(빨간 화살표, 입구 바라봄) 와 출구 (언도킹·transit 끝 자리) 에 로봇을 두고 save_area 로 팀 맵 좌표 저장.
-   - go_area openarm: Nav2 로 대기 자리 → openarm_dock (Nav2 cmd 끔) → SUCCEEDED. 작업장 등으로 나갈 때: openarm_dock undock:=true → Nav2 (출구에서).
-   - mobile_robot_link 의 go_area 에 연결 (main_service TaskCommand → ACCEPTED·RUNNING → SUCCEEDED/FAILED).
-2. 공구 칸 옮기기 (오픈암이 가져가게) — 새 작업
-   - 로봇 위 칸: slot1 = 공구를 사용자에게 건넬 때 두는 칸 (받쳐줘 트레이와 가까운 칸, 사진의 B). slot2 = 항상 비어 있는 칸 (팔 안쪽, 사진의 A).
-     ~/tray_seq.json 의 쥐는 점 몸통 각도: 받쳐줘 트레이(cycle 3~5번) +11~+13°, pick_slot1 5번 −5°, pick_slot2 5번 −22° → 팔 둘레 순서 트레이 → slot1 → slot2.
-   - 할 일: 오픈암에 도킹이 끝나면 OMX 로 slot1 의 공구를 slot2 로 옮겨 둠 → 오픈암(팀원, 도메인 51)이 slot2 에서 가져감.
-   - 시작 전 확인: 지금 팔 경로·임무에서 '칸 → 칸' 옮기기가 있는지 (pick_slot1 으로 쥐기 → pick_slot2 거꾸로 넣기 조합 가능한지),
-     ACT 정책(act_grasp_slot1) 으로 쥘지 좌표로 쥘지, 넣을 땐 좌표 (D49 사용자: 넣는 건 좌표), 오픈암에 '옮김 끝' 을 어떻게 알릴지 (팀 인터페이스).
+[다음 할 일 — 순서대로] (12-17 17:40 갱신, D148·D149)
+0. 12-17 변경을 노트북에 넣고 빌드·colcon test (go_area C++ 액션 서버, 새 맵 map_1217_clean, marker_watch C++, 칸 옮기기 move_to_aux, 파이썬 정리).
+1. 새 맵 자리 저장: 오픈암 대기 자리(빨간 화살표, 입구를 봄) save_area name:=openarm, 조립대 name:=assembly -p back:=0.15, 작업장 name:=workspace
+   → 빌드 → colcon test (맵 빈 칸·몸 여유 gtest).
+2. 실기: go_area openarm (Nav2 → openarm_dock) → go_area workspace (undock → 출구 → Nav2) → link 로 같은 것 (main_service TaskCommand).
+3. 칸 옮기기 실기: 1번 칸에 공구 → /mission/request {"cmd":"move","tool":…,"from":1,"to":2} (팔 천천히·비상정지) → link move_to_aux.
+4. 할 일: 조립대 가르친 값(~/dock_snaps 12-15 판)을 저장소로 (가짜 로봇 시험 숫자 같이 고침), main 의 take_tool(트레이 → 1번)·/mobile/slots.
    - 하드웨어 안전 최우선 (팔이 떨어지거나 부딪힘 금지, home 아닐 때 힘 빼기 금지).
 
 [방향성 — 중요]
@@ -66,7 +62,7 @@
 - 커밋 작성자는 JunYeoby, Claude 공동 작성자 표기 금지:
   git -c user.name=JunYeoby -c user.email=leeswallow7277@icloud.com commit … , 푸시 git -c push.negotiate=true push origin feat/il-mission
 - 터미널 명령은 어디서 실행하는지 표시 ([노트북] 터미널 N / [빅핑키] ssh vic1 / [서버] ssh gpu5090).
-  터미널 역할: 1 = 빅핑키 bringup (ssh vic1 → bu), 2 = 빌드 다음 marker_watch (또는 bag 녹화), 3 = docking.launch, 4 = 실행. 번호를 늘리지 말 것.
+  터미널 역할: 1 = 빅핑키 bringup (ssh vic1 → bu), 2 = 빌드 다음 navigation.launch (Nav2 + go_area 서버, 또는 bag 녹화. marker_watch 는 12-17 부터 docking.launch 가 켬), 3 = docking.launch, 4 = 실행. 번호를 늘리지 말 것.
   시험 안내 땐 쓰는 터미널마다 명령을 매번 전부 적기 ("지난번과 같은 명령" 금지, 터미널 3 빠뜨리지 말 것). 터미널 2 는 빌드와 실행 명령을 따로.
   다 꺼진 상태에서 시작할 땐 치는 순서대로 (1 → 3 → 2 → 4).
 - 실행 중인 프로그램이 도는 터미널에 치라고 하지 말 것. 끄는 순서도 항상 같이 (예: 4 → 2 → 3 → 1).
@@ -82,11 +78,11 @@
 - twist_mux 우선순위: teleop 100 (/cmd_vel_teleop), mission 80, dock 55 (/cmd_vel_dock), follow 50, nav 10.
 - 아래 카메라 (Lenovo): CAM=$(readlink -f /dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._Lenovo_FHD_Webcam_Audio_SN0001-video-index0)
   ('video_device:=Lenovo' 처럼 이름만 주면 카메라 안 켜짐).
-- 천장 마커 4X4_50 18 cm: id0 조립대, id1 오픈암 통로(2번), id2 오픈암 칸(관문·최종). 기준값 ~/dock_snaps/openarm_markers.txt.
+- 천장 마커 4X4_50 18 cm: id0 조립대, id1 오픈암 통로(2번), id2 오픈암 칸(관문·최종). 기준값 ~/dock_snaps/openarm_markers.txt (실기마다 고치는 값이라 홈).
 - 오픈암 실기 명령 (노트북):
   [1] ssh vic1 → bu
   [3] cd ~/vicpinky_ws && source install/setup.bash && CAM=$(readlink -f /dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._Lenovo_FHD_Webcam_Audio_SN0001-video-index0) && echo $CAM && ros2 launch mobile_robot_docking docking.launch.xml mux:=true video_device:=$CAM
-  [2] cd ~/vicpinky_ws && source install/setup.bash && ros2 run mobile_robot_navigation marker_watch --ros-args -p save_every:=0.5
+  [2] (오픈암 도킹만 시험할 땐 안 켬. go_area 는) cd ~/vicpinky_ws && source install/setup.bash && ros2 launch mobile_robot_navigation navigation.launch.xml cmd_vel_out:=/cmd_vel_nav rviz:=True
   [4] 도킹: cd ~/vicpinky_ws && source install/setup.bash && ros2 run mobile_robot_navigation openarm_dock --ros-args --params-file $(ros2 pkg prefix mobile_robot_navigation)/share/mobile_robot_navigation/config/motion.yaml
       언도킹: 위 + -p undock:=true / 출구 직진: 위 + -p transit:=true
   기록 ~/dock_snaps/openarm_dock_<MMDD_HHMMSS>.log (say·path·scan 줄), 사진 ~/dock_logs/marker_watch_*.

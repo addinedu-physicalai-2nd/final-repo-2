@@ -5,7 +5,7 @@
   판단은 ROS 없는 `mission_core`: `fetch_mission` (가져와줘·넣어줘·정리 상태 머신), `handover` (손 고르기·높이), `mission_logic` (당김·요청·steer·Stall), `json`.
 - 같은지 확인: `tests/mission_golden.py` 가 파이썬 임무를 가짜 io 로 돌려 **부른 순서·인자·받은 답**을 모두 기록 → `test/mission_golden.json`
   → `test/test_mission_core.cpp` 가 C++ 임무에 그 기록을 되돌려 주며 한 호출씩 비교 (말·사건·로그·팔 명령·임무 기록까지).
-- 되돌리기: `robot mission_node:=mission_node_py` (예전 파이썬 그대로). 패키지는 ament_cmake (C++ + `ament_python_install_package`).
+- 되돌리기 실행 파일(mission_node_py)은 12-17 지움. 패키지는 ament_cmake (C++ + `ament_python_install_package`).
 
 
 여러 단계로 이루어진 작업의 **순서와 실패 대처**를 맡는다. 각 기능(팔·바퀴)은 순서를 모르고, 이 노드가 지휘한다.

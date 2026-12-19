@@ -87,6 +87,7 @@ def entry_points(pkg_dir):
     names = set(re.findall(r"'(\w+) = ", s))
     cm = (pkg_dir / 'CMakeLists.txt').read_text() if (pkg_dir / 'CMakeLists.txt').exists() else ''
     names |= set(re.findall(r'add_executable\((\w+)', cm))
+    names |= set(re.findall(r'rclcpp_components_register_node\([^)]*EXECUTABLE (\w+)', cm))   # 컴포넌트 (12-17 marker_watch)
     for block in re.findall(r'install\(PROGRAMS([^)]*)\)', cm):
         names |= {pathlib.Path(f).name for f in re.findall(r'(scripts/[\w.]+)', block)}
     return names
@@ -113,7 +114,7 @@ def test_launch_execs_exist():
             if pkg.startswith('mobile_robot') and pkg not in ours:
                 bad.append(f'{lf.name}: find-pkg-share {pkg}')
     assert not bad, bad
-    assert 'wheel_guard_py' in ours['mobile_robot_safety']          # 되돌리기용 파이썬도 설치됨 (12-10)
+    assert 'wheel_guard_py' not in ours['mobile_robot_safety']      # 되돌리기용 파이썬은 12-17 지움 (C++ 실기 확인 끝)
 
 
 def test_package_layout():

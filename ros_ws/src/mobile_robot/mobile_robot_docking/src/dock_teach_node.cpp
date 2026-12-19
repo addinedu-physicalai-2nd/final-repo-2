@@ -1,7 +1,7 @@
 // 조립대 도킹 가르치기 (C++, 12-15 D107) — 판단은 TeachMachine (ROS 없음), 여기선 받기·보내기·파일만.
 //   ros2 run mobile_robot_docking dock_teach                          # 최종 자리에 손으로 반듯하게 두고 (뒤쪽 1.5 m 비우기)
 //   ros2 run mobile_robot_docking dock_teach --ros-args -p need_arm:=false     # 팔 없이 (docking.launch mux:=true)
-// 되돌리기 (예전 파이썬): ros2 run mobile_robot_docking dock_teach_py
+// (예전 파이썬 되돌리기 dock_teach_py 는 12-17 지움)
 // 저장 (~/dock_snaps): dock_teach_<station>.json, dock_pose_<station>_start·final.json (dock_make_config 용), _path.json (후진 기록, 실패해도)
 #include <memory>
 #include <string>
@@ -21,6 +21,7 @@ public:
     p.max_back = declare_parameter<double>("max_back", 1.2);
     p.mid_margin = declare_parameter<double>("mid_margin", 0.10);
     p.start_extra = declare_parameter<double>("start_extra", 0.20);
+    p.min_mid = declare_parameter<double>("min_mid", 0.10);
     p.scan = scan_;
     m_ = std::make_unique<TeachMachine>(common_, p, print_line);
     timer_ = create_wall_timer(std::chrono::milliseconds(20), [this]() {

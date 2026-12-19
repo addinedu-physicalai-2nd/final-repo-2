@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.8)
 project(mobile_robot_mission)
 # 12-14 C++ 전환 ⑤: 임무 노드를 C++ 로. 판단(mission_core: 임무 상태 머신·손 건네기 계산·당김·요청)은 ROS 없는 라이브러리
-# → gtest 로 파이썬 정답(호출 기록)과 비교. 파이썬 패키지도 그대로 설치: 정답 만들기·되돌리기(mission_node_py)용.
+# → gtest 로 파이썬 정답(호출 기록)과 비교. 파이썬 패키지도 그대로 설치: 정답 만들기용 (되돌리기 mission_node_py 는 12-17 지움).
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -47,9 +47,8 @@ install(TARGETS mission_core EXPORT export_${PROJECT_NAME}
 install(DIRECTORY include/ DESTINATION include)
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 
-# 파이썬 (fetch_mission·mission_record 등 + 되돌리기: robot mission_node:=mission_node_py)
+# 파이썬 모듈 (fetch_mission·handover 등): 정답 만들기(tests/mission_golden.py)·pytest 용. 되돌리기 실행 파일 mission_node_py 는 12-17 지움
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/mission_node_py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
@@ -57,6 +56,16 @@ if(BUILD_TESTING)
   target_compile_definitions(test_mission_core PRIVATE
     GOLDEN_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test/mission_golden.json")
   target_link_libraries(test_mission_core mission_core)
+  # 칸 → 칸 옮기기 (12-17): 저장소의 실제 팔 경로로 가짜 팔
+  ament_add_gtest(test_move_mission test/test_move_mission.cpp)
+  target_compile_definitions(test_move_mission PRIVATE
+    TRAY_SEQ="${CMAKE_CURRENT_SOURCE_DIR}/../mobile_robot_arm/config/tray_seq.json")
+  ament_add_gtest(test_take_mission test/test_take_mission.cpp)
+  target_compile_definitions(test_take_mission PRIVATE
+    TRAY_SEQ="${CMAKE_CURRENT_SOURCE_DIR}/../mobile_robot_arm/config/tray_seq.json")
+  target_link_libraries(test_move_mission mission_core)
+  # 오픈암 트레이에서 받기 (12-19)
+  target_link_libraries(test_take_mission mission_core)
 endif()
 
 ament_package()

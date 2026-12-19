@@ -1,6 +1,6 @@
 // openarm_dock: 통로 입구 → ⊐ 길 → 오픈암 칸 최종 자리 (12-16 밤 C++). 판단은 openarm_core (ROS 없음), 여기는 받고 보내기만.
 //   사람: 로봇을 통로 입구에 안쪽(A 방향)을 보게 두기만 (최대 ±40 cm·±20° 까지 찾음). 칸 안이 비어 있어야 함.
-//   ros2 run mobile_robot_navigation openarm_dock                                   # ~/dock_snaps/openarm_route.txt
+//   ros2 run mobile_robot_navigation openarm_dock                                   # 저장소 config/openarm_route.txt (12-17, share 로 설치)
 //   ros2 run mobile_robot_navigation openarm_dock --ros-args -p route:=/path/x.txt -p stop_lead:=0.005
 //   공통 동작 값: --params-file <share>/mobile_robot_navigation/config/motion.yaml (D135)
 // 다시 시도 없음 (사용자 12-16): 끝에서 오차만 재서 보고. 칸 안 회전 없음. 3번 관문에서 못 믿으면 칸에 안 들어감.
@@ -25,6 +25,7 @@
 #include <sstream>
 #include <thread>
 
+#include "ament_index_cpp/get_package_share_directory.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "mobile_robot_navigation/openarm.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -67,7 +68,9 @@ std::string stamp_name(const char* fmt_) {
 class DockNode : public rclcpp::Node {
  public:
   DockNode() : Node("openarm_dock") {
-    route_ = home(declare_parameter("route", std::string("~/dock_snaps/openarm_route.txt")));
+    // 가르친 길 = 저장소 (12-17). 실기마다 배우는 값(마커 기준값·칸 자리 학습)·기록만 ~/dock_snaps
+    route_ = home(declare_parameter("route", ament_index_cpp::get_package_share_directory("mobile_robot_navigation") +
+                                                 "/config/openarm_route.txt"));
     laser_x_ = declare_parameter("laser_x", 0.0);  // 라이다 = 바퀴 축 위 (12-16 확인)
     p_.speed = declare_parameter("speed", p_.speed);
     p_.speed_d = declare_parameter("speed_d", p_.speed_d);

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.8)
 project(mobile_robot_approach)
 # 12-10 C++ 전환 ③: 이리 와 다가가기를 C++ 로. 판단(approach_core)은 ROS 없는 라이브러리 → gtest 로 파이썬 정답과 비교.
-# 파이썬 패키지(approach_node.py·smooth.py)도 그대로 설치: 정답 만들기·다른 테스트·되돌리기(approach_node_py)용.
+# 파이썬 smooth.py 는 정답 만들기(tests/approach_golden.py)·다른 pytest 용으로 남김. 되돌리기 노드(approach_node_py)는 12-17 지움.
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -48,9 +48,8 @@ install(TARGETS approach_core EXPORT export_${PROJECT_NAME}
 install(DIRECTORY include/ DESTINATION include)
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 
-# 파이썬 (되돌리기: robot approach:=approach_node_py)
+# 파이썬 smooth.py (정답 계산만, 실행 파일 없음)
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/approach_node_py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

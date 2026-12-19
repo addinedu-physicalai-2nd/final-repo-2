@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# dock_make_config (파이썬). C++ 전환(12-15 D107) 뒤 되돌리기·도구용
+# dock_make_config (파이썬 오프라인 도구, 12-17 되돌리기용 *_py 는 지움)
 from mobile_robot_docking.make_config import main
 
 main()

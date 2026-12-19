@@ -1,6 +1,6 @@
 """모방학습(잡기 구간) 공용 계산: 녹화·실행이 같은 규칙을 쓰게 (D29·D30). ROS·LeRobot 없음 (테스트 가능).
 
-단위는 ROS 그대로 (rad, 관절 이름 joint1~5·gripper_joint_1). 저장 경로(~/tray_seq.json, LeRobot 단위)는 to_rad 로 바꿔 씀.
+단위는 ROS 그대로 (rad, 관절 이름 joint1~5·gripper_joint_1). 저장 경로(mobile_robot_arm/config/tray_seq.json, LeRobot 단위)는 to_rad 로 바꿔 씀.
 """
 import math
 
@@ -27,14 +27,23 @@ def to_rad(q):
 
 
 def depth(q, p3, p4):
-    """찍어 둔 3→4(내려가기) 방향으로 얼마나 내려갔나 (0 = 칸 위, 1 = 4번 높이)."""
+    """찍어 둔 3→4(내려가기) 방향으로 얼마나 내려갔나 (0 = 칸 위, 1 = 4번 높이).
+    p4 = None (12-18: 칸 위까지 3점만 찍은 경로, 예 pick_slot3) → 0 (깊이 검사 없음, 사람이 리더로 조심)."""
+    if p4 is None:
+        return 0.0
     v = {m: p4[m] - p3[m] for m in DOWN}
     vv = sum(x * x for x in v.values()) or 1e-9
     return sum((q[m] - p3[m]) * v[m] for m in DOWN) / vv
 
 
 def up_from(q, p3, p4):
-    """q 에서 위로 빼기: 내려간 만큼만 3→4 의 반대로 되돌림 (좌우·회전은 그대로)."""
+    """q 에서 위로 빼기: 내려간 만큼만 3→4 의 반대로 되돌림 (좌우·회전은 그대로).
+    p4 = None: 내려가기 관절(들기·팔꿈치·손목)만 p3 값으로 (좌우·회전은 그대로) = 칸 위 높이로 똑바로."""
+    if p4 is None:
+        out = dict(q)
+        for m in DOWN:
+            out[m] = p3[m]
+        return out
     f = max(0.0, depth(q, p3, p4))
     out = dict(q)
     for m in DOWN:

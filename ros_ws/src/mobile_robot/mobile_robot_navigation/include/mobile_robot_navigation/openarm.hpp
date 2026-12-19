@@ -28,13 +28,13 @@ Pts apply_pose(const Pose& p, const Pts& pts);
 Pose blend(const Pose& T, const Pose& M, double g);
 Pts vox(const Pts& P, double cell);
 
-// ---------- 로봇 몸 (teach_core 와 같음) ----------
+// ---------- 로봇 몸 (예전 teach_core.py 와 같음) ----------
 constexpr double HALF_L = 0.35, HALF_W = 0.30;
 double side_gap(const Pts& p);
 double front_gap(const Pts& p, double margin = 0.02);
 double back_gap(const Pts& p, double margin = 0.02);  // 몸 뒤 (언도킹)
 double turn_gap(const Pts& p);
-// 줄 따라 앞으로 (teach_core.fwd_cmd): 반환 {v, w}
+// 줄 따라 앞으로 (예전 teach_core.fwd_cmd): 반환 {v, w}
 std::array<double, 2> fwd_cmd(double U, double V, double h, double yaw, double goal, double v_prev, double v_max,
                               double dt, double k_lat = 3.0, double steer_max = 0.10471975511965977,
                               double w_max = 0.25, double acc = 0.25);

@@ -1,0 +1,17 @@
+# 자리로 가기 (go_area_server, 12-17). Nav2 opennav_docking 의 DockRobot 과 같은 모양:
+# [빠지기(도킹해 있던 자리)] → Nav2 대기 자리까지 → [도킹 (그 자리가 도킹 자리면)].
+# 자리 이름·도킹 표: mobile_robot_navigation/config/areas.yaml · docks.yaml. 한 번에 하나 (하는 중에 온 목표는 거절).
+string area
+bool skip_dock          # true = 도킹 자리라도 Nav2 도착까지만 (시험용)
+---
+uint8 SUCCEEDED=0
+uint8 FAILED=1
+uint8 CANCELED=2
+uint8 REJECTED=3        # 모르는 자리·좌표 없음·도킹 상태 모름 (움직이지 않음)
+uint8 code
+bool docked             # 도킹까지 했는지 (이미 도킹해 있었어도 true)
+string message          # 사람이 읽는 말 (실패 이유)
+---
+string stage            # 빠지기 / 경로 / 이동 / 도착 / 도킹
+string message
+float32 distance_remaining   # Nav2 남은 거리 m (-1 = 모름)

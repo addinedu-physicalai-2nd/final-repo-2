@@ -4,31 +4,24 @@
 //   보냄  /<module>/task/event (TaskEvent, reliable depth 50), /<module>/state (ModuleState, transient_local, 1초 + 바뀔 때)
 //   안쪽  /mission/request·/mission/event·/mission/state, /arm/state + /arm/support·done·stop, /person/select,
 //         /follow/enable·/follow/state, /robot/stop_lock, /robot/event (화면 한 줄)
-//   go_area (12-16): mobile_robot_navigation 의 go_area 프로그램을 자식 프로세스로 돌림 (도착 → 도킹 → 종료 코드 0 = SUCCEEDED).
-//         출력 줄로 단계(경로·이동·도착·도킹), 취소 = 자식에 Ctrl+C (Nav2 목표 취소·도킹 노드 정지, 바퀴 잠금은 core 가 먼저).
-//         되는 자리는 파라미터 go_areas (기본 assembly·workspace, workspace 는 도킹 없이 Nav2 도착). go_area 를 쓰려면 navigation.launch(cmd_vel_out:=/cmd_vel_nav) ·
-//         docking.launch(mux:=true) 가 켜져 있어야 함.
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
+//   go_area (12-17): 액션 /go_area (mobile_robot_navigation 의 go_area_server, navigation.launch 가 켬) 를 부름.
+//         피드백 stage → TaskEvent RUNNING(stage), 결과 → SUCCEEDED/FAILED/CANCELED/REJECTED, 취소 = 액션 취소
+//         (서버가 Nav2 목표 취소·도킹 노드 Ctrl+C 를 하고 둘 다 선 뒤 CANCELED. 바퀴 잠금은 core 가 먼저).
+//         자리 이름·도킹 표는 서버 한 곳 (areas.yaml·docks.yaml). navigation.launch(cmd_vel_out:=/cmd_vel_nav)·docking.launch(mux:=true) 필요.
 #include <chrono>
-#include <deque>
-#include <mutex>
-#include <thread>
-#include <vector>
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
-#include "ament_index_cpp/get_package_prefix.hpp"
 #include "factory_interfaces/msg/module_state.hpp"
 #include "factory_interfaces/msg/task_command.hpp"
 #include "factory_interfaces/msg/task_event.hpp"
+#include "mobile_robot_interfaces/action/go_area.hpp"
 #include "mobile_robot_link/link_core.hpp"
 #include "mobile_robot_mission/json.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
 #include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/set_bool.hpp"
@@ -41,6 +34,8 @@ using ModuleState = factory_interfaces::msg::ModuleState;
 using String = std_msgs::msg::String;
 using Trigger = std_srvs::srv::Trigger;
 using SetBool = std_srvs::srv::SetBool;
+using GoArea = mobile_robot_interfaces::action::GoArea;
+using GoHandle = rclcpp_action::ClientGoalHandle<GoArea>;
 
 class LinkNode : public rclcpp::Node
 {
@@ -50,12 +45,7 @@ public:
     core_(declare_parameter<std::string>("module_id", "mobile"))
   {
     station_id_ = declare_parameter<std::string>("station_id", "");
-    {
-      const auto areas = declare_parameter<std::vector<std::string>>("go_areas", {"assembly", "workspace"});
-      core_.set_go_areas(std::set<std::string>(areas.begin(), areas.end()));
-      go_exe_ = declare_parameter<std::string>("go_area_exe", "");
-      go_args_ = declare_parameter<std::string>("go_area_args", "");   // 예 "-p dock_args:=need_arm:=false"
-    }
+    go_ac_ = rclcpp_action::create_client<GoArea>(this, "go_area");
     const std::string ns = "/" + core_.module_id();
     const auto latched = rclcpp::QoS(1).reliable().transient_local();
     pub_ev_ = create_publisher<TaskEvent>(ns + "/task/event", rclcpp::QoS(50).reliable());
@@ -89,137 +79,54 @@ public:
     cli_["select"] = create_client<Trigger>("/person/select");
     cli_follow_ = create_client<SetBool>("/follow/enable");
     timer_ = create_wall_timer(std::chrono::seconds(1), [this]() {publish_state(true);});
-    go_timer_ = create_wall_timer(std::chrono::milliseconds(100), [this]() {poll_go_area();});
     RCLCPP_INFO(get_logger(), "서버 연결: %s/{task/command → task/event, state}", ns.c_str());
   }
 
-  ~LinkNode() override
-  {
-    if (go_pid_ > 0) {
-      kill(go_pid_, SIGINT);
-      for (int i = 0; i < 50 && waitpid(go_pid_, nullptr, WNOHANG) == 0; ++i) {usleep(100000);}
-    }
-    if (go_reader_.joinable()) {go_reader_.join();}
-  }
-
 private:
-  // ---------- go_area 자식 프로세스 ----------
+  // ---------- go_area 액션 (12-17) ----------
   void start_go_area(const std::string & area)
   {
-    if (go_pid_ > 0) {
-      apply(core_.on_go_area_exit(1, "go_area 가 이미 돌고 있음"));
+    if (!go_ac_->action_server_is_ready()) {
+      apply(core_.on_go_area_result(1, false, "go_area 서버 없음 (navigation.launch 를 켰는지)"));
       return;
     }
-    std::string exe = go_exe_;
-    if (exe.empty()) {
-      try {
-        exe = ament_index_cpp::get_package_prefix("mobile_robot_navigation") + "/lib/mobile_robot_navigation/go_area";
-      } catch (const std::exception & e) {
-        apply(core_.on_go_area_exit(1, std::string("mobile_robot_navigation 을 못 찾음: ") + e.what()));
-        return;
-      }
-    }
-    std::vector<std::string> args = {exe, "--ros-args", "-p", "area:=" + area};
-    {
-      std::string w;
-      for (char ch : go_args_ + " ") {
-        if (ch == ' ') {
-          if (!w.empty()) {args.push_back(w);}
-          w.clear();
-        } else {w += ch;}
-      }
-    }
-    int fd[2];
-    if (pipe(fd) != 0) {
-      apply(core_.on_go_area_exit(1, "pipe 실패"));
-      return;
-    }
-    const pid_t pid = fork();
-    if (pid < 0) {
-      close(fd[0]);
-      close(fd[1]);
-      apply(core_.on_go_area_exit(1, "fork 실패"));
-      return;
-    }
-    if (pid == 0) {                                  // 자식: 출력을 파이프로, go_area 실행
-      dup2(fd[1], STDOUT_FILENO);
-      dup2(fd[1], STDERR_FILENO);
-      close(fd[0]);
-      close(fd[1]);
-      setenv("PYTHONUNBUFFERED", "1", 1);
-      std::vector<char *> av;
-      for (auto & a : args) {av.push_back(const_cast<char *>(a.c_str()));}
-      av.push_back(nullptr);
-      execv(exe.c_str(), av.data());
-      _exit(127);
-    }
-    close(fd[1]);
-    go_pid_ = pid;
-    go_cancel_t_ = 0.0;
-    go_last_err_.clear();
-    RCLCPP_INFO(get_logger(), "go_area 시작 (pid %d): %s area:=%s", pid, exe.c_str(), area.c_str());
-    if (go_reader_.joinable()) {go_reader_.join();}
-    go_reader_ = std::thread([this, rfd = fd[0]]() {
-        std::string buf;
-        char c[512];
-        ssize_t n;
-        while ((n = read(rfd, c, sizeof(c))) > 0) {
-          buf.append(c, static_cast<size_t>(n));
-          size_t k;
-          while ((k = buf.find('\n')) != std::string::npos) {
-            std::lock_guard<std::mutex> g(go_mu_);
-            go_lines_.push_back(buf.substr(0, k));
-            buf.erase(0, k + 1);
-          }
+    GoArea::Goal g;
+    g.area = area;
+    rclcpp_action::Client<GoArea>::SendGoalOptions o;
+    o.goal_response_callback = [this, area](GoHandle::SharedPtr h) {
+        if (!h) {
+          apply(core_.on_go_area_result(1, false, "go_area 서버가 목표를 거절함 (이미 다른 자리로 가는 중)"));
+          return;
         }
-        close(rfd);
-      });
+        go_h_ = h;
+        RCLCPP_INFO(get_logger(), "go_area(%s) 시작", area.c_str());
+        if (go_cancel_pending_) {cancel_go_area();}   // 목표가 받아지기 전에 온 취소
+      };
+    o.feedback_callback = [this](GoHandle::SharedPtr, const std::shared_ptr<const GoArea::Feedback> f) {
+        apply(core_.on_go_area_stage(f->stage, f->message));
+      };
+    o.result_callback = [this](const GoHandle::WrappedResult & r) {
+        go_h_.reset();
+        if (!r.result) {
+          apply(core_.on_go_area_result(1, false, "go_area 결과 없음"));
+          return;
+        }
+        RCLCPP_INFO(get_logger(), "go_area 끝 (code %u): %s", r.result->code, r.result->message.c_str());
+        apply(core_.on_go_area_result(r.result->code, r.result->docked, r.result->message));
+      };
+    go_cancel_pending_ = false;
+    go_ac_->async_send_goal(g, o);
   }
 
   void cancel_go_area()
   {
-    if (go_pid_ <= 0) {return;}
-    kill(go_pid_, SIGINT);                          // go_area: Nav2 목표 취소 / 도킹 노드에 Ctrl+C (바퀴 0)
-    go_cancel_t_ = now().seconds();
-    RCLCPP_WARN(get_logger(), "go_area 취소 (Ctrl+C 보냄)");
-  }
-
-  void poll_go_area()
-  {
-    std::deque<std::string> lines;
-    {
-      std::lock_guard<std::mutex> g(go_mu_);
-      lines.swap(go_lines_);
-    }
-    for (const auto & l : lines) {
-      RCLCPP_INFO(get_logger(), "[go_area] %s", l.c_str());
-      if (l.find("⛔") != std::string::npos) {go_last_err_ = l;}
-      const std::string st = lk::LinkCore::go_area_stage(l);
-      if (!st.empty()) {apply(core_.on_go_area_stage(st, l));}
-    }
-    if (go_pid_ <= 0) {return;}
-    int status = 0;
-    const pid_t r = waitpid(go_pid_, &status, WNOHANG);
-    if (r == 0) {
-      if (go_cancel_t_ > 0 && now().seconds() - go_cancel_t_ > 20.0) {   // Ctrl+C 로 안 끝나면
-        kill(go_pid_, SIGTERM);
-        go_cancel_t_ = now().seconds();
-      }
+    if (!go_h_) {
+      go_cancel_pending_ = true;
       return;
     }
-    const int code = r < 0 ? 1 : WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-    go_pid_ = -1;
-    if (go_reader_.joinable()) {go_reader_.join();}
-    {
-      std::lock_guard<std::mutex> g(go_mu_);
-      for (const auto & l : go_lines_) {
-        RCLCPP_INFO(get_logger(), "[go_area] %s", l.c_str());
-        if (l.find("⛔") != std::string::npos) {go_last_err_ = l;}
-      }
-      go_lines_.clear();
-    }
-    RCLCPP_INFO(get_logger(), "go_area 끝 (종료 코드 %d)", code);
-    apply(core_.on_go_area_exit(code, code == 127 ? "go_area 실행 파일을 못 찾음" : go_last_err_));
+    go_cancel_pending_ = false;
+    go_ac_->async_cancel_goal(go_h_);               // 서버: Nav2 목표 취소·도킹 노드 Ctrl+C → 둘 다 선 뒤 CANCELED 결과
+    RCLCPP_WARN(get_logger(), "go_area 취소 요청");
   }
 
   void apply(const lk::Out & o)
@@ -334,13 +241,10 @@ private:
   rclcpp::Subscription<String>::SharedPtr sub_ms_, sub_me_, sub_arm_, sub_fol_;
   std::map<std::string, rclcpp::Client<Trigger>::SharedPtr> cli_;
   rclcpp::Client<SetBool>::SharedPtr cli_follow_;
-  rclcpp::TimerBase::SharedPtr timer_, go_timer_;
-  std::string go_exe_, go_args_, go_last_err_;
-  pid_t go_pid_ = -1;
-  double go_cancel_t_ = 0.0;
-  std::thread go_reader_;
-  std::mutex go_mu_;
-  std::deque<std::string> go_lines_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp_action::Client<GoArea>::SharedPtr go_ac_;
+  GoHandle::SharedPtr go_h_;
+  bool go_cancel_pending_ = false;
 };
 
 int main(int argc, char ** argv)

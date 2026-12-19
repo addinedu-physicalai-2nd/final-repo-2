@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """녹화 데이터에서 한 공구의 에피소드만 빼기 (il_ros venv).
 
-  python3 il_drop_tool.py --tool cutter
+  python3 il_drop_tool.py --tool axe
 
 원본은 지우지 않고 ~/il_data/grasp_ros_backup_<시각> 으로 옮겨 둠 → 잘못 지워도 되돌릴 수 있음.
 """
@@ -14,7 +14,7 @@ import time
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--tool', required=True, help='hammer / driver / cutter / axe')
+    ap.add_argument('--tool', required=True, help='hammer / driver / axe')
     ap.add_argument('--root', default=os.path.expanduser('~/il_data'))
     a = ap.parse_args()
 

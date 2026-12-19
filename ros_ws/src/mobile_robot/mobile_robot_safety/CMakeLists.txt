@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.8)
 project(mobile_robot_safety)
 # 12-10 C++ 전환 ①: wheel_guard 를 C++ 로. 판단 로직(mux_core)은 ROS 없는 라이브러리 → gtest 로 파이썬 정답과 비교.
-# 파이썬 패키지(mux_core.py·wheel_guard.py)도 그대로 설치: 정답 만들기·다른 테스트·되돌리기(wheel_guard_py)용.
+# 파이썬 mux_core.py 는 정답 만들기(tests/mux_golden.py)·다른 pytest 용으로 남김. 되돌리기 노드(wheel_guard_py)는 12-17 지움.
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -41,9 +41,8 @@ install(TARGETS mux_core wheel_guard
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 
-# 파이썬 (되돌리기: ros2 run mobile_robot_safety wheel_guard_py)
+# 파이썬 mux_core.py (정답 계산만, 실행 파일 없음)
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/wheel_guard_py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

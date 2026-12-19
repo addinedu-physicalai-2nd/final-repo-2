@@ -47,4 +47,4 @@ ros2 service call /person/reset std_srvs/srv/Trigger     # 대상 해제
 | select_window | 0.0 | /person/select 뒤 대상을 고르는 시간(초). 0이면 항상 |
 | window / ratio | 1.0 / 0.7 | 최근 window초 중 ratio 이상 들어야 확정 |
 | debug_rate | 5.0 | 디버그 영상 주기(Hz). 보는 사람이 없으면 안 보냄 |
-| model | yolo11n-pose.pt | YOLO-pose 모델 |
+| model | `share/mobile_robot_perception/models/yolo11n-pose.pt` (launch) | YOLO-pose 모델 (저장소에 한 벌, 12-17) |

@@ -207,7 +207,7 @@ TEST(LinkCore, ModuleStateErrorsAndVoiceWork)
   EXPECT_EQ(last_state(c.on_command(cmd("t-2", "arm_home"))), lk::ev::ACCEPTED);               // 제자리로는 받음 (임무가 멈추고 정리)
 }
 
-// ---------- go_area (12-16): 도착 → 도킹 → SUCCEEDED, 팀 README "SUCCEEDED = 도킹 완료" ----------
+// ---------- go_area (12-17 액션): 도착 → 도킹 → SUCCEEDED, 팀 README "SUCCEEDED = 도킹 완료" ----------
 namespace
 {
 lk::Command go(const std::string & id, const std::string & area)
@@ -234,7 +234,7 @@ TEST(LinkCore, GoAreaAssemblyRunsAndSucceedsAfterDocking)
   EXPECT_TRUE(c.on_go_area_stage("이동", "남은 2.9 m").events.empty());        // 같은 단계는 한 번만
   o = c.on_go_area_stage("도킹", "");
   EXPECT_EQ(o.events.back().stage, "도킹");
-  o = c.on_go_area_exit(0, "");
+  o = c.on_go_area_result(0, true, "assembly 도착·도킹 완료 (40초)");
   EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);
   EXPECT_EQ(o.says.at(0), "조립대에 도킹했어요.");
   EXPECT_EQ(c.state().state, lk::ms::IDLE);
@@ -244,9 +244,10 @@ TEST(LinkCore, GoAreaFailureCarriesLastLine)
 {
   lk::LinkCore c;
   c.on_command(go("g-2", "assembly"));
-  auto o = c.on_go_area_exit(1, "⛔ 경로를 못 찾음 (assembly)");
+  auto o = c.on_go_area_result(1, false, "경로를 못 찾음 (assembly)");
   EXPECT_EQ(last_state(o), lk::ev::FAILED);
   EXPECT_NE(o.events.back().message.find("경로를 못 찾음"), std::string::npos);
+  EXPECT_EQ(o.says.at(0), "조립대로 못 갔어요.");
 }
 
 TEST(LinkCore, GoAreaCancelStopsWheelsAndEndsCanceled)
@@ -257,16 +258,13 @@ TEST(LinkCore, GoAreaCancelStopsWheelsAndEndsCanceled)
   EXPECT_TRUE(has_action(o, lk::Action::LOCK, "", 1));
   EXPECT_TRUE(has_action(o, lk::Action::GO_CANCEL));
   EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);                              // 취소 요청 자체
-  o = c.on_go_area_exit(130, "");
+  o = c.on_go_area_result(2, false, "취소됨 (Nav2 멈춤)");
   EXPECT_EQ(last_state(o), lk::ev::CANCELED);
 }
 
-TEST(LinkCore, GoAreaRejectsUnknownAreaBusyMissionAndArmOut)
+TEST(LinkCore, GoAreaRejectsBusyMissionAndArmOut)
 {
   lk::LinkCore c;
-  auto o = c.on_command(go("g-4", "openarm"));                              // 오픈암 도킹은 아직 (go_areas 에 없음)
-  EXPECT_EQ(last_state(o), lk::ev::REJECTED);
-  EXPECT_NE(o.events.back().message.find("assembly"), std::string::npos);
   EXPECT_EQ(last_state(c.on_command(go("g-5", ""))), lk::ev::REJECTED);
   c.on_arm_state("supporting");
   EXPECT_EQ(last_state(c.on_command(go("g-6", "assembly"))), lk::ev::REJECTED);
@@ -274,16 +272,84 @@ TEST(LinkCore, GoAreaRejectsUnknownAreaBusyMissionAndArmOut)
   c.on_mission_state("PICK");
   EXPECT_EQ(last_state(c.on_command(go("g-7", "assembly"))), lk::ev::REJECTED);
   c.on_mission_state("IDLE");
-  c.set_go_areas({"assembly", "openarm"});
-  EXPECT_EQ(last_state(c.on_command(go("g-8", "openarm"))), lk::ev::ACCEPTED);
+  EXPECT_EQ(last_state(c.on_command(go("g-8", "openarm"))), lk::ev::ACCEPTED);   // 자리 이름은 서버가 판단 (12-17)
 }
 
-TEST(LinkCore, GoAreaStageFromOutputLines)
+TEST(LinkCore, GoAreaUnknownAreaRejectedByServer)
 {
-  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:01 🧭 지금 → node5 → assembly  (경로 120점)"), "경로");
-  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:04 🚗 남은 3.1 m"), "이동");
-  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:20 ✅ assembly 도착 (15초)"), "도착");
-  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:21 🔌 도킹 시작: dock_assembly --ros-args"), "도킹");
-  EXPECT_EQ(lk::LinkCore::go_area_stage("17:00:00 ↩️ assembly 도킹 자리에서 먼저 빠짐 (시작점까지 곧게 뒤로)"), "빠지기");
-  EXPECT_EQ(lk::LinkCore::go_area_stage("[dock] 뭔가"), "");
+  lk::LinkCore c;
+  c.on_command(go("g-9", "nowhere"));
+  auto o = c.on_go_area_result(3, false, "모르는 자리 'nowhere' (있는 것: assembly, openarm, workspace)");
+  EXPECT_EQ(last_state(o), lk::ev::REJECTED);
+  EXPECT_NE(o.events.back().message.find("모르는 자리"), std::string::npos);
+  EXPECT_EQ(c.state().state, lk::ms::IDLE);
+}
+
+TEST(LinkCore, GoAreaArrivedWithoutDock)
+{
+  lk::LinkCore c;
+  c.on_command(go("g-10", "workspace"));
+  auto o = c.on_go_area_result(0, false, "workspace 도착 (20초)");
+  EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);
+  EXPECT_EQ(o.events.back().message, "도착");
+  EXPECT_EQ(o.says.at(0), "작업장에 도착했어요.");
+}
+
+// ---------- move_to_aux (12-17 반납): 주슬롯 1 → 보조슬롯 2, 끝(SUCCEEDED) 뒤 서버가 오픈암 hang_tool(slot=2) ----------
+TEST(LinkCore, MoveToAuxSendsMoveMission)
+{
+  lk::LinkCore c;
+  auto o = c.on_command(cmd("m-1", "move_to_aux", "axe", 2));
+  EXPECT_EQ(last_state(o), lk::ev::ACCEPTED);
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"cmd\": \"move\""));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"from\": 1"));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"to\": 2"));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"tool\": \"axe\""));
+  o = c.on_mission_state("PICK");
+  EXPECT_EQ(o.events.back().stage, "집기");
+  o = c.on_mission_state("PUT");
+  EXPECT_EQ(o.events.back().stage, "칸에 넣기");
+  o = c.on_mission_event(R"({"task": "m-1", "event": "done", "message": ""})");
+  EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);
+  c.on_mission_state("IDLE");
+  EXPECT_EQ(c.state().state, lk::ms::IDLE);
+}
+
+TEST(LinkCore, MoveToAuxRejectedWhenBusyOrStopped)
+{
+  lk::LinkCore c;
+  c.on_mission_state("STOPPED");
+  EXPECT_EQ(last_state(c.on_command(cmd("m-2", "move_to_aux", "axe", 2))), lk::ev::REJECTED);
+  c.on_mission_state("PICK");
+  EXPECT_EQ(last_state(c.on_command(cmd("m-3", "move_to_aux", "axe", 2))), lk::ev::REJECTED);
+}
+
+// ---------- take_from_tray (12-19): 오픈암 트레이(3번 칸)에서 정책으로 쥠 → 들고 WAITING → confirm(트레이 치움) → 1번 칸 ----------
+TEST(LinkCore, TakeFromTrayWaitsForConfirm)
+{
+  lk::LinkCore c;
+  auto o = c.on_command(cmd("t-1", "take_from_tray", "hammer", 0));
+  EXPECT_EQ(last_state(o), lk::ev::ACCEPTED);
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"cmd\": \"take\""));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"from\": 3"));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"to\": 1"));
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"tool\": \"hammer\""));
+  c.on_mission_state("PICK");
+  o = c.on_mission_state("WAIT_CLEAR");                            // 쥐고 최고점에서 들고 있음
+  EXPECT_EQ(o.events.back().stage, "공구 들고 트레이 치우길 기다림");
+  EXPECT_EQ(c.state().state, lk::ms::WAITING);
+  o = c.on_command(cmd("c-1", "confirm", "", 0));                   // 메인: 트레이 치웠음
+  EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);
+  EXPECT_TRUE(has_action(o, lk::Action::MISSION, "\"cmd\": \"confirm\""));
+  c.on_mission_state("PUT");
+  o = c.on_mission_event(R"({"task": "t-1", "event": "done", "message": ""})");
+  EXPECT_EQ(last_state(o), lk::ev::SUCCEEDED);
+}
+
+TEST(LinkCore, TakeFromTrayNeedsToolAndIdle)
+{
+  lk::LinkCore c;
+  EXPECT_EQ(last_state(c.on_command(cmd("t-2", "take_from_tray", "", 0))), lk::ev::REJECTED);
+  c.on_mission_state("PICK");
+  EXPECT_EQ(last_state(c.on_command(cmd("t-3", "take_from_tray", "axe", 0))), lk::ev::REJECTED);
 }

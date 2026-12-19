@@ -8,7 +8,8 @@
   도킹만 시험 (12-15 D105, robot 없이·팔 없이): mux:=true → 바퀴 중재(twist_mux) + 바퀴 안전(wheel_guard, 팔 잠금 끔)을 여기서 같이 켬.
     도킹 노드는 -p need_arm:=false. "멈춰"(음성)가 없으니 멈춤은 Ctrl+C. robot 을 같이 켤 땐 mux:=false (twist_mux 가 둘이 되면 안 됨)
   나오는 것: /camera/image_raw·camera_info (1280x720, 보정 hand_cam.yaml), /dock/marker/ceiling (id0 18 cm), /dock/marker/table (id10 5 cm),
-            docking_server (/dock_robot 액션, 바퀴 → /cmd_vel_dock → twist_mux)
+            docking_server (/dock_robot 액션, 바퀴 → /cmd_vel_dock → twist_mux),
+            /dock/markers (marker_watch, 오픈암 도킹이 서서 맞출 때 마커 방향) + 사진 ~/dock_logs/marker_watch_<시각>/
 -->
 <launch>
   <arg name="video_device" default="/dev/video6"/>
@@ -19,6 +20,7 @@
   <arg name="cam_z" default="0.61"/>
   <arg name="mux" default="false"/>
   <arg name="compose" default="true"/>
+  <arg name="save_every" default="0.5"/>   <!-- marker_watch (C++, 12-17, 늘 켬): 사진 저장 간격 초 (0 = 안 함) -->
 
   <!-- 도킹만 시험: robot.launch 와 같은 twist_mux 설정 + wheel_guard (use_arm false = 팔 상태가 없어도 안 막음, 팔 상태가 오면 규칙대로) -->
   <group if="$(var mux)">
@@ -78,6 +80,10 @@
         <remap from="tracked_pose" to="/dock/marker/table"/>
         <extra_arg name="use_intra_process_comms" value="true"/>
       </composable_node>
+      <composable_node pkg="mobile_robot_docking" plugin="mobile_robot_docking::MarkerWatch" name="marker_watch">
+        <param name="save_every" value="$(var save_every)"/>
+        <extra_arg name="use_intra_process_comms" value="true"/>
+      </composable_node>
     </node_container>
   </group>
 
@@ -108,6 +114,9 @@
       <param name="dictionary" value="0"/>
       <remap from="image" to="/camera/image_raw"/>
       <remap from="tracked_pose" to="/dock/marker/table"/>
+    </node>
+    <node pkg="mobile_robot_docking" exec="marker_watch" name="marker_watch" output="screen">
+      <param name="save_every" value="$(var save_every)"/>
     </node>
   </group>
 

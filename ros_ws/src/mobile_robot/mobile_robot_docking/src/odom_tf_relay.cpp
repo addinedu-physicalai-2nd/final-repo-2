@@ -1,7 +1,7 @@
 // 빅핑키 /odom → 노트북 시계로 찍은 TF (odom_local → base_local), 50 Hz (12-14 D102, C++ 12-15 D107).
 // 왜: 도킹 서버(Nav2 Jazzy)가 매 제어마다 '지금 시각' 의 TF 를 찾는데, 빅핑키 TF 는 와이파이로 늦게·몰려 옴.
 // /odom 은 best effort (D106). /odom 이 stale_sec 넘게 안 오면 TF 를 안 보냄 → 도킹 서버가 멈춤 (안전 쪽).
-// 되돌리기 (예전 파이썬): odom_tf_relay_py
+// (예전 파이썬 되돌리기 odom_tf_relay_py 는 12-17 지움)
 #include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/transform_broadcaster.h>
 

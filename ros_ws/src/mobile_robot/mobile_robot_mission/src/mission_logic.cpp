@@ -233,7 +233,7 @@ Decision decide(const std::string & data, const std::string & cur, bool busy, co
     return d;
   }
   if (cmd == "confirm") {
-    if (cur == "WAIT_TAKE") {
+    if (cur == "WAIT_TAKE" || cur == "WAIT_CLEAR") {      // WAIT_CLEAR = 트레이 받기: 트레이 치웠음 (12-19)
       d.act = "confirm";
     } else if (cur == "STOPPED" && !busy) {
       d.act = "recover";
@@ -287,6 +287,53 @@ Decision decide(const std::string & data, const std::string & cur, bool busy, co
     d.tool = tool;
     d.slot = slot;
     d.pick = "pick_slot" + std::to_string(slot);
+    return d;
+  }
+  if (cmd == "move") {         // 칸 → 칸 (12-17 반납: {"cmd":"move","tool":"axe","from":1,"to":2})
+    if (cur == "STOPPED" || busy) {
+      d.say = "하던 작업이 있어요. 먼저 끝내 주세요.";
+      return d;
+    }
+    const int from = req.get("from").truthy() ? static_cast<int>(req.get("from").num()) : 1;
+    const int to = req.get("to").truthy() ? static_cast<int>(req.get("to").num()) : 2;
+    for (int n : {from, to}) {
+      if (!has_path("pick_slot" + std::to_string(n))) {
+        d.say = std::to_string(n) + "번 칸 동작을 배우지 않았어요.";
+        return d;
+      }
+    }
+    d.act = "move";
+    d.tool = req.get("tool").is_str() ? req.get("tool").str() : "";
+    d.slot = from;
+    d.to = to;
+    d.pick = "pick_slot" + std::to_string(from);
+    d.policy = policy_slots.count(from) > 0;
+    return d;
+  }
+  if (cmd == "take") {         // 오픈암 트레이에서 받기 (12-19: {"cmd":"take","tool":"hammer","from":3,"to":1}) — 트레이는 정책만
+    if (cur == "STOPPED" || busy) {
+      d.say = "하던 작업이 있어요. 먼저 끝내 주세요.";
+      return d;
+    }
+    const int from = req.get("from").truthy() ? static_cast<int>(req.get("from").num()) : 3;
+    const int to = req.get("to").truthy() ? static_cast<int>(req.get("to").num()) : 1;
+    for (int n : {from, to}) {
+      if (!has_path("pick_slot" + std::to_string(n))) {
+        d.say = std::to_string(n) + "번 칸 동작을 배우지 않았어요.";
+        return d;
+      }
+    }
+    if (!policy_slots.count(from)) {
+      d.say = std::to_string(from) + "번 칸 잡기 정책이 켜져 있지 않아요.";
+      d.log = "take: policy_slots 에 " + std::to_string(from) + " 없음 (robot policy_slots:=1,2," + std::to_string(from) + ")";
+      return d;
+    }
+    d.act = "take";
+    d.tool = req.get("tool").is_str() ? req.get("tool").str() : "";
+    d.slot = from;
+    d.to = to;
+    d.pick = "pick_slot" + std::to_string(from);
+    d.policy = true;
     return d;
   }
   if (cmd == "home") {

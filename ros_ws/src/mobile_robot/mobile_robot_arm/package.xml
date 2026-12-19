@@ -21,7 +21,7 @@
   <depend>mobile_robot_interfaces</depend>
   <depend>yaml_cpp_vendor</depend>
 
-  <!-- 파이썬 (도구·되돌리기 arm_node_py) -->
+  <!-- 파이썬 (도구) -->
   <exec_depend>rclpy</exec_depend>
   <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>mobile_robot_arm_control</exec_depend>

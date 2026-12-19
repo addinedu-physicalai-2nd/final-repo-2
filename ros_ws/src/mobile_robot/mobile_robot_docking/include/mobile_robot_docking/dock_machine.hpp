@@ -230,6 +230,7 @@ private:
 struct TeachParams
 {
   double max_back{1.2}, mid_margin{0.10}, start_extra{0.20};
+  double min_mid{0.10};               // 12-18: 아래 카메라가 틀어져 id10 이 짧게만 보일 때 낮춤 (예 0.05)
   ScanParams scan;                    // 라이다 정답 스캔 (r 반지름 안)
   double lidar_secs{1.5};
 };

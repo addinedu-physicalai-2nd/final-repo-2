@@ -3,7 +3,7 @@
 <package format="3">
   <name>mobile_robot_docking</name>
   <version>0.2.0</version>
-  <description>Docking to stations with ceiling + near ArUco markers (teach by backing out, mid-point lane docking). C++ nodes; Python kept as reference/tools/fallback.</description>
+  <description>Docking to stations with ceiling + near ArUco markers (teach by backing out, mid-point lane docking). C++ nodes (+ marker_watch component); Python only for the offline tool dock_make_config.</description>
   <maintainer email="junyeoby@users.noreply.github.com">JunYeoby</maintainer>
   <license>Apache-2.0</license>
 
@@ -20,16 +20,17 @@
   <depend>tf2_ros</depend>
   <depend>ament_index_cpp</depend>
   <depend>yaml_cpp_vendor</depend>
+  <depend>rclcpp_components</depend>
+  <depend>libopencv-dev</depend>
 
   <!-- launch 가 켜는 것들 -->
   <exec_depend>opennav_docking</exec_depend>
   <exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>image_proc</exec_depend>
   <exec_depend>usb_cam</exec_depend>
-  <exec_depend>rclcpp_components</exec_depend>
   <exec_depend>twist_mux</exec_depend>
   <exec_depend>mobile_robot_safety</exec_depend>
-  <!-- 파이썬 (도구·되돌리기 *_py) -->
+  <!-- 파이썬 (오프라인 도구 dock_make_config) -->
   <exec_depend>rclpy</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
 

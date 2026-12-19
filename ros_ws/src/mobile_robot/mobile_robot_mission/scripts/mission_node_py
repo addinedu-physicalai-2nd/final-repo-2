@@ -1,6 +1,0 @@
-#!/usr/bin/env python3
-"""예전 파이썬 mission_node (되돌리기용, 12-14). 기본은 C++ mission_node. robot mission_node:=mission_node_py 로 고름."""
-from mobile_robot_mission.mission_node import main
-
-if __name__ == '__main__':
-    main()

@@ -942,6 +942,111 @@ std::string StoreMission::go_home_empty(const Json & pts)
   return fail();
 }
 
+// ---------- MoveMission (12-17) ----------
+std::optional<double> end_pose_gap(const Json & a, const Json & b)
+{
+  if (!a.is_arr() || !b.is_arr() || a.arr().empty() || b.arr().empty()) {return std::nullopt;}
+  const Json & qa = a.arr().back();
+  const Json & qb = b.arr().back();
+  double gap = 0.0;
+  for (const char * m : {"shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"}) {
+    if (!qa.get(m).is_num() || !qb.get(m).is_num()) {return std::nullopt;}
+    gap = std::max(gap, std::abs(qa.get(m).num() - qb.get(m).num()));
+  }
+  return gap;
+}
+
+MoveMission::MoveMission(MissionIO & io, const std::string & tool_, int from, int to, MissionOptions o)
+: FetchMission(io, tool_, [&]() {
+      o.pick = "pick_slot" + std::to_string(from);
+      o.slot = from;
+      o.hand.reset();                                     // 사람에게 내밀지 않음
+      return o;
+    }()),
+  from_slot(from), to_slot(to)
+{
+  log_rec.set("kind", "move");
+  log_rec.set("to", to);
+}
+
+std::string MoveMission::run()
+{
+  rec("start move-" + std::to_string(from_slot) + "-" + std::to_string(to_slot));
+  begin_rec("move");
+  std::string result = "ERROR";
+  try {
+    result = run_body();
+  } catch (const Cancelled &) {
+    state("STOPPED");
+    io_.say("멈췄어요. \"됐어\"라고 하시면 공구를 " + std::to_string(placing ? to_slot : from_slot) + "번 칸에 넣을게요.");
+    result = "STOPPED";
+  } catch (...) {
+    rec("stop");
+    end_rec(result);
+    throw;
+  }
+  rec("stop");
+  end_rec(result);
+  return result;
+}
+
+std::string MoveMission::run_body()
+{
+  auto & io = io_;
+  const std::string to_pick = "pick_slot" + std::to_string(to_slot);
+  state("CHECK");
+  const std::string armst = io.arm_state();
+  if (armst != "idle") {
+    io.say(armst == "offline" ? "팔이 준비되지 않았어요." : "지금 다른 작업 중이에요. 하던 걸 먼저 끝내 주세요.");
+    return fail();
+  }
+  if (from_slot == to_slot) {
+    io.say("같은 칸이라 옮기지 않을게요.");
+    return fail();
+  }
+  if (!io.has_path(pick) || !io.has_path(to_pick)) {
+    io.say(std::to_string(io.has_path(pick) ? to_slot : from_slot) + "번 칸 동작을 배우지 않았어요.");
+    return fail();
+  }
+  const auto gap = end_pose_gap(io.path_q(pick), io.path_q(to_pick));
+  if (!gap || *gap > SAME_POSE_DEG) {
+    ev("⛔", pick + "·" + to_pick + " 끝 자세가 다름 (" + (gap ? fmt("%.1f", *gap) + "°" : std::string("모름")) +
+      ") → 팔이 경로 밖으로 갈 수 있어 시작 안 함");
+    io.say("두 칸 사이를 옮기는 동작이 맞지 않아요. 경로를 확인해 주세요.");
+    return fail();
+  }
+  if (!io.follow_off()) {
+    io.say("다가가기를 멈추지 못해서 시작하지 않을게요.");
+    return fail();
+  }
+  // 1. 집기 (가져와줘와 같은 규칙: 정책 → 안 되면 좌표, 좌표는 쥐었나 확인 후 한 번 더)
+  state("PICK");
+  ev("🦾", name + " " + std::to_string(from_slot) + "번 칸 → " + std::to_string(to_slot) + "번 칸으로 옮기기");
+  io.say("네, " + name + "를 " + std::to_string(to_slot) + "번 칸으로 옮길게요.");
+  std::string how = policy_ ? pick_by_policy() : "coord1";
+  static const std::map<std::string, std::string> PK = {{"ok", "policy"}, {"coord", "coord_after_policy"},
+    {"coord1", "coord"}};
+  log_rec.set("pick", PK.count(how) ? PK.at(how) : "failed");
+  if (how == "FAILED") {return fail();}
+  if (how != "ok" && !pick_by_path(how == "coord" ? P3 : 1)) {return fail();}
+  // 2. 넣기: to 칸 경로를 거꾸로 (끝 자세 = 지금 자세 → 칸 → 열기 → home)
+  state("PUT");
+  placing = true;
+  by_policy = policy_mid = near_slot = false;             // 넣는 건 좌표 (정책 place 아님)
+  pick = to_pick;
+  slot = to_slot;
+  if (!arm(to_pick, "idle", true)) {
+    io.say("넣다가 문제가 생겼어요. 팔 주변을 확인해 주세요.");
+    return fail();
+  }
+  slot_put("coord");
+  placing = false;
+  state("DONE");
+  ev("📦", name + " " + std::to_string(to_slot) + "번 칸에 넣음");
+  io.say(name + "를 " + std::to_string(to_slot) + "번 칸에 옮겼어요.");
+  return "DONE";
+}
+
 std::string recover(MissionIO & io, const std::string & tool, const std::string & gave, double yaw,
   const std::string & pick, std::optional<int> slot, bool by_policy, bool policy_mid, bool near_slot)
 {
@@ -981,6 +1086,158 @@ std::pair<std::optional<int>, std::string> pick_path(const std::string & tool, c
   }
   if (slot && has_path("pick_slot" + std::to_string(*slot))) {return {slot, "pick_slot" + std::to_string(*slot)};}
   return {slot, "pick_" + tool};
+}
+
+
+// ---------- 오픈암 트레이에서 받기 (12-19) ----------
+TakeMission::TakeMission(MissionIO & io, const std::string & tool_, int from, int to, double wait, MissionOptions o)
+: FetchMission(io, tool_, [&]() {
+      o.pick = "pick_slot" + std::to_string(from);
+      o.slot = from;
+      o.policy = true;                                    // 트레이는 좌표 집기 경로가 없음 (3점) → 정책만
+      o.policy_retry = 0;                                 // 트레이를 오픈암이 들고 있음: 못 잡으면 다시 하지 않고 알림
+      o.hand.reset();
+      return o;
+    }()),
+  from_slot(from), to_slot(to), wait_sec(wait)
+{
+  log_rec.set("kind", "take");
+  log_rec.set("to", to);
+}
+
+std::string TakeMission::run()
+{
+  rec("start take-" + std::to_string(from_slot) + "-" + std::to_string(to_slot));
+  begin_rec("take");
+  std::string result = "ERROR";
+  try {
+    result = run_body();
+  } catch (const Cancelled &) {
+    state("STOPPED");
+    if (held_high || placing) {                           // 최고점·넣는 중에 멈춤 → "됐어" = to 칸에 좌표로 (recover 가 pick_slot<to> 거꾸로)
+      pick = "pick_slot" + std::to_string(to_slot);
+      slot = to_slot;
+      by_policy = policy_mid = near_slot = false;
+      io_.say("멈췄어요. \"됐어\"라고 하시면 공구를 " + std::to_string(to_slot) + "번 칸에 넣을게요.");
+    } else {                                              // 트레이에서 잡는 중 멈춤 → 정리는 트레이 쪽 (정책 place, 기존 규칙)
+      io_.say("멈췄어요. \"됐어\"라고 하시면 공구를 트레이에 내려놓을게요.");
+    }
+    result = "STOPPED";
+  } catch (...) {
+    rec("stop");
+    end_rec(result);
+    throw;
+  }
+  rec("stop");
+  end_rec(result);
+  return result;
+}
+
+std::string TakeMission::put_back_to_tray(const std::string & why)
+{
+  auto & io = io_;
+  ev("↩️", why + " → 트레이에 도로 내려놓기");
+  held_high = false;
+  state("PUT_BACK");
+  if (!arm(pick, "holding", false, kw({{"start", P3}, {"end", P3}}))) {return fail();}   // 쥔 채 트레이 위로
+  auto r = io.run_policy("place", tool, slot);                                          // 쥐었던 자리에 내려놓기 → 칸 위
+  if (!r || !r->success) {
+    io.say("트레이에 내려놓지 못했어요. 팔 주변을 확인해 주세요.");
+    return fail();
+  }
+  by_policy = false;
+  home_from_p3();
+  return fail();
+}
+
+std::string TakeMission::run_body()
+{
+  auto & io = io_;
+  const std::string to_pick = "pick_slot" + std::to_string(to_slot);
+  state("CHECK");
+  const std::string armst = io.arm_state();
+  if (armst != "idle") {
+    io.say(armst == "offline" ? "팔이 준비되지 않았어요." : "지금 다른 작업 중이에요. 하던 걸 먼저 끝내 주세요.");
+    return fail();
+  }
+  if (!io.has_path(pick) || static_cast<int>(io.path_q(pick).size()) < P3 || !io.has_path(to_pick)) {
+    io.say(std::to_string(io.has_path(pick) ? to_slot : from_slot) + "번 칸 동작을 배우지 않았어요.");
+    return fail();
+  }
+  if (!io.follow_off()) {
+    io.say("다가가기를 멈추지 못해서 시작하지 않을게요.");
+    return fail();
+  }
+  // 1. 트레이에서 쥐기 (정책: 3번 칸 + 공구별 모델은 정책 노드가 고름)
+  state("PICK");
+  ev("🦾", name + " 오픈암 트레이(" + std::to_string(from_slot) + "번 칸)에서 받아 " + std::to_string(to_slot) + "번 칸으로");
+  io.say("네, 트레이에서 " + name + "를 받을게요.");
+  if (!approach_p3()) {
+    io.say(name + "를 받으러 가다가 문제가 생겼어요.");
+    return fail();
+  }
+  ev("🧠", name + " 정책으로 잡기 (" + std::to_string(from_slot) + "번 칸)");
+  policy_mid = true;
+  auto r = io.run_policy("grasp", tool, slot);
+  policy_mid = false;
+  Json pol = log_rec.get("policy");
+  pol.push(r ? Json(r->reason) : Json("no_node"));
+  log_rec.set("policy", pol);
+  if (!r) {
+    io.say("정책 프로그램이 켜져 있지 않아요.");
+    home_from_p3();
+    return fail();
+  }
+  if (r->reason == "stopped") {throw Cancelled();}
+  if (r->reason == "stopped_holding") {
+    by_policy = true;
+    throw Cancelled();
+  }
+  if (!r->success) {
+    ev("⚠️", "정책 잡기 실패: " + r->message);
+    io.say(r->reason == "empty" ? "트레이에 " + name + "가 없는 것 같아요." : name + "를 잡지 못했어요. 트레이를 확인해 주세요.");
+    home_from_p3();
+    return fail();
+  }
+  by_policy = true;
+  log_rec.set("pick", "policy");
+  // 2. 쥔 채 최고점으로 → 트레이 치우길 기다림
+  if (!arm(pick, "holding", false, kw({{"start", HIGH}, {"end", HIGH}}))) {
+    io.say(name + "를 들다가 문제가 생겼어요.");
+    return fail();
+  }
+  held_high = true;
+  state("WAIT_CLEAR");
+  ev("⏳", name + " 들고 최고점에서 기다림 (트레이 치우면 confirm)");
+  const double t0 = io.now();
+  std::string w;
+  while (true) {
+    const double left = wait_sec - (io.now() - t0);
+    if (left <= 0) {w = "timeout"; break;}
+    w = io.wait_take(left, 0.0, [] {});
+    if (w == "cancel") {throw Cancelled();}
+    if (w == "confirm" || w == "timeout" || w == "hot") {break;}
+    log_rec.set("wait_note", w);                          // pull·slip: 트레이를 빼며 흔들린 것 → 계속 기다림
+  }
+  if (w != "confirm") {return put_back_to_tray(w == "hot" ? "그리퍼가 뜨거움" : "트레이 치웠다는 확인이 안 옴");}
+  check_cancel();
+  // 3. 1번 칸에 넣기: 나르는 자세(to 경로 끝 점)로 천천히 → 그 경로를 거꾸로 (칸 위 → 열기 → home)
+  state("PUT");
+  placing = true;
+  by_policy = policy_mid = near_slot = false;             // 넣는 건 좌표
+  pick = to_pick;
+  slot = to_slot;
+  const int n_to = static_cast<int>(io.path_q(to_pick).size());
+  if (!arm(to_pick, "holding", false, kw({{"start", n_to}, {"end", n_to}})) || !arm(to_pick, "idle", true)) {
+    io.say("넣다가 문제가 생겼어요. 팔 주변을 확인해 주세요.");
+    return fail();
+  }
+  slot_put("coord");
+  placing = false;
+  state("DONE");
+  ev("📦", name + " " + std::to_string(to_slot) + "번 칸에 넣음");
+  io.say(name + "를 " + std::to_string(to_slot) + "번 칸에 넣었어요.");
+  return "DONE";
 }
 
 }  // namespace mobile_robot_mission

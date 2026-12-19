@@ -471,7 +471,7 @@ void TeachMachine::tick(const Input & in)
         res_.s_lost = gate_.last_s();
         std::array<double, 2> plan{};
         try {
-          plan = plan_teach(res_.s_lost, p_.mid_margin, p_.start_extra);
+          plan = plan_teach(res_.s_lost, p_.mid_margin, p_.start_extra, p_.min_mid);
         } catch (const std::exception & e) {
           say("⛔", e.what());
           finish(false, e.what());

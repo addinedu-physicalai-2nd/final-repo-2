@@ -44,7 +44,8 @@ def main():
         p = cam_path(name)
         if p is None:
             sys.exit(f'{k} 카메라({name})를 못 찾음')
-        c = cv2.VideoCapture(p, cv2.CAP_V4L2)
+        c = cv2.VideoCapture(int(p.replace('/dev/video', '')), cv2.CAP_V4L2)   # 번호로 엶 (12-18: 경로 이름으로는 '캡처 못 함' 경고 뒤 검은 화면)
+        c.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))   # 녹화·실행(il_common)과 같게, 두 대가 USB 대역을 덜 씀
         c.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         c.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         caps[k] = c
@@ -58,6 +59,8 @@ def main():
         frames = {}
         for k, c in caps.items():
             ok, f = c.read()
+            if not ok and n % 30 == 0:
+                print(f'  ⚠️ {k} 카메라 영상이 안 들어옴 (검은 화면) → USB 다시 꽂기')
             frames[k] = f if ok else np.zeros((480, 640, 3), np.uint8)
         shown = []
         for k, f in frames.items():

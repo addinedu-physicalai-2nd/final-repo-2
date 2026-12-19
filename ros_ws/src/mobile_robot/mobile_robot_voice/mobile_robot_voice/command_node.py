@@ -13,23 +13,22 @@
   멈춰     → /follow/enable false + /arm/stop (+ 임무 중이면 /mission/request cancel)
   됐어     → 임무가 "잡으세요" 기다리는 중이거나 멈춘 상태면 /mission/request confirm, 아니면 /arm/done
   제자리로 가 / 홈으로 가 → /mission/request {"cmd":"home"} (임무 노드가 공구 정리 또는 arm_server home)
-  ○○로 가/와 → go_area 프로그램 (mobile_robot_navigation): Nav2 로 그 자리 (조립대는 도킹까지). 되는 자리 = 파라미터 go_areas (12-16)
+  ○○로 가/와 → 액션 /go_area (mobile_robot_navigation 의 go_area_server, 12-17): [빠지기] → Nav2 → [도킹]. 되는 자리는 서버가 판단
   그 밖    → "잘 못 알아들었어요"
 
 거절 이유는 각 노드가 직접 /robot/say 로 말한다 (팔 작업 중, 이미 받치는 중 등).
 이 노드는 받아들여졌을 때의 대답과, 기능 노드가 꺼져 있을 때만 말한다.
 """
 import json
-import os
-import signal
-import subprocess
-import threading
 
 import rclpy
+from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool, Trigger
+
+from mobile_robot_interfaces.action import GoArea
 
 from .command_rules import intent_text, parse
 
@@ -54,8 +53,9 @@ class CommandNode(Node):
             'select': self.create_client(Trigger, '/person/select'),
             'follow': self.create_client(SetBool, '/follow/enable'),
         }
-        self.go_areas = list(self.declare_parameter('go_areas', ['workspace', 'assembly']).value)
-        self.go_proc = None
+        self.go_ac = ActionClient(self, GoArea, 'go_area')
+        self.go_gh = None          # 지금 가는 중인 목표 (멈춰 = 취소)
+        self.go_busy = False
         self.get_logger().info('command_node 시작: /voice/command 대기')
 
     # ---------- 공통 ----------
@@ -149,8 +149,8 @@ class CommandNode(Node):
 
     def do_stop(self, _):
         self.lock(True)
-        if self.go_proc and self.go_proc.poll() is None:
-            self.go_proc.send_signal(signal.SIGINT)   # go_area: Nav2 목표 취소 / 도킹 노드 정지
+        if self.go_gh is not None:
+            self.go_gh.cancel_goal_async()             # go_area 서버: Nav2 목표 취소 / 도킹 노드 정지
         req = SetBool.Request()
         req.data = False
         self.call('follow', req)
@@ -165,44 +165,46 @@ class CommandNode(Node):
         self.mission_req(cmd='home')
 
     def do_go(self, intent):
-        """○○로 가/와 → go_area (Nav2, 조립대면 도킹까지). 결과는 끝날 때 말로."""
+        """○○로 가/와 → 액션 /go_area (Nav2, 도킹 자리면 도킹까지). 결과는 끝날 때 말로."""
         area, name = intent.get('area'), intent.get('target') or '그곳'
-        if area not in self.go_areas:
-            self.say(f'{name}(으)로는 아직 갈 수 없어요.')
+        if not area:
+            self.say(f'{name}(으)로는 갈 수 없어요.')
             return
-        if self.go_proc and self.go_proc.poll() is None:
+        if self.go_busy:
             self.say('지금 이동 중이에요.')
             return
         if self.busy_with_mission():
             return
-        try:
-            from ament_index_python.packages import get_package_prefix
-            exe = os.path.join(get_package_prefix('mobile_robot_navigation'), 'lib', 'mobile_robot_navigation', 'go_area')
-        except Exception:
-            self.say('이동 기능이 설치되어 있지 않아요.')
+        if not self.go_ac.server_is_ready():
+            self.say('이동 기능이 켜져 있지 않아요.')
             return
         self.lock(False)
-        self.go_proc = subprocess.Popen([exe, '--ros-args', '-p', f'area:={area}'], stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, text=True, env=dict(os.environ, PYTHONUNBUFFERED='1'))
+        self.go_busy = True
+        fut = self.go_ac.send_goal_async(GoArea.Goal(area=area))
+        fut.add_done_callback(lambda f: self.on_go_accepted(f, name))
         self.say(f'네, {name}(으)로 갈게요.')
         self.event('🧭', f'go_area {area} 시작')
-        threading.Thread(target=self.watch_go, args=(self.go_proc, name), daemon=True).start()
 
-    def watch_go(self, proc, name):
-        last_err = ''
-        for line in proc.stdout:
-            line = line.rstrip()
-            self.get_logger().info(f'[go_area] {line}')
-            if '⛔' in line:
-                last_err = line
-        code = proc.wait()
-        if code == 0:
+    def on_go_accepted(self, fut, name):
+        gh = fut.result()
+        if gh is None or not gh.accepted:
+            self.go_busy = False
+            self.say('지금은 이동할 수 없어요.')
+            return
+        self.go_gh = gh
+        gh.get_result_async().add_done_callback(lambda f: self.on_go_done(f, name))
+
+    def on_go_done(self, fut, name):
+        self.go_gh = None
+        self.go_busy = False
+        r = fut.result().result
+        if r.code == GoArea.Result.SUCCEEDED:
             self.say(f'{name}에 도착했어요.')
-        elif code in (130, -signal.SIGINT):
+        elif r.code == GoArea.Result.CANCELED:
             self.event('🛑', 'go_area 멈춤')
         else:
             self.say(f'{name}(으)로 못 갔어요.')
-            self.event('⛔', last_err or f'go_area 실패 (종료 코드 {code})')
+            self.event('⛔', r.message or 'go_area 실패')
 
     def do_unknown(self, _):
         self.say('잘 못 알아들었어요. 다시 말씀해 주세요.')

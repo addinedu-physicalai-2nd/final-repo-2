@@ -62,6 +62,8 @@ def main():
                     help='너무 깊음 기준 = 찍어 둔 칸 위→내려간 점(3→4) 거리의 몇 배 (기본 2번 칸 1.4, 1번 칸 1.8)')
     ap.add_argument('--open', type=float, default=56.0)
     ap.add_argument('--device', default='cuda')
+    ap.add_argument('--hold-high', action='store_true',
+                    help='쥐고 든 뒤 공구를 쥔 채 최고점(경로 1번 점)까지 올라가 기다림 (12-19: 오픈암이 트레이를 빼는 동안 공구가 안 걸리게)')
     a = ap.parse_args()
     c.GRIP_OPEN = lerobot_to_rad('gripper', a.open)
     c.DEEP = a.deep if a.deep else R.R_DEEP.get(a.slot, 1.4)
@@ -70,7 +72,10 @@ def main():
 
     d = core.load()
     pts = R.slot_path(d, a.slot)
-    home, p2, p3, p4 = pts[0], pts[1], pts[2], pts[3]
+    home, p2, p3 = pts[0], pts[1], pts[2]
+    p4 = pts[3] if len(pts) > 3 else None          # 12-18: 칸 위까지 3점 경로(pick_slot3)면 깊이 검사 없음, 위로 빼기 = 칸 위 높이로
+    if p4 is None:
+        print('  ⚠️ 이 경로엔 쥐는 깊이(4번 점)가 없음 → 너무 깊이 검사 없음. x 키로 멈출 준비 (20초·멀어짐 검사는 그대로)')
     task = f'grasp the {a.tool}'
 
     R.say(R.LINE)
@@ -152,9 +157,17 @@ def main():
 
             here = arm.follower()
             arm.go(c.up_from(here, p3, p4), c.GRIP_FIRM)                  # 쥔 채로 들어 올리기
-            R.say('  들어 올림 — 잡혀 있나요? 보시고 Enter = 제자리에 내려놓기')
-            keys.clear()
-            keys.wait()
+            if a.hold_high:
+                arm.go(p2, c.GRIP_FIRM, vel=R.SLOW)                       # 쥔 채 최고점으로 (천천히: 공구가 흔들려 빠지지 않게)
+                R.say('  최고점에서 들고 기다림 (오픈암이 트레이 빼는 자리) — 잡혀 있나요? Enter = 트레이로 돌아가 제자리에 내려놓기')
+                keys.clear()
+                keys.wait()
+                arm.go(p3, c.GRIP_FIRM, vel=R.SLOW)                       # 쥔 채 트레이 위로 돌아옴 → 아래는 예전과 같음
+                arm.go(c.up_from(q_grasp, p3, p4), c.GRIP_FIRM)
+            else:
+                R.say('  들어 올림 — 잡혀 있나요? 보시고 Enter = 제자리에 내려놓기')
+                keys.clear()
+                keys.wait()
             arm.go(q_grasp, c.GRIP_FIRM, tol=0.35)
             arm.go(q_grasp, c.GRIP_OPEN, vel=R.SLOW, tol=0.35)
             gripping = False
