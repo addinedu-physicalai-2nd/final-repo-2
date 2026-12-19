@@ -85,7 +85,7 @@ p.add_argument('--tray-home', action='store_true', help='main 명령 tray_home: 
 p.add_argument('--cart-exit-cm', type=float, default=8.0, help='빼기 첫 구간: 카트 자세에서 몸 쪽(+y) 직선 거리 (들어온 길 반대, 0 = 안 씀)')
 p.add_argument('--cart-exit-up-cm', type=float, default=0.0, help='빼기 직선 끝 높이 (cm)')
 p.add_argument('--cart-exit-level', type=int, default=0, help='1 = 빼기 2구간도 트레이 수평 유지 시도 (안 되면 관절 보간). 기본 0: 빈 트레이라 관절 보간')
-p.add_argument('--rack-direct', type=int, default=0, help='1 = tray_home 에서 +y 직선 빼기 뒤 right_receive 를 안 거치고 바로 트레이 거치대로 (tray_grasp_demo --place-only). 직선 빼기가 안 되면 예전 길(right_receive 경유)')
+p.add_argument('--rack-direct', type=int, default=1, help='[12-19 기본 1] 1 = tray_home 에서 +y 직선 빼기 뒤 right_receive 를 안 거치고 바로 트레이 거치대로 (tray_grasp_demo --place-only). 직선 빼기가 안 되면 예전 길(right_receive 경유)')
 p.add_argument('--cart-margin-deg', type=float, default=5.0, help='트레이 이동 경로만 관절 한계 여유 (°, 다른 이동은 --limit-margin-deg)')
 p.add_argument('--left-with-cart', type=int, default=1, help='1 = 왼팔 복귀를 오른팔 트레이 이동과 동시에 (두 팔 같이 안전 검사)')
 p.add_argument('--left-delay', type=float, default=0.5, help='동시 이동 때 왼팔 출발 지연 (s)')
