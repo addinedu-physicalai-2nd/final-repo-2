@@ -31,9 +31,9 @@ main_service:
       move_to_aux: 90.0             # 모바일: OMX 가 주슬롯 → 보조슬롯
       default: 120.0
     # 트레이 받기: 모바일이 들고 기다리면(WAIT_CLEAR) main 이 오픈암 tray_home 을 보내고, 끝나면 모바일에 confirm
-    # 오픈암 tray_home 이 이 stage 를 알리면 끝나기 전에 confirm (예 placing = 트레이가 OMX 길에서 비켜남). "" = 끝난 뒤
+    # 오픈암 tray_home 이 이 stage 를 알리면 끝나기 전에 confirm (cleared = +y 직선 빼기 끝, placing = 거치대로 가는 중). "" = 끝난 뒤
     # 모바일은 들고 기다림이 take_wait(120 s)를 넘으면 트레이에 도로 놓고 실패 → tray_home 이 길면 placing 으로
-    take_confirm_stage: ""
+    take_confirm_stage: cleared     # 오픈암 오른팔이 트레이를 몸 쪽으로 조금 빼면(직선 빼기 끝) 바로 모바일 진행 (12-19)
     # 모바일 주차 시험: 모바일이 오픈암 앞에 세워져 있고 바퀴를 안 씀 (모바일 sys_up). 공구 가져오기 = 오픈암 집기 → 트레이 받기 → 주슬롯에서 끝
     # 모바일 이동이 있는 작업(부품·이리 와·구역)은 실패로 받지 않음. 켤 때만: ros2 launch ... mobile_parked:=true
     mobile_parked: false

@@ -58,7 +58,7 @@ main_service (50) ──TaskCommand──▶ 모듈 agent (assembly 52 · openar
 | mobile | `store_tool` · `support_tray` · `confirm` · `arm_home` · `come_to_person` · `go_area` | `tool` · `slot` · `area` |
 | mobile | `go_area` 의 `area`: `assembly` (조립 셀 앞 도킹) · `openarm` (오픈암 오른쪽 도킹 = **홈**) · `workspace` — SUCCEEDED = 도착·도킹 완료 | `area` |
 | openarm | `pick_tool` — 왼팔이 공구를 집어 오른팔 트레이로 넘기고, 트레이를 오른쪽(모바일 쪽)으로 빼 두기 | `tool` |
-| openarm | `tray_home` — 트레이를 몸 쪽으로 빼서 받침대에 놓고 standby (RUNNING stage retreat → to_receive → placing → standby) | — |
+| openarm | `tray_home` — 트레이를 몸 쪽으로 빼서 받침대에 놓고 standby (RUNNING stage retreat → cleared(+y 직선 빼기 끝, main 이 이때 모바일 confirm) → placing → standby) | — |
 | openarm | `hang_tool` — 오른팔이 모바일 **보조슬롯(2)** 에서 공구를 집어 타공판에 걸기 | `tool` · `slot`(2) |
 
 칸: 1 = 주슬롯 (핑키 가운데, OMX), 2 = 보조슬롯 (바깥, 오픈암이 닿음). 공구는 한 번에 하나.
