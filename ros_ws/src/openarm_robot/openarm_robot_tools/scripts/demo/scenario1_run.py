@@ -84,6 +84,7 @@ p.add_argument('--tray-home', action='store_true', help='main 명령 tray_home: 
 p.add_argument('--cart-exit-cm', type=float, default=8.0, help='빼기 첫 구간: 카트 자세에서 몸 쪽(+y) 직선 거리 (들어온 길 반대, 0 = 안 씀)')
 p.add_argument('--cart-exit-up-cm', type=float, default=0.0, help='빼기 직선 끝 높이 (cm)')
 p.add_argument('--cart-exit-level', type=int, default=0, help='1 = 빼기 2구간도 트레이 수평 유지 시도 (안 되면 관절 보간). 기본 0: 빈 트레이라 관절 보간')
+p.add_argument('--rack-direct', type=int, default=0, help='1 = tray_home 에서 +y 직선 빼기 뒤 right_receive 를 안 거치고 바로 트레이 거치대로 (tray_grasp_demo --place-only). 직선 빼기가 안 되면 예전 길(right_receive 경유)')
 p.add_argument('--cart-margin-deg', type=float, default=5.0, help='트레이 이동 경로만 관절 한계 여유 (°, 다른 이동은 --limit-margin-deg)')
 p.add_argument('--left-with-cart', type=int, default=1, help='1 = 왼팔 복귀를 오른팔 트레이 이동과 동시에 (두 팔 같이 안전 검사)')
 p.add_argument('--left-delay', type=float, default=0.5, help='동시 이동 때 왼팔 출발 지연 (s)')
@@ -634,7 +635,7 @@ class Run(Node):
         log(f'{what}: {N}점, 트레이 기울기 최대 {tilt_max:.1f}°, 관절 이동 {math.degrees(dist):.0f}°, {T:.1f}s (처짐 보상 유지)')
         return pts, ts, off, fb
 
-    def plan_exit(self, side, q_from, off, exit_name, q_exit):
+    def plan_exit(self, side, q_from, off, exit_name, q_exit, straight_only=False):
         """카트 자세에서 빼기: 들어온 길 반대(+y, 몸 쪽) 직선 --exit-cm → exit 자세 위치로 트레이 수평 유지 이동.
         끝 자세 = 저장 자세(exit_name) 관절값 (--exit-level 1 이면 수평 유지 먼저 시도).
         반환 [(점들, 시간들), ...] (직선, 수평 경로)"""
@@ -674,6 +675,8 @@ class Run(Node):
                 break
             else:
                 log('  빼기 직선 실패 → 바로 exit 자세로 (수평 경로)')
+        if straight_only:                         # --rack-direct: 직선 빼기만 (안 됐으면 빈 목록 → 예전 길)
+            return segs
         if exit_name == 'right_receive':
             # 2) 갈 때 길을 거꾸로: 수평 유지, 몸 쪽 경유점(거치대 피하기), 끝 = 저장 right_receive 관절값
             keep = {k: getattr(a, k) for k in ('cart_approach_cm', 'cart_pull_cm', 'cart_dx', 'cart_dy', 'cart_dz', 'cart_yaw', 'cart_exact')}
@@ -904,13 +907,25 @@ def do_exit(n, ex_name, q_ex, place):
     stage('retreat', 0.1)
     n.must('오른팔 JTC', skill='mode', arm='right', controller='jtc')
     fb2, off2 = n.hold_offset('right')      # 지금 실제값 + 처짐 offset 기준으로 계획
-    segs = n.plan_exit('right', fb2, off2, ex_name, q_ex)
+    direct = bool(place and a.rack_direct)
+    segs = n.plan_exit('right', fb2, off2, ex_name, q_ex, straight_only=direct)
+    if direct and not segs:
+        log('  rack-direct: 직선 빼기가 안 돼 예전 길(right_receive 경유)로')
+        direct = False
+        segs = n.plan_exit('right', fb2, off2, ex_name, q_ex)
+    straight = a.cart_exit_cm > 0 and len(segs) >= (1 if direct else 2)   # 첫 구간이 +y 직선 빼기
     for i, (seg_pts, seg_ts) in enumerate(segs):
-        if i == len(segs) - 1:
+        if i == len(segs) - 1 and not direct:
             stage('to_receive' if place else 'to_exit', 0.3)
         n.send_many([('right', [q + off2 for q in seg_pts], seg_ts)])
-    n.settle('right', segs[-1][0][-1], off2, ex_name)
-    log(f'  {ex_name} 도착 ({time.time() - t1:.1f}s)')
+        if i == 0 and straight:
+            stage('cleared', 0.2)           # 트레이가 OMX 쪽에서 몸 쪽으로 빠짐 (main 이 이때 모바일 confirm 을 보낼 수 있음)
+    if direct:
+        n.settle('right', segs[-1][0][-1], off2, '직선 빼기 끝')
+        log(f'  직선 빼기 끝 ({time.time() - t1:.1f}s) → right_receive 안 거치고 바로 거치대로')
+    else:
+        n.settle('right', segs[-1][0][-1], off2, ex_name)
+        log(f'  {ex_name} 도착 ({time.time() - t1:.1f}s)')
     if place:
         stage('placing', 0.6)
         env = dict(os.environ, PYTHONUNBUFFERED='1')
@@ -950,10 +965,15 @@ def cart_demo(n):
         # main_service tray_home: 지금 자리(카트 자세, 트레이 쥔 채)에서 바로 빼서 거치대에 놓기
         if not ex_name:
             raise RuntimeError('--tray-home 인데 --cart-exit 가 비었음')
-        log(f'tray_home: 지금 자리 → +y 직선 빼기 → {ex_name}' + (' → 트레이 거치대에 놓기 → standby' if place else ''))
+        direct = place and a.rack_direct
+        log(f'tray_home: 지금 자리 → +y 직선 빼기 → ' + ('바로 트레이 거치대에 놓기 → standby' if direct else
+            ex_name + (' → 트레이 거치대에 놓기 → standby' if place else '')))
         if a.check_only:
             fb, off = n.hold_offset('right')
-            n.plan_exit('right', fb, off, ex_name, q_ex)
+            if not (direct and n.plan_exit('right', fb, off, ex_name, q_ex, straight_only=True)):
+                n.plan_exit('right', fb, off, ex_name, q_ex)
+            if direct:
+                log('  [check-only] 거치대로 가는 길은 tray_grasp_demo 가 그때 계획 (여기서는 직선 빼기만 검사)')
             log('  [check-only] 안전 OK (안 움직임)')
             return
         do_exit(n, ex_name, q_ex, place)
