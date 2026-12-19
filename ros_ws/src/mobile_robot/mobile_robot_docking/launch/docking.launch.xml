@@ -31,7 +31,7 @@
     <node pkg="mobile_robot_safety" exec="wheel_guard" name="wheel_guard" output="screen">
       <param name="use_arm" value="false"/>
     </node>
-    <!-- wheel_guard 는 멈춤 잠금을 켠 채 시작 (첫 값 전엔 잠금). 평소엔 command_node(음성)가 켤 때 false 를 latched 로 보냄 →
+    <!-- wheel_guard 는 멈춤 잠금을 켠 채 시작 (첫 값 전엔 잠금). robot.launch 도 같은 줄로 켤 때 한 번 풂 (12-19, 예전엔 command_node). 예전 12-15:
          도킹만 켤 땐 그 노드가 없어 바퀴가 영원히 막힘 (12-15 실기). 같은 일을 한 번만: wheel_guard 가 구독하길 기다렸다 false 하나.
          한 번만 보내므로 시험 중 수동 잠금(data: true)을 다시 덮어쓰지 않음 -->
     <executable name="stop_lock_release" output="screen"

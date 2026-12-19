@@ -1,11 +1,12 @@
 """터미널에는 사람이 알아야 할 사건만 한 줄씩 (2026-12-01).
 
+(12-19) 마이크는 메인 서버(5090)에만 있음 → 마이크 점검 없음
 받기  /robot/event  std_msgs/String JSON {"icon": "🦾", "text": "...", "src": "mission"}   ← 각 노드가 중요한 일만 보냄
       /rosout       rcl_interfaces/Log                                                   ← 경고(⚠️)·오류(❌)는 항상
 나머지(1초마다 값, 상태 변화, 바퀴 명령 등)는 노드별 로그 파일(~/.ros/log/latest)에만 남는다.
 
 준비 점검 (2026-12-02): 켤 때 각 부분이 '실제로 신호를 보내는지'를 토픽으로 보고 한 줄씩 ✅.
-  팔(/arm/state), 앞 카메라(/person/target), 손 카메라(/person/wrists), 마이크(stt '듣는 중'), 빅핑키 바퀴(/odom), 라이다(/scan_filtered), 다가가기(/follow/state)
+  팔(/arm/state), 앞 카메라(/person/target), 손 카메라(/person/wrists), 빅핑키 바퀴(/odom), 라이다(/scan_filtered), 다가가기(/follow/state)
   다 되면 '🤖 준비 완료', 30초 지나도 안 된 게 있으면 무엇이 안 됐고 무엇을 확인할지 한 줄.
   준비된 뒤 바퀴·라이다·카메라 신호가 3초 넘게 끊기면 한 줄, 돌아오면 한 줄.
   (각 노드가 켜자마자 보내는 '준비' 한 줄은 콘솔이 늦게 켜지면 놓쳐서 이 방식으로 바꿈)
@@ -27,7 +28,6 @@ ITEMS = {
     'arm': ('팔 연결', '팔 USB·12V 전원', False),
     'front_camera': ('앞 카메라(노트북)·손 든 사람 인식', '노트북 카메라 (켤 때 로그의 "찾은 카메라" 목록)', True),
     'camera': ('손 카메라(아래)·사람 인식', 'Lenovo 카메라 USB (켤 때 로그의 "찾은 카메라" 목록)', True),
-    'mic': ('마이크·음성 인식 ("핑키야, …")', '마이크 USB', False),
     'odom': ('빅핑키 바퀴', '빅핑키 bringup (ssh vic1)', True),
     'scan': ('라이다', '빅핑키 bringup (ssh vic1)', True),
     'follow': ('다가가기', 'robot 을 follow:=true 로', False),
@@ -143,11 +143,6 @@ class EventConsole(Node):
 
     def on_event(self, m):
         icon, text = parse_event(m.data)
-        if text.startswith('듣는 중'):                 # 마이크 준비는 점검 목록으로 (✅ 한 줄)
-            if 'mic' in self.ready.last:
-                return
-            self.mark('mic')
-            return
         self.show(icon, text)
 
     def on_rosout(self, m):

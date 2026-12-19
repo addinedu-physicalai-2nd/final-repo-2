@@ -131,7 +131,8 @@ private:
 
   void apply(const lk::Out & o)
   {
-    for (const auto & a : o.actions) {act(a);}
+    // 이벤트 먼저, 그다음 행동 (12-19): 행동(서비스 부르기)이 그 자리에서 실패하면 그 안에서 FAILED 를 먼저 보내고
+    // 뒤늦게 ACCEPTED 가 나가 화면이 '받음·하는 중' 에 멈췄음 (come_to_person, /person/select 없음)
     for (const auto & e : o.events) {
       TaskEvent m;
       m.stamp = now();
@@ -143,6 +144,7 @@ private:
       m.message = e.message;
       pub_ev_->publish(m);
     }
+    for (const auto & a : o.actions) {act(a);}
     for (const auto & l : o.logs) {
       RCLCPP_INFO(get_logger(), "%s", l.c_str());
       mobile_robot_mission::Json j = mobile_robot_mission::Json::object();

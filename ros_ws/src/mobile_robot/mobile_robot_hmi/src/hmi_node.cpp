@@ -6,6 +6,7 @@
 //     GET  /map.pgm      지도 그림 (화면이 canvas 로 그림)
 //     GET  /stream.mjpg  손 카메라 (CompressedImage jpeg 그대로, 없으면 404)
 //     POST /api/command  {"type":…} → /mobile/task/command (TaskCommand) — main_service 와 같은 길 (link 가 실행·거절)
+//   상판 칸 (12-19): main_service 장부를 1초마다 GET <main_url>/api/state 의 slots (main_url 파라미터, 없으면 환경변수 MAIN_URL)
 //   판단은 hmi_core (ROS 없음, gtest). 이 노드는 ROS ↔ HTTP 만.
 #include <atomic>
 #include <chrono>
@@ -128,6 +129,8 @@ public:
   {
     svr_.stop();
     if (http_.joinable()) {http_.join();}
+    run_ = false;
+    if (main_th_.joinable()) {main_th_.join();}
   }
 
 private:
@@ -145,6 +148,33 @@ private:
         core_.on_pose(tr.transform.translation.x, tr.transform.translation.y, yaw, t());
       }
     } catch (const tf2::TransformException &) {}
+  }
+
+  // 메인 장부 (칸에 실린 공구): ROS 스레드를 막지 않게 따로. 실패하면 '메인 연결 안 됨' → 화면 칸은 모름
+  void main_loop()
+  {
+    httplib::Client cli(main_url_);
+    cli.set_connection_timeout(0, 500000);
+    cli.set_read_timeout(1, 0);
+    while (run_ && rclcpp::ok()) {
+      bool ok = false;
+      std::vector<std::string> slots;
+      if (auto r = cli.Get("/api/state"); r && r->status == 200) {
+        try {
+          const Json j = Json::parse(r->body);
+          const Json & sl = j["slots"];
+          if (sl.is_arr()) {
+            for (size_t i = 0; i < sl.size(); ++i) {slots.push_back(sl[i].is_str() ? sl[i].str() : "");}
+            ok = true;
+          }
+        } catch (const std::exception &) {}
+      }
+      {
+        std::lock_guard<std::mutex> l(mx_);
+        core_.set_main_slots(ok, slots, t());
+      }
+      for (int i = 0; i < 10 && run_; ++i) {std::this_thread::sleep_for(100ms);}
+    }
   }
 
   void slow_tick()
@@ -355,7 +385,9 @@ private:
   std::chrono::steady_clock::time_point cam_t_;
   uint64_t cam_seq_ = 0;
   httplib::Server svr_;
-  std::thread http_;
+  std::thread http_, main_th_;
+  std::string main_url_;
+  std::atomic<bool> run_{true};
   rclcpp::Publisher<TaskCommand>::SharedPtr pub_cmd_;
   rclcpp::Subscription<ModuleState>::SharedPtr sub_st_;
   rclcpp::Subscription<TaskEvent>::SharedPtr sub_ev_;

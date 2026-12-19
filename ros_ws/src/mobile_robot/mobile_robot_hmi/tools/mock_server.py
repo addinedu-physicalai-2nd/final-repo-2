@@ -50,7 +50,20 @@ def state(scene, log):
         'camera': {'on': False},
         'can': {'go_area': True, 'mission': True, 'confirm': True, 'cancel': False},
         'log': log, 'tools': ['driver', 'hammer', 'axe', 'wrench'],
+        'deck': {'slots': ['', ''], 'known': True, 'tray': 'on', 'tray_word': '있음'},
     }
+    if scene == 'take':                                   # 12-19: 오픈암 트레이에서 받기 (들고 기다림)
+        s['pose'] = {'x': 2.62, 'y': -4.86, 'yaw': 3.14, 'age': 0.2}
+        s['pills']['dock'] = p('ok', '도킹 오픈암')
+        s['module'] = {'state': 2, 'word': '기다리는 중', 'task_id': 'c1219-5', 'message': '트레이에서 공구를 받아 들고 기다림 (트레이 치우면 confirm)', 'queue': 0}
+        flow = [('받음', 2, 1), ('확인', 2, 1), ('집기', 2, 30), ('공구 들고 트레이 치우길 기다림', 1, 12), ('칸에 넣기', 0, -1)]
+        s['task'] = {'task_id': 'c1219-5', 'state': 1, 'word': '하는 중', 'stage': '공구 들고 트레이 치우길 기다림', 'message': 'WAIT_CLEAR',
+                     'flow': [{'name': n, 'status': st, 'secs': sc, 'seen': sc >= 0} for n, st, sc in flow],
+                     'type': 'take_from_tray', 'area': '', 'title': '망치 트레이에서 받기', 'from': '서버'}
+        s['deck'] = {'slots': ['', ''], 'known': True, 'tray': 'on', 'tray_word': '있음'}
+    if scene == 'done':
+        s['pose'] = {'x': 2.62, 'y': -4.86, 'yaw': 3.14, 'age': 0.2}
+        s['deck'] = {'slots': ['hammer', ''], 'known': True, 'tray': 'held', 'tray_word': '팔이 들고 있음'}
     if scene in ('moving', 'door'):
         k = (now % 30) / 30
         if scene == 'moving':
@@ -103,13 +116,15 @@ def state(scene, log):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=8090)
-    ap.add_argument('--scene', default='moving', choices=['idle', 'moving', 'door', 'error', 'fetch'])
+    ap.add_argument('--scene', default='moving', choices=['idle', 'moving', 'door', 'error', 'fetch', 'take', 'done'])
     a = ap.parse_args()
     t0 = time.time()
-    log = [{'t': t0 - 5, 'kind': 'say', 'text': '작업장으로 갈게요.'},
-           {'t': t0 - 8, 'kind': 'task', 'text': 'hmi-224512-3 하는 중 · 경로 · workspace 경로 계획'},
-           {'t': t0 - 9, 'kind': 'cmd', 'text': '화면 명령 go_area 작업장 (hmi-224512-3)'},
-           {'t': t0 - 60, 'kind': 'good', 'text': 'hmi-223900-2 성공 · 도착·도킹 완료'}]
+    log = [{'t': t0 - 5, 'kind': 'say', 'text': '망치를 1번 칸에 넣었어요.'},
+           {'t': t0 - 6, 'kind': 'good', 'text': '망치 트레이에서 받기 성공'},
+           {'t': t0 - 50, 'kind': 'task', 'text': '망치 트레이에서 받기 시작'},
+           {'t': t0 - 70, 'kind': 'bad', 'text': '사람에게 가기 실패: /person/select 없음'},
+           {'t': t0 - 90, 'kind': 'warn', 'text': '팔 USB 확인'},
+           {'t': t0 - 120, 'kind': 'good', 'text': '오픈암으로 이동 성공'}]
     pgm = open(os.path.join(NAV, 'maps', 'map_1217_clean.pgm'), 'rb').read()
     html_path = os.path.join(PKG, 'web', 'index.html')
 

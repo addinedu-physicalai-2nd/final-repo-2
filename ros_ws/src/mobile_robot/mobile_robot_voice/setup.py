@@ -15,14 +15,11 @@ setup(
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='JunYeoby',
-    description='Voice commands for Vic Pinky',
+    description='Vic Pinky speaker (tts). Listening is on the main server (5090 ai_service)',
     license='Apache-2.0',
     entry_points={
         'console_scripts': [
-            'stt_test = mobile_robot_voice.stt_core:main',
-            'stt_node = mobile_robot_voice.stt_node:main',
             'tts_node = mobile_robot_voice.tts_node:main',
-            'command_node = mobile_robot_voice.command_node:main',
         ],
     },
 )

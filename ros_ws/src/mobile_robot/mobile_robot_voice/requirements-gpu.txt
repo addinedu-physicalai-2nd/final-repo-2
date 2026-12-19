@@ -1,3 +1,0 @@
-# NVIDIA GPU로 Whisper를 돌릴 때 추가 (약 1 GB)
-nvidia-cublas-cu12
-nvidia-cudnn-cu12==9.*

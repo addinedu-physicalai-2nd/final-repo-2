@@ -53,7 +53,7 @@ std::string HmiCore::mission_word(const std::string & s)
     {"IDLE", "대기"}, {"CHECK", "확인"}, {"PICK", "집기"}, {"FIND_HAND", "손 찾기"}, {"FIT_DIST", "거리 맞추기"},
     {"GIVE", "건네기"}, {"WAIT_TAKE", "가져가길 기다림"}, {"RELEASE", "놓기"}, {"TURN_BACK", "몸 되돌리기"},
     {"PUT_BACK", "제자리에 넣기"}, {"READY", "준비"}, {"RECEIVE", "받기"}, {"GRIP", "쥐기"}, {"PUT", "칸에 넣기"},
-    {"STOPPED", "멈춤"}};
+    {"STOPPED", "멈춤"}, {"WAIT_CLEAR", "트레이 치우길 기다림"}};
   auto it = N.find(s);
   return it == N.end() ? s : it->second;
 }
@@ -79,6 +79,7 @@ std::string HmiCore::arm_word(const std::string & s)
 void HmiCore::log(double now, const std::string & kind, const std::string & text)
 {
   if (text.empty()) {return;}
+  if (!lines_.empty() && lines_.back().text == text && now - lines_.back().t < 10.0) {return;}   // 같은 줄 연달아 안 씀
   lines_.push_back({now, kind, text});
   while (lines_.size() > kLog) {lines_.pop_front();}
 }
@@ -86,8 +87,8 @@ void HmiCore::log(double now, const std::string & kind, const std::string & text
 void HmiCore::on_module_state(uint8_t state, const std::string & task_id, const std::string & message, uint32_t queue,
   double now)
 {
-  if (link_seen_ && (state != mstate_ || message != mmsg_) && !message.empty()) {
-    log(now, "state", module_state_word(state) + " · " + message);
+  if (link_seen_ && state != mstate_ && (state == 3 || state == 4) && !message.empty()) {   // 오류·멈춤만 (진행은 작업 줄로)
+    log(now, state == 3 ? "bad" : "warn", module_state_word(state) + ": " + message);
   }
   link_seen_ = true;
   link_t_ = now;
@@ -107,6 +108,7 @@ std::vector<std::string> HmiCore::steps_for(const std::string & type, const std:
   if (type == "fetch_tool") {return {"받음", "집기", "손 찾기", "거리 맞추기", "건네기", "가져가길 기다림", "놓기", "몸 되돌리기"};}
   if (type == "store_tool") {return {"받음", "준비", "받기", "쥐기", "칸에 넣기"};}
   if (type == "move_to_aux") {return {"받음", "집기", "칸에 넣기"};}
+  if (type == "take_from_tray") {return {"받음", "확인", "집기", "공구 들고 트레이 치우길 기다림", "칸에 넣기"};}
   if (type == "come_to_person") {return {"받음", "사람 찾기", "다가가기"};}
   if (type == "support_tray") {return {"받음", "받치기"};}
   if (type == "arm_home") {return {"받음", "제자리로"};}
@@ -131,6 +133,7 @@ std::string HmiCore::job_title(const std::string & type, const std::string & are
   if (type == "fetch_tool") {return (tw.empty() ? std::string("공구") : tw) + " 가져다주기";}
   if (type == "store_tool") {return (slot > 0 ? std::to_string(slot) + "번 칸에 " : std::string()) + "공구 넣기";}
   if (type == "move_to_aux") {return (tw.empty() ? std::string("공구") : tw) + " 반납 (1→2번 칸)";}
+  if (type == "take_from_tray") {return (tw.empty() ? std::string("공구") : tw) + " 트레이에서 받기";}
   if (type == "come_to_person") {return "사람에게 가기";}
   if (type == "support_tray") {return "트레이 받치기";}
   if (type == "arm_home") {return "팔 제자리";}
@@ -154,6 +157,8 @@ void HmiCore::on_task_command(const std::string & task_id, const std::string & t
 void HmiCore::on_task_event(const std::string & task_id, uint8_t state, const std::string & stage, const std::string & message,
   double now)
 {
+  const bool ended = ev_state_ >= 2 && ev_state_ <= 5;
+  if (task_id == ev_task_ && ended && state <= 1) {return;}   // 끝난 작업에 늦게 온 '받음·하는 중' 은 버림 (12-19: 화면이 하는 중에 멈췄음)
   if (task_id != ev_task_) {
     stages_.clear();
     stage_t_.clear();
@@ -172,10 +177,43 @@ void HmiCore::on_task_event(const std::string & task_id, uint8_t state, const st
     }
   }
   ev_msg_ = message;
-  std::string t = task_id + " " + event_state_word(state);
-  if (!stage.empty()) {t += " · " + stage;}
-  if (!message.empty()) {t += " · " + message;}
-  log(now, state == 3 || state == 5 ? "bad" : state == 2 ? "good" : "task", t);
+  // 로그는 시작과 끝만, 사람 말로: "망치 트레이에서 받기 시작" / "… 성공" / "… 실패: 이유". 진행 단계는 '지금 하는 일' 에
+  if (state == 1) {return;}
+  std::string title = "작업";
+  if (jobs_.count(task_id)) {
+    const Job & j = jobs_.at(task_id);
+    title = job_title(j.type, j.area, j.tool, j.slot);
+  }
+  std::string t = title + (state == 0 ? " 시작" : " " + event_state_word(state));
+  const bool code = !message.empty() && std::all_of(message.begin(), message.end(),
+      [](char c) {return (c >= 'A' && c <= 'Z') || c == '_';});   // WAIT_CLEAR 같은 코드는 안 보임
+  if (state >= 3 && !message.empty() && !code) {t += ": " + message;}
+  log(now, state == 2 ? "good" : state >= 3 ? "bad" : "task", t);
+}
+
+void HmiCore::on_robot_event(const std::string & s, double now)
+{
+  std::string icon, text = s;
+  try {
+    Json j = Json::parse(s);
+    if (j.is_obj()) {
+      icon = j["icon"].is_str() ? j["icon"].str() : "";
+      text = j["text"].is_str() ? j["text"].str() : "";
+    }
+  } catch (const std::exception &) {
+  }
+  const bool bad = icon == "❌" || icon == "⛔";
+  const bool warn = icon == "⚠️";
+  if (bad || warn) {log(now, bad ? "bad" : "warn", text);}
+}
+
+void HmiCore::set_main_slots(bool ok, const std::vector<std::string> & slots, double now)
+{
+  main_ok_ = ok;
+  if (ok) {
+    main_slots_ = slots;
+    main_t_ = now;
+  }
 }
 
 void HmiCore::on_pose(double x, double y, double yaw, double now)
@@ -188,11 +226,7 @@ void HmiCore::on_pose(double x, double y, double yaw, double now)
 
 void HmiCore::note_command(const Cmd & c, double now)
 {
-  std::string t = "화면 명령 " + c.type;
-  if (!c.area.empty()) {t += " " + area_word(c.area);}
-  if (!c.tool.empty()) {t += " " + c.tool;}
-  if (c.slot > 0) {t += " " + std::to_string(c.slot) + "번 칸";}
-  log(now, "cmd", t + " (" + c.task_id + ")");
+  log(now, "cmd", "화면에서 시킴: " + job_title(c.type, c.area, c.tool, c.slot));
 }
 
 Json HmiCore::state(double now) const
@@ -284,6 +318,15 @@ Json HmiCore::state(double now) const
     {"arm_word", arm_word(arm_)}, {"follow", follow_}}));
   s.set("pose", px_ ? O({{"x", *px_}, {"y", *py_}, {"yaw", *pyaw_}, {"age", now - pose_t_}}) : Json());
   s.set("camera", O({{"on", cam_ && cam_age_ < 2.0}}));
+  // 상판: 1·2번 칸 (메인 장부) + 받침 트레이 (팔 상태로: 받치는 동안 = 팔이 들고 있음)
+  {
+    const bool fresh = main_ok_ && now - main_t_ < 5.0;
+    Json sl = Json::array();
+    for (size_t i = 0; i < 2; ++i) {sl.push(fresh && i < main_slots_.size() ? Json(main_slots_[i]) : Json());}
+    const bool held = arm_ == "moving_support" || arm_ == "supporting" || arm_ == "moving_done";
+    s.set("deck", O({{"slots", sl}, {"known", fresh}, {"tray", held ? "held" : "on"},
+      {"tray_word", held ? "팔이 들고 있음" : "있음"}}));
+  }
 
   // 할 수 있는 명령 (버튼을 켜고 끔. 실제 허락은 link 가 함)
   const bool idle = link_on && mstate_ == 0;

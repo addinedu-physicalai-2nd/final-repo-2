@@ -1,6 +1,6 @@
 """음성 명령으로 OMX 받침 트레이 동작을 부른다. 실제 팔 제어는 arm_server.py (LeRobot venv) 가 한다.
 
-구독  /voice/command (std_msgs/String)   ← stt_node. "받쳐줘" / "됐어" / "멈춰"
+구독  /voice/command (std_msgs/String)   ← (12-19 노트북 음성 없음, listen_voice 기본 끔) "받쳐줘" / "됐어" / "멈춰"
 발행  /arm/state     (std_msgs/String)   idle / moving_support / supporting / moving_done / stopped / error / offline
       /robot/say     (std_msgs/String)   명령을 못 받을 때 작업자에게 알릴 말 (서비스·음성 둘 다)
 서비스 /arm/support, /arm/done, /arm/stop (std_srvs/Trigger)  ← 나중에 명령 해석 노드가 부를 곳

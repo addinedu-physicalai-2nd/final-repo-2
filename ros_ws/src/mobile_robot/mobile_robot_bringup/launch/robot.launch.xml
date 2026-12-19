@@ -11,18 +11,13 @@
   <!-- own_log = 노드별 파일에만. ('log' 는 이름과 달리 stderr 를 화면에도 보냄 → ROS 로그가 전부 stderr 라 화면이 넘쳤음, 2026-12-02) -->
   <let name="out" value="$(eval '\'screen\' if \'$(var verbose)\' == \'true\' else \'own_log\'')"/>
 
-  <!-- 음성 -->
-  <arg name="mic_device" default="-1"/>
-  <arg name="mic_name" default="MATA"/>
-  <arg name="stt_device" default="cuda"/>
-  <arg name="stt_model" default="large-v3-turbo"/>
+  <!-- 말하기 (스피커). 듣기는 메인 서버(5090 ai_service, MATA 마이크)만 함 → 노트북은 마이크를 안 씀 (12-19) -->
   <arg name="tts_engine" default="edge"/>
-  <arg name="stt" default="true"/>   <!-- false = 마이크가 5090(ai_service)에 있을 때 (말하기는 그대로) -->
   <!-- 팔 -->
   <arg name="arm" default="true"/>
   <arg name="seq" default="cycle"/>
   <arg name="support_end" default="6"/>
-  <arg name="arm_speed" default="1.5"/>
+  <arg name="arm_speed" default="1.0"/>   <!-- 12-19 사용자: 1.0 -->
   <!-- 모방학습 (D40): policy_slots:=2 (또는 '1,2') = 그 칸은 정책으로 잡음 (정책 노드를 따로 켜야 함).
        arm_teleop:=true = 녹화 때와 같은 모터 설정. 둘 다 기본은 예전 그대로 (좌표로 집기, 기본 모터 설정) -->
   <arg name="policy_slots" default="0"/>   <!-- 0 = 안 씀 (빈 문자열은 launch 파라미터로 못 넘김) -->
@@ -75,17 +70,17 @@
     </include>
   </group>
 
+  <!-- 말하기: 메인의 대답(/robot/say, 브리지 50→53)과 임무 안내를 노트북 스피커로 -->
   <group>
-    <include file="$(find-pkg-share mobile_robot_voice)/launch/voice.launch.xml">
-      <arg name="mic_device" value="$(var mic_device)"/>
-      <arg name="mic_name" value="$(var mic_name)"/>
-      <arg name="device" value="$(var stt_device)"/>
-      <arg name="model" value="$(var stt_model)"/>
-      <arg name="tts_engine" value="$(var tts_engine)"/>
-      <arg name="stt" value="$(var stt)"/>
+    <include file="$(find-pkg-share mobile_robot_voice)/launch/tts.launch.xml">
+      <arg name="engine" value="$(var tts_engine)"/>
       <arg name="output" value="$(var out)"/>
     </include>
   </group>
+  <!-- wheel_guard 는 멈춤 잠금을 켠 채 시작 (첫 값 전엔 잠금). 예전엔 command_node(노트북 음성)가 켤 때 풀었음 → 12-19 음성은 메인으로.
+       docking.launch 와 같은 방식: wheel_guard 가 구독하길 기다렸다 false 하나만 (한 번만 → 그 뒤 '멈춰' 잠금은 link 가 걸고 풂) -->
+  <executable name="stop_lock_release" output="$(var out)"
+    cmd="ros2 topic pub --once -w 1 --qos-durability transient_local --qos-reliability reliable /robot/stop_lock std_msgs/msg/Bool '{data: false}'"/>
 
   <!-- 임무 노드: 가져와줘처럼 여러 단계 작업 지휘 -->
   <node pkg="mobile_robot_link" exec="link_node" name="mobile_robot_link" output="$(var out)" if="$(var link)"/>
