@@ -3,8 +3,9 @@
 //  1 picking   왼팔 forward → policy_node(Python) 로 ACT 집기
 //  2 handover  왼팔 left_handover + 오른팔 right_receive (parallel 이면 동시)
 //  4 release   왼팔 그리퍼 크게 열기 → left_release_exit (없으면 관절 하나 빼기)
+//              left_handover · left_release_exit 는 공구별 자세 <이름>_<모델> (예: left_handover_hammer) 가 있으면 그것
 //  5 to_cart   오른팔 right_receive → right_cart_above (Cartesian, 서빙판 기울기 유지)
-//  6           왼팔 left_start (parallel 이면 오른팔이 움직이기 시작한 뒤 동시에)
+//  6           왼팔 left_start (parallel 이면 오른팔 Cartesian 이 left_after_cart 만큼 지난 뒤 겹쳐서)
 //  7 pouring   오른팔 right_decline 만큼 기울였다 되돌리기 (없으면 tilt_joint/tilt_deg)
 //  8 returning 오른팔 right_standby (없으면 시작 때 자세), 왼팔 forward 로
 // 기록: log_file (CSV: task_id, request_time, tool_id, status, start_time, end_time)
@@ -71,7 +72,7 @@ public:
   : Node("mission_node")
   {
     parallel_ = declare_parameter("parallel", true);
-    left_trigger_ = declare_parameter("left_trigger_rad", 0.1);
+    left_after_ = declare_parameter("left_after_cart", 0.6);
     left_delay_ = declare_parameter("left_delay_s", 1.0);
     check_grasp_ = declare_parameter("check_grasp", false);
     cmin_ = declare_parameter("closed_min", 0.002);
@@ -159,10 +160,11 @@ private:
   template<class A>
   typename rclcpp_action::ClientGoalHandle<A>::SharedPtr send(
     typename rclcpp_action::Client<A>::SharedPtr cli, const typename A::Goal & goal,
-    std::vector<typename rclcpp_action::ClientGoalHandle<A>::SharedPtr> & list, const std::string & name)
+    std::vector<typename rclcpp_action::ClientGoalHandle<A>::SharedPtr> & list, const std::string & name,
+    const typename rclcpp_action::Client<A>::SendGoalOptions & opt = {})
   {
     if (!cli->wait_for_action_server(5s)) {throw Fail(name + " 서버 없음 (openarm.launch.xml 확인)");}
-    auto f = cli->async_send_goal(goal);
+    auto f = cli->async_send_goal(goal, opt);
     if (f.wait_for(5s) != std::future_status::ready || !f.get()) {
       throw Fail(name + " 거절 (같은 팔이 다른 동작 중?)");
     }
@@ -279,6 +281,13 @@ private:
   // ---------------------------------------------------------------- 시나리오
   void run(const LoadTool::Goal & goal, std::map<std::string, std::string> & row)
   {
+    // 시험용 값은 goal 마다 다시 읽음 → `ros2 param set /mission_node until_step 4` 로 재시작 없이 바꿀 수 있음
+    until_ = get_parameter("until_step").as_int();
+    parallel_ = get_parameter("parallel").as_bool();
+    left_after_ = get_parameter("left_after_cart").as_double();
+    left_delay_ = get_parameter("left_delay_s").as_double();
+    RCLCPP_INFO(get_logger(), "until_step %ld, parallel %s, left_after_cart %.2f",
+      static_cast<long>(until_), parallel_ ? "true" : "false", left_after_);
     auto fb = std::make_shared<LoadTool::Feedback>();
     auto stage = [&](int step, const std::string & name, double prog) {
         check_cancel();
@@ -290,8 +299,20 @@ private:
         RCLCPP_INFO(get_logger(), "[%d] %s", step, name.c_str());
       };
 
-    for (auto n : {"left_start", "left_handover", "right_receive", "right_cart_above"}) {
-      if (!has_pose(n)) {throw Fail(std::string("저장 자세 없음: ") + n);}
+    // 공구별 자세: <기본 이름>_<모델 이름> (예: left_handover_hammer) 이 있으면 그것, 없으면 기본 이름
+    const std::string model = tool_map_.count(goal.tool) ? tool_map_[goal.tool] : goal.tool;
+    auto per_tool = [&](const std::string & base) {
+        const std::string n = base + "_" + model;
+        return has_pose(n) ? n : base;
+      };
+    const std::string handover = per_tool("left_handover");
+    const std::string release_exit = per_tool("left_release_exit");
+    RCLCPP_INFO(get_logger(), "%s: 전달 자세 %s, 빼기 자세 %s", model.c_str(), handover.c_str(),
+      has_pose(release_exit) ? release_exit.c_str() : "(없음)");
+    for (const std::string n : {std::string("left_start"), handover, std::string("right_receive"),
+        std::string("right_cart_above")})
+    {
+      if (!has_pose(n)) {throw Fail("저장 자세 없음: " + n);}
     }
     std::vector<double> right_home;
     if (!has_pose("right_standby")) {right_home = q_right();}  // 없으면 시작 때 오른팔 자세로 복귀
@@ -302,7 +323,7 @@ private:
     m.controller = "forward";
     arm_do(m);
     PolicyRun::Goal pg;
-    pg.tool = tool_map_.count(goal.tool) ? tool_map_[goal.tool] : goal.tool;
+    pg.tool = model;
     pg.ckpt = ckpt_;
     pg.timeout_sec = static_cast<float>(policy_timeout_);
     pg.auto_stop = auto_stop_;
@@ -315,11 +336,11 @@ private:
     // 2·3 전달 자세
     stage(2, "handover", 0.15);
     if (parallel_) {
-      auto b = G("both", "", "left_handover");
+      auto b = G("both", "", handover);
       b.pose2 = "right_receive";
       arm_do(b);
     } else {
-      arm_do(G("joint", "left", "left_handover"));
+      arm_do(G("joint", "left", handover));
       arm_do(G("joint", "right", "right_receive"));
     }
 
@@ -330,8 +351,8 @@ private:
     gr.fast = true;
     arm_do(gr);
     sleep(release_wait_);
-    if (has_pose("left_release_exit")) {
-      auto e = G("joint", "left", "left_release_exit");
+    if (has_pose(release_exit)) {
+      auto e = G("joint", "left", release_exit);
       e.vel = static_cast<float>(exit_vel_);
       arm_do(e);
     } else if (exit_joint_ > 0) {
@@ -345,24 +366,29 @@ private:
 
     // 5 카트 위로 (+ 6 왼팔 복귀 겹치기)
     stage(5, "to_cart", 0.45);
-    auto q0 = q_right();
     auto c = G("cartesian", "right", "right_cart_above");
     c.ref_pose = "right_receive";
     c.yaw_dir = yaw_dir_;
     c.lift = static_cast<float>(lift_);
     c.speed = static_cast<float>(cart_speed_);
-    auto ch = arm_send(c);
+    // arm_node cartesian 피드백 progress: 0~0.15 시작 자세 맞추기, 0.15~0.9 Cartesian 경로, 0.9~1 마무리
+    // → 경로를 left_after_cart(0~1) 만큼 지난 뒤 left_delay_s 기다렸다가 왼팔 복귀 (팔끼리 부딪힘 방지)
+    auto prog = std::make_shared<std::atomic<double>>(0.0);
+    rclcpp_action::Client<ArmMove>::SendGoalOptions opt;
+    opt.feedback_callback = [prog](ArmH, const std::shared_ptr<const ArmMove::Feedback> f) {
+        prog->store(f->progress);
+      };
+    auto ch = send<ArmMove>(arm_, c, arm_handles_, "arm_node/move", opt);
     auto rf = arm_->async_get_result(ch);
     ArmH lh;
     if (parallel_) {
       while (rf.wait_for(50ms) != std::future_status::ready) {
         check_cancel();
-        auto qn = q_right();
-        double d = 0.0;
-        for (int i = 0; i < 7; ++i) {d = std::max(d, std::abs(qn[i] - q0[i]));}
-        if (d > left_trigger_) {break;}
+        if ((prog->load() - 0.15) / 0.75 >= left_after_) {break;}
       }
       if (rf.wait_for(0s) != std::future_status::ready) {
+        RCLCPP_INFO(get_logger(), "오른팔 Cartesian %.0f%% 지남 → %.1fs 뒤 왼팔 복귀",
+          std::min(100.0, std::max(0.0, (prog->load() - 0.15) / 0.75 * 100)), left_delay_);
         sleep(left_delay_);
         lh = arm_send(G("joint", "left", "left_start"));
       }
@@ -413,7 +439,7 @@ private:
 
   // ---------------------------------------------------------------- 멤버
   bool parallel_, check_grasp_, auto_stop_;
-  double left_trigger_, left_delay_, cmin_, cmax_, open_, release_wait_, exit_deg_, exit_vel_;
+  double left_after_, left_delay_, cmin_, cmax_, open_, release_wait_, exit_deg_, exit_vel_;
   double lift_, cart_speed_, pour_hold_, pour_vel_, tilt_deg_, policy_timeout_;
   int64_t exit_joint_, tilt_joint_, until_;
   std::string yaw_dir_, ckpt_, log_file_;
