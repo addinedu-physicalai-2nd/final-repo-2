@@ -4,7 +4,7 @@
 # 개발용(팔 가르치기·녹화·주행 디버그)은:  source ~/vicpinky_ws/src/vicpinky_voice/scripts/dev_aliases.sh
 
 # 메인 서버(5090) 주소: 현장 화면 '상판' 칸을 메인 장부에서 읽음. 모르면 비워 두기 (칸 = 모름)
-export MAIN_URL="${MAIN_URL:-}"            # 예: http://192.168.0.10:8090
+export MAIN_URL="${MAIN_URL:-http://192.168.0.4:8090}"   # 5090 (12-19 hostname -I)
 
 _MOB=~/vicpinky_ws/src/vicpinky_voice/scripts
 alias mobile_check="bash $_MOB/mobile_check.sh"     # USB 4개 · vic1 · 메인 · (켜져 있으면) 노드 확인 — 읽기만
