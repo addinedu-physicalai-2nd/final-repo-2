@@ -50,8 +50,18 @@ class PolicyNode(Node):
         self.end_prefix = P('end_pose_prefix', 'left_pick_end_')
         self.end_tol = np.radians(P('end_tol_deg', 8.0))
         self.grip_hold = P('grip_hold_s', 1.0)
+        # 보완: 잡은 채(grip_hold+1s) 팔이 멈췄고 끝 자세에서 end_tol_loose 안이면 정지 (손끝 보정으로 끝 자세가 조금 달라질 때)
+        self.end_tol_loose = np.radians(P('end_tol_loose_deg', 25.0))
+        self.still_rad2 = P('still_rad_loose', 0.03)
+        self.still_s2 = P('still_s_loose', 1.5)
         self.own_sf = P('own_safety_filter', True)
         self.sf_cmd = P('safety_filter_cmd', 'ros2 launch openarm_safety safety_filter.launch.py')
+        # 손끝 보정 (ee_shift.py): 실행마다 다시 읽음 → ros2 param set /policy_node ee_dx_cm 1.5
+        for k in ('ee_dx_cm', 'ee_dy_cm', 'ee_dz_cm'):
+            P(k, 0.0)
+        P('ee_x_on', -1.0)
+        P('ee_x_full', -1.0)
+        P('ee_shift_script', '~/dev_ws/edu_openarm/ee_shift.py')
  
         self.cb = ReentrantCallbackGroup()
         self.state = {}
@@ -115,10 +125,32 @@ class PolicyNode(Node):
             f'자동 정지: {end_name} 도착 + 잡기 {self.grip_hold:.1f}s (허용 {np.degrees(self.end_tol):.1f}°)'
             if end_q is not None else f'자동 정지: {end_name} 없음 → 팔 멈춤 판정 (still_rad {self.still_rad})')
         fb = PolicyRun.Feedback()
-        sf = p = None
+        sf = p = ee = None
         state, msg = 'done', ''
         try:
+            gp = lambda k: self.get_parameter(k).value  # noqa: E731
+            d = [gp('ee_dx_cm'), gp('ee_dy_cm'), gp('ee_dz_cm')]
+            use_ee = any(abs(v) > 1e-6 for v in d) and self.own_sf
+            sf_cmd = self.sf_cmd
+            if use_ee:
+                # 정책 → /safety_filter/command → ee_shift → /ee_shift/out → safety_filter(구독 토픽만 바꿔서 직접 실행)
+                sf_cmd = ('ros2 run openarm_safety safety_filter --ros-args --params-file '
+                          '"$(ros2 pkg prefix openarm_safety)/share/openarm_safety/config/safety_filter.yaml" '
+                          '-r /safety_filter/command:=/ee_shift/out')
+                xo, xf = gp('ee_x_on'), gp('ee_x_full')
+                ee_cmd = (f'/usr/bin/python3 "{os.path.expanduser(gp("ee_shift_script"))}" --in-topic /safety_filter/command '
+                          f'--out-topic /ee_shift/out --dx {d[0]} --dy {d[1]} --dz {d[2]} --tool "{g.tool}"'
+                          + (f' --x-on {xo}' if xo > 0 else '') + (f' --x-full {xf}' if xf > 0 else ''))
+                self.get_logger().info(f'손끝 보정 켬: {d} cm — {ee_cmd}')
+                ee = subprocess.Popen(['bash', '-c', f'source "{self.ws}/install/setup.bash" && exec env PYTHONUNBUFFERED=1 {ee_cmd}'],
+                                      start_new_session=True)
             if self.own_sf:
+                sf = subprocess.Popen(['bash', '-c', f'source "{self.ws}/install/setup.bash" && exec {sf_cmd}'],
+                                      start_new_session=True)
+                time.sleep(2.0)
+            if use_ee and ee.poll() is not None:
+                self.get_logger().error('ee_shift 가 바로 꺼짐 (위 로그 확인) → 보정 없이 원래 safety_filter 로 진행')
+                self._kill(sf)
                 sf = subprocess.Popen(['bash', '-c', f'source "{self.ws}/install/setup.bash" && exec {self.sf_cmd}'],
                                       start_new_session=True)
                 time.sleep(2.0)
@@ -155,6 +187,15 @@ class PolicyNode(Node):
                             and err < self.end_tol):
                         msg = f'{end_name} 도착 + 잡기 유지 (오차 {np.degrees(err):.1f}°, finger={f:.4f})'
                         break
+                    hist.append((now, qn, f))
+                    hist = [h for h in hist if h[0] > now - self.still_s2]
+                    if (now - t_start > self.min_run and grip_since and now - grip_since >= self.grip_hold + 1.0
+                            and err < self.end_tol_loose and len(hist) >= 10):
+                        mv = float(np.max(np.ptp(np.array([h[1] for h in hist]), axis=0)))
+                        if mv < self.still_rad2:
+                            msg = (f'잡은 채 멈춤 (끝 자세까지 {np.degrees(err):.1f}° < {np.degrees(self.end_tol_loose):.0f}°, '
+                                   f'움직임 {np.degrees(mv):.1f}°, finger={f:.4f})')
+                            break
                 elif started and g.auto_stop and all(j in self.state for j in LEFT):
                     hist.append((now, np.array([self.state[j] for j in LEFT]), f))
                     hist = [h for h in hist if h[0] > now - self.still_s]
@@ -177,6 +218,7 @@ class PolicyNode(Node):
                 except Exception:  # noqa: BLE001
                     self._kill(p)
             self._kill(sf)
+            self._kill(ee)
         r.finger = float(self.state.get(FINGER, float('nan')))
         r.state, r.message = state, msg
         r.ok = state == 'done'

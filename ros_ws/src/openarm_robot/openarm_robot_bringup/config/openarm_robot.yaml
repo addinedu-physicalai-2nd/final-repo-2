@@ -11,8 +11,8 @@ link_node:
 mission_node:
   ros__parameters:
     parallel: true                       # 겹치기: 2·3단계 양팔 동시, 5단계 오른팔 출발 뒤 왼팔 복귀
-    left_trigger_rad: 0.1                # 오른팔 관절이 이만큼 움직이면 왼팔 복귀 시작
-    left_delay_s: 1.0
+    left_after_cart: 0.6                 # 오른팔 Cartesian 경로가 이 비율(0~1)을 지나면 왼팔 복귀 시작 (1.0 = 다 끝난 뒤)
+    left_delay_s: 0.5
     check_grasp: false                   # 정책 끝 그리퍼 값으로 잡기 실패 판정 (closed_min~max 실측 후 true)
     closed_min: 0.002
     closed_max: 0.015
@@ -31,7 +31,7 @@ mission_node:
     ckpt: last                           # 체크포인트 (020000 등)
     policy_timeout_s: 60.0
     auto_stop: true
-    until_step: 8                        # 시험용: 4 = 전달까지, 6 = 카트 위까지
+    until_step: 4                        # 시험용: 4 = 전달까지, 6 = 카트 위까지
     log_file: ~/openarm_task_log.csv
     # TaskCommand.tool → 모델 이름 (act_pick_<모델>). 없는 id 는 그대로 모델 이름. 모바일 칸 id 와 맞출 것
     tool_models: ["driver:screwdriver", "drill:power_drill"]

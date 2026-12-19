@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+"""오른팔 걸기(hang) ACT 데모 — 명령 하나, 컨트롤러 전환은 처음 한 번만.
+
+  처음 한 번: LeRobot 설정 오른팔로, 왼팔 JTC / 오른팔 forward (이미 그 상태면 전환 안 함),
+             safety_filter + policy 로딩 (사이클마다 다시 안 띄움)
+  사이클마다: forward 경로로 right_hang_start 이동 + 그리퍼 열기 → 공구 넣고 Enter → 그리퍼 닫기
+             → Enter → policy 실행 → 끝 판정 → policy 일시정지 → (다음 사이클 시작 자세로)
+  끝 판정 (시작·끝 자세가 비슷하게 녹화돼도 되게):
+     그리퍼가 열린 뒤 --open-hold 초 지나고, right_standby 나 시작 자세 --end-tol-deg 안   또는
+     그리퍼가 열린 뒤 --after-open-s 초 지남 (걸고 놓으면 끝. 뒤로 빼는 건 이 스크립트가 함)
+  마지막: policy·필터 끄고 오른팔 JTC 로 잠금 (--keep-fwd 면 forward 그대로)
+
+  python3 hang_demo.py                    # hammer 한 번
+  python3 hang_demo.py --cycles 3
+"""
+import argparse
+import csv
+import datetime
+import math
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+import rclpy
+import yaml
+from controller_manager_msgs.srv import ListControllers, SwitchController
+from rclpy.node import Node
+from sensor_msgs.msg import JointState
+
+p = argparse.ArgumentParser()
+p.add_argument('--tool', default='hammer')
+p.add_argument('--ckpt', default='last')
+p.add_argument('--model', default='')
+p.add_argument('--cycles', type=int, default=1)
+p.add_argument('--start', default='right_hang_start', help='right_hang_start_<tool> 이 있으면 그걸 씀')
+p.add_argument('--end', default='right_standby')
+p.add_argument('--poses', default='~/openarm_poses.yaml')
+p.add_argument('--ws', default='~/dev_ws/edu_openarm')
+p.add_argument('--venv', default='~/dev_ws/edu_openarm/.venv_lerobot')
+p.add_argument('--sf-cmd', default='ros2 launch openarm_safety safety_filter.launch.py')
+p.add_argument('--vel', type=float, default=0.3, help='자세 이동 최대 관절 속도 rad/s')
+p.add_argument('--open', type=float, default=0.042)
+p.add_argument('--close', type=float, default=0.005,
+               help='공구 쥘 그리퍼 명령. 저장 자세의 실측값(공구에 막힌 값)을 보내면 힘이 안 들어가서, 그보다 더 닫힌 값을 보냄')
+p.add_argument('--load-timeout', type=float, default=60.0)
+p.add_argument('--timeout', type=float, default=60.0)
+p.add_argument('--min-run', type=float, default=3.0)
+p.add_argument('--open-min', type=float, default=0.03, help='이보다 크면 그리퍼 열림 (놓음)')
+p.add_argument('--open-rel', type=float, default=0.008, help='실행 중 가장 닫힌 값보다 이만큼 더 열리면 놓음으로 봄')
+p.add_argument('--away-deg', type=float, default=30.0, help='시작 자세에서 이만큼 멀어졌다가 돌아와 멈추면 끝 (그리퍼 무관)')
+p.add_argument('--log', default='~/openarm_logs/hang_test.csv', help='사이클 기록 (빈 문자열이면 안 씀)')
+p.add_argument('--after-open-s', type=float, default=12.0, help='놓은 뒤 이만큼 지나면 끝 (0 = 안 씀)')
+p.add_argument('--end-tol-deg', type=float, default=15.0, help='놓은 뒤 시작 자세/standby 이 안 + 멈춤 → 끝')
+p.add_argument('--still-s', type=float, default=1.0)
+p.add_argument('--still-deg', type=float, default=2.0)
+p.add_argument('--keep-fwd', action='store_true')
+p.add_argument('--keep-profile', action='store_true')
+a = p.parse_args()
+
+WS = os.path.expanduser(a.ws)
+VENV = os.path.expanduser(a.venv)
+R = [f'openarm_right_joint{i}' for i in range(1, 8)]
+FIN = 'openarm_right_finger_joint1'
+LR_YAML = f'{WS}/src/openarm_lerobot/config/lerobot.yaml'
+
+
+def sh(cmd, check=True):
+    r = subprocess.run(['bash', '-c', f'source "{WS}/install/setup.bash" 2>/dev/null; {cmd}'], cwd=WS)
+    if check and r.returncode != 0:
+        raise RuntimeError(f'실패: {cmd}')
+
+
+def load_pose(name):
+    pz = (yaml.safe_load(open(os.path.expanduser(a.poses))) or {}).get(name)
+    if not pz:
+        return None, None
+    if pz.get('arm') != 'right':
+        sys.exit(f"'{name}' 가 arm: {pz.get('arm')} 로 저장됨 (오른팔 자세여야 함)")
+    v = pz['positions']
+    return np.array(v[:7], dtype=float), (float(v[7]) if len(v) > 7 else None)
+
+
+def lr_arm():
+    try:
+        return (yaml.safe_load(open(LR_YAML)) or {}).get('arm')
+    except OSError:
+        return None
+
+
+def kill(proc, t=5):
+    if proc and proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGINT)
+            proc.wait(timeout=t)
+        except Exception:  # noqa: BLE001
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+class Demo(Node):
+    def __init__(self):
+        super().__init__('hang_demo')
+        self.q = {}
+        self.create_subscription(JointState, '/joint_states', lambda m: self.q.update(zip(m.name, m.position)), 10)
+        self.cmd_pub = self.create_publisher(JointState, '/safety_filter/command', 10)
+        self.lc = self.create_client(ListControllers, '/controller_manager/list_controllers')
+        self.sc = self.create_client(SwitchController, '/controller_manager/switch_controller')
+        self.hold_q, self.hold_f, self.hold_on = None, None, False
+        threading.Thread(target=self._hold_loop, daemon=True).start()
+
+    def spin(self, t=0.05):
+        rclpy.spin_once(self, timeout_sec=t)
+
+    def wait(self, fut, t=10.0):
+        rclpy.spin_until_future_complete(self, fut, timeout_sec=t)
+        if not fut.done():
+            raise RuntimeError('응답 시간 초과')
+        return fut.result()
+
+    def cur(self):
+        for _ in range(20):
+            self.spin()
+        t0 = time.time()      # 처음엔 /joint_states 연결(discovery)에 1~2초 걸림
+        while not all(j in self.q for j in R) and time.time() - t0 < 10.0:
+            self.spin(0.1)
+        if not all(j in self.q for j in R):
+            raise RuntimeError('/joint_states 에 오른팔 관절이 없음 (bringup 확인)')
+        return np.array([self.q[j] for j in R]), float(self.q.get(FIN, a.open))
+
+    # ---- 컨트롤러: 서비스 직접 호출 (ros2 CLI 보다 빠름), 이미 그 상태면 아무것도 안 함
+    def ensure(self, arm, mode):
+        on = f'{arm}_{"forward_position" if mode == "fwd" else "joint_trajectory"}_controller'
+        off = f'{arm}_{"joint_trajectory" if mode == "fwd" else "forward_position"}_controller'
+        if not self.lc.wait_for_service(timeout_sec=5.0):
+            raise RuntimeError('controller_manager 없음')
+        st = {c.name: c.state for c in self.wait(self.lc.call_async(ListControllers.Request())).controller}
+        if st.get(on) == 'active' and st.get(off) != 'active':
+            print(f'  {arm}: 이미 {mode}')
+            return
+        if on not in st or st[on] == 'unconfigured':
+            print(f'  {arm}: {on} 준비 안 됨 → oa_mode 로 전환')
+            sh(f'bash "{WS}/oa_mode.sh" {arm} {mode}')
+            return
+        r = SwitchController.Request()
+        r.activate_controllers = [on]
+        r.deactivate_controllers = [off] if st.get(off) == 'active' else []
+        r.strictness = SwitchController.Request.STRICT
+        r.activate_asap = True
+        if not self.wait(self.sc.call_async(r)).ok:
+            raise RuntimeError(f'{arm} {mode} 전환 실패')
+        print(f'  {arm}: → {mode}')
+
+    # ---- forward 경로로 붙잡기·이동 (safety_filter 로 50 Hz)
+    def _hold_loop(self):
+        while True:
+            if self.hold_on and self.hold_q is not None:
+                m = JointState()
+                m.header.stamp = self.get_clock().now().to_msg()
+                m.name = R + [FIN]
+                m.position = [float(v) for v in self.hold_q] + [float(self.hold_f)]
+                self.cmd_pub.publish(m)
+            time.sleep(1 / 50)
+
+    def hold_here(self):
+        q, f = self.cur()
+        self.hold_q, self.hold_f, self.hold_on = q, f, True
+
+    def move(self, target, f, label):
+        q0, f0 = self.hold_q.copy(), self.hold_f
+        dmax = float(np.max(np.abs(target - q0)))
+        T = max(1.5, dmax / a.vel)
+        print(f'  → {label}: 최대 {math.degrees(dmax):.1f}°, {T:.1f}s')
+        t0 = time.time()
+        while True:
+            s = min(1.0, (time.time() - t0) / T)
+            u = s * s * (3 - 2 * s)
+            self.hold_q = q0 + (target - q0) * u
+            self.hold_f = f0 + (f - f0) * u
+            self.spin(0.02)
+            if s >= 1.0:
+                break
+        t1 = time.time()
+        while time.time() - t1 < 0.5:
+            self.spin(0.02)
+        q, _ = self.cur()
+        err = float(np.max(np.abs(q - target)))
+        if err > math.radians(3):
+            print(f'    (도착 오차 {math.degrees(err):.1f}°)')
+
+    def grip(self, f, label, ramp=0.6):
+        print(f'  → 그리퍼 {label} {f:.3f}')
+        f0 = self.hold_f
+        for k in range(1, 13):
+            self.hold_f = f0 + (f - f0) * k / 12
+            time.sleep(ramp / 12)
+        t0 = time.time()
+        while time.time() - t0 < 0.8:
+            self.spin()
+        print(f'    그리퍼 실측 {self.q.get(FIN, float("nan")):.4f}')
+
+
+class Policy:
+    """교안 policy 를 한 번 띄워 두고 Enter 로 실행·일시정지. 출력은 그대로 보여 주면서 상태를 읽음."""
+
+    def __init__(self, model):
+        self.p = subprocess.Popen(
+            ['bash', '-c', f'source "{VENV}/bin/activate" && source "{WS}/install/setup.bash" && '
+             f'exec env PYTHONUNBUFFERED=1 ros2 run openarm_lerobot policy "{model}"'],
+            cwd=WS, text=True, start_new_session=True, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.ready, self.running = False, False
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.p.stdout:
+            print(f'    [policy] {line.rstrip()}', flush=True)
+            if 'Enter: 실행' in line:
+                self.ready, self.running = True, False
+            elif '실행 중' in line:
+                self.running = True
+            elif '멈췄습니다' in line:
+                self.running = False
+
+    def alive(self):
+        return self.p.poll() is None
+
+    def press(self):
+        self.p.stdin.write('\n')
+        self.p.stdin.flush()
+
+    def wait_state(self, running, t=3.0):
+        t0 = time.time()
+        while time.time() - t0 < t and self.running != running and self.alive():
+            time.sleep(0.02)
+        return self.running == running
+
+    def quit(self):
+        if self.alive():
+            try:
+                self.p.stdin.write('q\n')
+                self.p.stdin.flush()
+                self.p.wait(timeout=10)
+            except Exception:  # noqa: BLE001
+                kill(self.p)
+
+
+def run_once(n, pol, refs):
+    """policy 실행 → 끝 판정 → 일시정지. (성공?, 메시지, 시간)"""
+    n.hold_on = False
+    pol.press()
+    if not pol.wait_state(True):
+        n.hold_here()
+        return False, 'policy 가 실행 상태가 안 됨 (위 [policy] 출력 확인)', 0.0
+    t_start = time.time()
+    print('  ▶ policy 실행')
+    msg, ok, released, last_log, hist = '', False, None, 0.0, []
+    f_min, away_at, start_key = 9.9, None, next(iter(refs))
+    try:
+        while pol.alive():
+            n.spin(0.03)
+            now = time.time()
+            el = now - t_start
+            if not pol.running:
+                msg = 'policy 가 스스로 멈춤 (입력 끊김?)'
+                break
+            if el > a.timeout:
+                msg = f'timeout {a.timeout:.0f}s'
+                break
+            if not all(j in n.q for j in R):
+                continue
+            qn = np.array([n.q[j] for j in R])
+            f = n.q.get(FIN, float('nan'))
+            errs = {k: float(np.max(np.abs(qn - v))) for k, v in refs.items()}
+            near = min(errs, key=errs.get)
+            f_min = min(f_min, f)
+            if away_at is None and errs[start_key] > math.radians(a.away_deg):
+                away_at = el
+            if released is None and el > a.min_run and (f > a.open_min or f > f_min + a.open_rel):
+                released = now
+                print(f'    ✓ 놓음 감지 ({el:.1f}s, finger {f:.4f}) → 돌아와서 멈추면 끝')
+            hist.append((now, qn))
+            hist = [h for h in hist if h[0] > now - a.still_s]
+            mv = float(np.max(np.ptp(np.array([h[1] for h in hist]), axis=0))) if len(hist) > 5 else 9.9
+            if now - last_log > 1.0:
+                print(f'    {el:5.1f}s  finger {f:.4f}{" (놓음 후)" if released else ""}  움직임 {math.degrees(mv):.1f}°  '
+                      + '  '.join(f'{k} {math.degrees(v):.0f}°' for k, v in errs.items()))
+                last_log = now
+            if released is None and away_at is None:
+                continue
+            if errs[near] < math.radians(a.end_tol_deg) and mv < math.radians(a.still_deg):
+                msg, ok = (f'{"놓고" if released else "다녀와서"} {near} 근처에서 멈춤 '
+                           f'({math.degrees(errs[near]):.1f}°)'), True
+                break
+            if released and a.after_open_s > 0 and now - released >= a.after_open_s:
+                msg, ok = f'놓고 {now - released:.1f}s 지남 → 끝', True
+                break
+        else:
+            msg = f'policy 꺼짐 (exit {pol.p.returncode})'
+    except KeyboardInterrupt:
+        msg = 'Ctrl+C 로 중단'
+    n.hold_here()                 # 지금 자리에서 바로 붙잡고
+    if pol.alive() and pol.running:
+        pol.press()               # policy 일시정지 (모델은 올라가 있는 그대로)
+        pol.wait_state(False)
+    n.last_release = (released - t_start) if released else None
+    return ok, msg, time.time() - t_start
+
+
+SITU = {'0': '둘다빔', '1': '오른쪽참', '2': '왼쪽참'}
+
+
+def log_row(row):
+    if not a.log:
+        return
+    path = os.path.expanduser(a.log)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    new = not os.path.exists(path)
+    with open(path, 'a', newline='') as fh:
+        w = csv.writer(fh)
+        if new:
+            w.writerow(['시각', '공구', '체크포인트', '사이클', '고리상황', '자동판정', '끝까지(s)', '놓기까지(s)',
+                        '걸기성공', '메모', '판정메시지'])
+        w.writerow(row)
+
+
+def main():
+    model = a.model or f'outputs/train/act_hang_{a.tool}/checkpoints/{a.ckpt}/pretrained_model'
+    model = os.path.join(WS, os.path.expanduser(model))
+    if not os.path.isdir(model):
+        sys.exit(f'모델 없음: {model}')
+    for f in ('oa_mode.sh', 'oa_lerobot.sh'):
+        if not os.path.exists(f'{WS}/{f}'):
+            sys.exit(f'{WS}/{f} 없음')
+    start_name = f'{a.start}_{a.tool}' if load_pose(f'{a.start}_{a.tool}')[0] is not None else a.start
+    start_q, start_g = load_pose(start_name)
+    end_q, _ = load_pose(a.end)
+    if start_q is None:
+        sys.exit(f'자세 없음: {start_name}')
+    refs = {start_name: start_q}
+    if end_q is not None:
+        refs[a.end] = end_q
+    close_v = a.close
+    print(f'모델 {model}\n시작 {start_name} (그리퍼 {close_v:.3f}), 끝 판정 기준 {list(refs)}')
+
+    prev_arm = lr_arm()
+    if prev_arm != 'right':
+        if not os.path.exists(f'{WS}/lerobot_profiles/right.yaml'):
+            sys.exit('LeRobot 오른팔 프로필 없음 → oa_lr right 후 oa_lr set right wrist <오른손목캠>')
+        print(f'LeRobot 설정 {prev_arm} → right')
+        sh(f'bash "{WS}/oa_lerobot.sh" right >/dev/null')
+
+    rclpy.init()
+    n = Demo()
+    sf = pol = None
+    results = []
+    try:
+        n.hold_here()                                   # 필터가 뜨자마자 지금 자세를 받게
+        sf = subprocess.Popen(['bash', '-c', f'source "{WS}/install/setup.bash" && exec {a.sf_cmd}'],
+                              cwd=WS, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        pol = Policy(model)                             # 로딩은 뒤에서 (사이클 내내 재사용)
+        time.sleep(2.0)
+        n.ensure('left', 'jtc')
+        n.hold_here()
+        n.ensure('right', 'fwd')
+        for c in range(1, a.cycles + 1):
+            print(f'\n=== 사이클 {c}/{a.cycles} ===')
+            n.grip(a.open, '열기')
+            n.move(start_q, a.open, start_name)
+            situ = input('  고리 상황? 0=둘다빔 1=오른쪽참 2=왼쪽참 (Enter=0): ').strip() or '0'
+            situ = SITU.get(situ, situ)
+            input(f'  {a.tool} 를 그리퍼 사이에 넣고 Enter → 닫기 ')
+            n.grip(close_v, '닫기')
+            input('  잘 쥐었으면 Enter → policy 실행 (실행 중 Ctrl+C = 이번 사이클 중단) ')
+            t0 = time.time()
+            if not pol.ready:
+                print('  policy 로딩 기다림…')
+            while not pol.ready and pol.alive() and time.time() - t0 < a.load_timeout:
+                n.spin(0.1)
+            if not pol.ready:
+                raise RuntimeError('policy 로딩 실패 (위 [policy] 출력 확인)')
+            ok, msg, dur = run_once(n, pol, refs)
+            print(f'  ■ 자동 판정 {"끝남" if ok else "실패"}: {msg} ({dur:.1f}s)')
+            good = input('  걸기 성공? (y/n, Enter=y): ').strip().lower() in ('', 'y', 'ㅛ')
+            note = input('  메모 (Enter=없음): ').strip()
+            rel = getattr(n, 'last_release', None)
+            log_row([datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), a.tool, a.ckpt, c, situ,
+                     'O' if ok else 'X', f'{dur:.1f}', f'{rel:.1f}' if rel is not None else '', 'O' if good else 'X',
+                     note, msg])
+            results.append((good, dur))
+        if end_q is not None:
+            n.grip(a.open, '열기')
+            n.move(end_q, a.open, f'{a.end} 정리')
+    except KeyboardInterrupt:
+        print('\n중단 → 지금 자리 붙잡음')
+        n.hold_here()
+    except RuntimeError as e:
+        print(f'\n에러: {e}')
+        n.hold_here()
+    finally:
+        if pol:
+            pol.quit()
+        if not a.keep_fwd:
+            try:
+                n.ensure('right', 'jtc')      # 필터 끄기 전에 JTC 로 잠금
+            except Exception as e:  # noqa: BLE001
+                print(f'  오른팔 JTC 전환 실패: {e}')
+        n.hold_on = False
+        kill(sf)
+        if prev_arm and prev_arm != 'right' and not a.keep_profile:
+            print(f'LeRobot 설정 → {prev_arm} 로 되돌림')
+            sh(f'bash "{WS}/oa_lerobot.sh" {prev_arm} >/dev/null', check=False)
+        n.destroy_node()
+        rclpy.try_shutdown()
+    if results:
+        if a.log:
+            print(f'\n기록: {os.path.expanduser(a.log)}')
+        print('결과 (걸기 성공): ' + ', '.join(f'{i + 1} {"O" if r[0] else "X"} ({r[1]:.0f}s)' for i, r in enumerate(results)))
+
+
+if __name__ == '__main__':
+    main()
