@@ -92,6 +92,7 @@ p.add_argument('--left-delay', type=float, default=0.5, help='동시 이동 때 
 p.add_argument('--early-stop', type=int, default=1, help='1 = 트레이 준비 + 왼팔이 잡고 끝 자세 근처면 ACT 일찍 끝냄')
 p.add_argument('--early-end-deg', type=float, default=20.0, help='early-stop: left_pick_end_<공구> 까지 관절 최대 차')
 p.add_argument('--early-grip-s', type=float, default=2.0, help='early-stop: 잡은 상태 유지 시간')
+p.add_argument('--pose-tool', default='hammer', help="왼팔 공구별 자세(left_handover_ · left_release_exit_ · left_pick_end_<공구>)를 이 공구 것으로 통일. '' = 공구마다 자기 자세 [12-19]")
 p.add_argument('--tray-args', default='', help='tray_grasp_demo.py 에 더 넘길 옵션 (따옴표로)')
 p.add_argument('--tray-timeout', type=float, default=120.0)
 p.add_argument('--release-open', type=float, default=0.04)
@@ -876,8 +877,11 @@ class Run(Node):
         return self.arm_do(t=5.0, skill='has_pose', pose=name).ok
 
     def per_tool(self, base):
-        n = f'{base}_{MODEL}'
-        return n if self.has_pose(n) else (base if self.has_pose(base) else None)
+        # --pose-tool 이 있으면 모든 공구가 그 공구 자세를 같이 씀 (12-19: 공구 자세 통일, 기본 hammer)
+        for n in ([f'{base}_{a.pose_tool}'] if a.pose_tool else []) + [f'{base}_{MODEL}', base]:
+            if self.has_pose(n):
+                return n
+        return None
 
 
 def resolve_cart():
@@ -1123,10 +1127,12 @@ def main():
             # 둘 다 끝날 때까지
             pol_t, said = None, False
             pz_all = yaml.safe_load(open(os.path.expanduser('~/openarm_poses.yaml')))
-            pe = pz_all.get(f'left_pick_end_{MODEL}')
+            pe_name = next((k for k in ([f'left_pick_end_{a.pose_tool}'] if a.pose_tool else []) + [f'left_pick_end_{MODEL}']
+                            if (pz_all.get(k) or {}).get('arm', 'left') == 'left' and k in pz_all), f'left_pick_end_{MODEL}')
+            pe = pz_all.get(pe_name)
             q_end = np.array(pe['positions'][:7], dtype=float) if pe and pe.get('arm', 'left') == 'left' else None
             if a.early_stop and q_end is None:
-                log(f'  early-stop 끔: left_pick_end_{MODEL} (왼팔) 저장 자세 없음')
+                log(f'  early-stop 끔: {pe_name} (왼팔) 저장 자세 없음')
             grip_since, early_sent, last_chk = None, False, 0.0
             while True:
                 rclpy.spin_once(n, timeout_sec=0.05)
@@ -1139,7 +1145,7 @@ def main():
                     if 't' in tray_done and grip_since and time.time() - grip_since > a.early_grip_s:
                         err = math.degrees(float(np.max(np.abs(n.cur('left') - q_end))))
                         if err < a.early_end_deg:
-                            log(f'왼팔 잡은 채 left_pick_end_{MODEL} 까지 {err:.0f}° (finger {f:.4f}) + 트레이 준비 → ACT 일찍 끝냄')
+                            log(f'왼팔 잡은 채 {pe_name} 까지 {err:.0f}° (finger {f:.4f}) + 트레이 준비 → ACT 일찍 끝냄')
                             pol_gh.cancel_goal_async()
                             early_sent = True
                 if pol_t is None and pol_fut.done():
