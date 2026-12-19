@@ -1,15 +1,20 @@
 # openarm_robot — 공구 적재 모듈 (OpenArm 양팔)
 
 ROS_DOMAIN_ID 51. 4층 구조: 위층은 아래층을 부르기만 하고, 아래층은 위층을 모른다.
-main_service 가 `load_tool(tool)` 을 보내면 왼팔이 ACT 로 공구를 집어 오른팔 서빙판에 놓고, 오른팔이 도킹한 모바일 칸에 붓는다.
+main_service 명령 (factory_interfaces/README.md 표):
+- `pick_tool(tool)` — 왼팔 ACT 로 공구를 집어 오른팔 트레이에 놓고, 트레이를 오른쪽(모바일 쪽, `right_cart_omx`)으로 빼고 대기 → 모바일 OMX 가 집어 감
+- `tray_home` — 트레이를 거치대에 다시 놓고 그리퍼 열고 `right_standby`
+- `hang_tool(tool, slot 2)` — 오른팔 ACT 로 모바일 보조슬롯 공구를 집어 `right_hang_start` → 걸기 ACT
+link_node 가 받아 task_runner(RunTask action) 로 넘기고, task_runner 는 실물 검증한 스크립트(`~/dev_ws/edu_openarm` 의 scenario1_run.py · tray_grasp_demo.py · hang_demo.py, 원본은 `openarm_robot_tools/scripts/demo/`)를 실행한다.
 
 ```
 openarm_robot/
 ├─ openarm_robot/               [cmake]  묶음 패키지 (이것 하나 빌드하면 전부)
 ├─ openarm_robot_bringup/       [cmake]  ④ launch/ (devices·openarm) + config/openarm_robot.yaml
-├─ openarm_robot_interfaces/    [cmake]  LoadTool.action, PolicyRun.action, ArmMove.action
-├─ openarm_robot_link/          [C++]    ① main_service TaskCommand ↔ LoadTool, TaskEvent·ModuleState 보고
-├─ openarm_robot_mission/       [C++]    ② 공구 적재 1~8단계 상태머신 (양팔 겹치기)
+├─ openarm_robot_interfaces/    [cmake]  RunTask.action, LoadTool.action(예전), PolicyRun.action, ArmMove.action
+├─ openarm_robot_link/          [C++]    ① main_service TaskCommand ↔ RunTask, TaskEvent·ModuleState 보고
+├─ openarm_robot_mission/       [C++]    ② (예전) 공구 적재 1~8단계 상태머신. launch mission:=true 일 때만
+├─ openarm_robot_tools/task_runner [Python] ② main 명령 → 데모 스크립트 실행 (stage 는 '@@stage' 줄로)
 ├─ openarm_robot_arm/           [C++]    ③ 저장 자세 이동·Cartesian(move_group 서비스, 서빙판 기울기 유지)·붓기·그리퍼·컨트롤러 전환
 ├─ openarm_robot_policy/        [Python] ③ 왼팔 ACT 집기 (교안 openarm_lerobot policy 를 .venv_lerobot 에서)
 ├─ openarm_robot_perception/    [C++]    ③ 외부 top 캠 영상, OpenCV (적재 확인은 TODO)

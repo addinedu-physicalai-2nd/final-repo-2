@@ -80,6 +80,7 @@ p.add_argument('--cart-only', action='store_true', help='데모: 오른팔 right
 p.add_argument('--cart-cycles', type=int, default=1, help='--cart-only 반복 횟수 (above 에서 Enter → 수평 유지로 receive 복귀 → 다시)')
 p.add_argument('--cart-grip', type=float, default=0.0, help='--cart-only 시작 때 그리퍼 열고 Enter 후 이 값으로 닫기 (0 = 그리퍼 안 건드림, 트레이면 0.014)')
 p.add_argument('--cart-exit', default='tray', help="--cart-only 끝: 카트 도착 후 Enter → 'tray' = right_receive 거쳐 트레이 거치대에 놓고 그리퍼 열고 standby (기본). 자세 이름 = 그 자세로 빼기(트레이 쥔 채). '' = 안 뺌")
+p.add_argument('--tray-home', action='store_true', help='main 명령 tray_home: --cart-only 와 같이, 지금 자리(카트 자세)에서 바로 빼서 트레이 거치대에 놓고 standby (Enter 없음)')
 p.add_argument('--exit-cm', type=float, default=8.0, help='빼기 첫 구간: 카트 자세에서 몸 쪽(+y) 직선 거리 (들어온 길 반대, 0 = 안 씀)')
 p.add_argument('--exit-up-cm', type=float, default=0.0, help='빼기 직선 끝 높이 (cm)')
 p.add_argument('--exit-level', type=int, default=0, help='1 = 빼기 2구간도 트레이 수평 유지 시도 (안 되면 관절 보간). 기본 0: 빈 트레이라 관절 보간')
@@ -125,6 +126,8 @@ p.add_argument('--cart-vel', type=float, default=0.25, help='트레이 옮길 �
 p.add_argument('--cart-n', type=int, default=12, help='수평 유지 경로 구간당 최소 점 개수')
 p.add_argument('--cart-exact', action='store_true', help='마지막에 저장 자세 관절값 그대로 (기본: 같은 위치, 트레이 수평)')
 a = p.parse_args()
+if a.tray_home:
+    a.cart_only = True
 TOOL_MODELS = {'driver': 'screwdriver', 'drill': 'power_drill'}
 MODEL = TOOL_MODELS.get(a.tool, a.tool)
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -890,6 +893,38 @@ def resolve_cart():
     log(f'  트레이 목표: {a.cart} + x {a.cart_dx:+.0f}·y {a.cart_dy:+.0f}·z {a.cart_dz:+.0f} cm, 그리퍼 방향 {a.cart_yaw}')
 
 
+def stage(name, p):
+    """task_runner 가 읽는 진행 표시 (TaskEvent RUNNING stage·progress)"""
+    print(f'@@stage {name} {p:.2f}', flush=True)
+
+
+def do_exit(n, ex_name, q_ex, place):
+    """카트 자세(지금 자리)에서 빼기: +y 직선 → ex_name. place 면 그다음 트레이 거치대에 놓고 그리퍼 열고 standby"""
+    t1 = time.time()
+    stage('retreat', 0.1)
+    n.must('오른팔 JTC', skill='mode', arm='right', controller='jtc')
+    fb2, off2 = n.hold_offset('right')      # 지금 실제값 + 처짐 offset 기준으로 계획
+    segs = n.plan_exit('right', fb2, off2, ex_name, q_ex)
+    for i, (seg_pts, seg_ts) in enumerate(segs):
+        if i == len(segs) - 1:
+            stage('to_receive' if place else 'to_exit', 0.3)
+        n.send_many([('right', [q + off2 for q in seg_pts], seg_ts)])
+    n.settle('right', segs[-1][0][-1], off2, ex_name)
+    log(f'  {ex_name} 도착 ({time.time() - t1:.1f}s)')
+    if place:
+        stage('placing', 0.6)
+        env = dict(os.environ, PYTHONUNBUFFERED='1')
+        cmd = [sys.executable, os.path.join(HERE, 'tray_grasp_demo.py'), '--yes', '--place-only'] + shlex.split(a.tray_args)
+        log('트레이 거치대에 놓기: ' + ' '.join(cmd[1:]))
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env)
+        if r.returncode != 0:
+            raise RuntimeError(f'트레이 놓기 실패 (exit {r.returncode})')
+        stage('standby', 1.0)
+        log(f'  트레이 놓고 standby ({time.time() - t1:.1f}s)')
+    else:
+        log('  트레이는 쥔 채')
+
+
 def cart_demo(n):
     """오른팔만: right_receive → (몸 쪽 경유점, 트레이 수평) → cart_above(+cart-dx). 반복이면 수평 유지로 receive 복귀."""
     poses = yaml.safe_load(open(os.path.expanduser('~/openarm_poses.yaml')))
@@ -911,6 +946,18 @@ def cart_demo(n):
         log(f'  빼기 자세 {nm} (오른팔) 없음 → 다음 후보')
     if a.cart_exit and not place and ex_name is None:
         raise RuntimeError('빼기 자세 없음 (right_take_start / right_hang_start)')
+    if a.tray_home:
+        # main_service tray_home: 지금 자리(카트 자세, 트레이 쥔 채)에서 바로 빼서 거치대에 놓기
+        if not ex_name:
+            raise RuntimeError('--tray-home 인데 --cart-exit 가 비었음')
+        log(f'tray_home: 지금 자리 → +y 직선 빼기 → {ex_name}' + (' → 트레이 거치대에 놓기 → standby' if place else ''))
+        if a.check_only:
+            fb, off = n.hold_offset('right')
+            n.plan_exit('right', fb, off, ex_name, q_ex)
+            log('  [check-only] 안전 OK (안 움직임)')
+            return
+        do_exit(n, ex_name, q_ex, place)
+        return
     if place:
         log('카트 도착 후 Enter(= main 명령 대신) → +y 직선 빼기 → right_receive → 트레이 거치대에 놓기 → 그리퍼 열기 → standby')
     elif ex_name:
@@ -952,23 +999,8 @@ def cart_demo(n):
         log(f'  도착 ({time.time() - t0:.1f}s)')
         if c == a.cart_cycles:
             if ex_name:
-                input('  Enter: OMX 가 공구를 집어 올렸으면 팔 빼기 (실제는 main 명령) > ')
-                t1 = time.time()
-                fb2, off2 = n.hold_offset('right')      # 지금 실제값 + 처짐 offset 기준으로 계획
-                for seg_pts, seg_ts in n.plan_exit('right', fb2, off2, ex_name, q_ex):
-                    n.send_many([('right', [q + off2 for q in seg_pts], seg_ts)])
-                n.settle('right', seg_pts[-1], off2, ex_name)
-                log(f'  {ex_name} 도착 ({time.time() - t1:.1f}s)')
-                if place:
-                    env = dict(os.environ, PYTHONUNBUFFERED='1')
-                    cmd = [sys.executable, os.path.join(HERE, 'tray_grasp_demo.py'), '--yes', '--place-only'] + shlex.split(a.tray_args)
-                    log('트레이 거치대에 놓기: ' + ' '.join(cmd[1:]))
-                    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env)
-                    if r.returncode != 0:
-                        raise RuntimeError(f'트레이 놓기 실패 (exit {r.returncode})')
-                    log(f'  트레이 놓고 standby ({time.time() - t1:.1f}s)')
-                else:
-                    log('  트레이는 쥔 채')
+                input('  Enter: OMX 가 공구를 집어 올렸으면 팔 빼기 (실제는 main 명령 tray_home = --tray-home) > ')
+                do_exit(n, ex_name, q_ex, place)
             break
         input('  Enter: 수평 유지로 right_receive 복귀 > ')
         ex = a.cart_exact
@@ -998,12 +1030,16 @@ def main():
     if a.cart:
         resolve_cart()
     if a.cart_only:
+        failed = False
         try:
             cart_demo(n)
         except (RuntimeError, KeyboardInterrupt) as ex:
             log(f'중단: {ex}')
+            failed = True
         n.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()
+        if failed:
+            sys.exit(1)
         return
     handover = n.per_tool('left_handover')
     exit_pose = n.per_tool('left_release_exit')
@@ -1052,6 +1088,7 @@ def main():
             g = PolicyRun.Goal()
             g.tool, g.ckpt, g.timeout_sec, g.auto_stop = MODEL, a.ckpt, float(a.policy_timeout), True
             log(f'왼팔 ACT 시작 (act_pick_{MODEL})')
+            stage('picking', 0.1)
             pol_gh = n.wait(n.pol.send_goal_async(g), 10.0)
             if not pol_gh.accepted:
                 raise RuntimeError('policy_node 가 거부')
@@ -1099,6 +1136,7 @@ def main():
                 if time.time() - t0 > max(a.tray_timeout, a.policy_timeout + 30):
                     raise RuntimeError('시간 초과')
         log(f'둘 다 준비: 왼팔 {pol_t:.1f}s, 트레이 {tray_done["t"]:.1f}s')
+        stage('handover', 0.5)
 
         # 2 공간 확보 + 놓는 자세
         if a.right_dy_cm or a.right_down_max > 0:
@@ -1294,6 +1332,7 @@ def main():
                 t += Tseg
                 qa = qb
             l_plan = (q_left, lp, lt)
+        stage('to_cart', 0.8)
         together = r_plan is not None and l_plan is not None and a.left_with_cart
         if together:
             d = max(0.0, a.left_delay)
@@ -1316,6 +1355,7 @@ def main():
                 n.send_many([('left', l_plan[1], l_plan[2])])
                 log('  left_start 도착')
         log(f'끝 ({time.time() - t0:.1f}s). 오른팔은 트레이 든 채 {a.cart or "right_receive"}')
+        stage('at_cart', 1.0)
     except (RuntimeError, KeyboardInterrupt) as ex:
         log(f'중단: {ex}')
         if pol_gh is not None:

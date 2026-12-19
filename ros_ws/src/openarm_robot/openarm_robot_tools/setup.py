@@ -22,6 +22,7 @@ setup(
     entry_points={
         'console_scripts': [
             'robot_cli = openarm_robot_tools.robot_cli:main',
+            'task_runner = openarm_robot_tools.task_runner:main',
         ],
     },
 )
