@@ -80,6 +80,7 @@ p.add_argument('--cart-only', action='store_true', help='데모: 오른팔 right
 p.add_argument('--cart-cycles', type=int, default=1, help='--cart-only 반복 횟수 (above 에서 Enter → 수평 유지로 receive 복귀 → 다시)')
 p.add_argument('--cart-grip', type=float, default=0.0, help='--cart-only 시작 때 그리퍼 열고 Enter 후 이 값으로 닫기 (0 = 그리퍼 안 건드림, 트레이면 0.014)')
 p.add_argument('--cart-exit', default='tray', help="--cart-only 끝: 카트 도착 후 Enter → 'tray' = right_receive 거쳐 트레이 거치대에 놓고 그리퍼 열고 standby (기본). 자세 이름 = 그 자세로 빼기(트레이 쥔 채). '' = 안 뺌")
+p.add_argument('--tray-home-tol-deg', type=float, default=20.0, help='--tray-home 시작 때 지금 자세가 --cart 저장 자세에서 이 각도 안이어야 함')
 p.add_argument('--tray-home', action='store_true', help='main 명령 tray_home: --cart-only 와 같이, 지금 자리(카트 자세)에서 바로 빼서 트레이 거치대에 놓고 standby (Enter 없음)')
 p.add_argument('--cart-exit-cm', type=float, default=8.0, help='빼기 첫 구간: 카트 자세에서 몸 쪽(+y) 직선 거리 (들어온 길 반대, 0 = 안 씀)')
 p.add_argument('--cart-exit-up-cm', type=float, default=0.0, help='빼기 직선 끝 높이 (cm)')
@@ -98,7 +99,7 @@ p.add_argument('--release-wait', type=float, default=0.5)
 p.add_argument('--exit-vel', type=float, default=0.3)
 p.add_argument('--no-return', action='store_true')
 p.add_argument('--drop-up-cm', type=float, default=3.0, help='left_handover 손끝보다 이만큼 위에서 놓기')
-p.add_argument('--drop-dx-cm', type=float, default=-2.5, help='놓는 점 베이스 x 이동 (- = 몸 쪽)')
+p.add_argument('--drop-dx-cm', type=float, default=-1.5, help='놓는 점 베이스 x 이동 (- = 몸 쪽) [12-19: -2.5 → -1.5]')
 p.add_argument('--drop-dy-cm', type=float, default=3.0, help='놓는 점 베이스 y 이동 (+ = 왼쪽, 트레이 쪽으로)')
 p.add_argument('--max-jump-deg', type=float, default=40.0, help='놓는 자세가 저장 자세에서 이보다 많이 바뀌면 거부 (이상한 팔 구성 방지)')
 p.add_argument('--drop-vertical', type=float, default=0.3, help='놓을 때 손목 세우기 0~1 (1 = 손끝이 수직 아래)')
@@ -965,6 +966,11 @@ def cart_demo(n):
         # main_service tray_home: 지금 자리(카트 자세, 트레이 쥔 채)에서 바로 빼서 거치대에 놓기
         if not ex_name:
             raise RuntimeError('--tray-home 인데 --cart-exit 가 비었음')
+        fb0, off0 = n.hold_offset('right')
+        far = math.degrees(float(np.max(np.abs(fb0 + off0 - q_cart))))
+        if far > a.tray_home_tol_deg:
+            raise RuntimeError(f'오른팔이 {a.cart} 에 있지 않음 (관절 최대 {far:.0f}° 차이 > {a.tray_home_tol_deg:.0f}°). '
+                               f'tray_home 은 pick_tool 끝(트레이 든 채 {a.cart}) 에서만 — 먼저 oa_cycle <tool> 또는 oa_cart')
         direct = place and a.rack_direct
         log(f'tray_home: 지금 자리 → +y 직선 빼기 → ' + ('바로 트레이 거치대에 놓기 → standby' if direct else
             ex_name + (' → 트레이 거치대에 놓기 → standby' if place else '')))

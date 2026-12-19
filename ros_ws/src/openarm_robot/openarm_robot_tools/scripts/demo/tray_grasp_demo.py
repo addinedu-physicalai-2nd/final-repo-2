@@ -67,7 +67,7 @@ p.add_argument('--back-cm', type=float, default=5.0, help='접근점: 같은 높
 p.add_argument('--back-dir', default='tcp_z', help="'앞'(접근) 방향: ±tcp_z|±tcp_x|±tcp_y (손끝 축을 수평으로) 또는 ±x|±y (베이스 축)")
 p.add_argument('--pre-dz', type=float, default=-1.0, help='접근점(준비 자세) 높이: 최종 자세 대비 cm (기본 -1 = 1 cm 낮게)')
 p.add_argument('--grasp-back-cm', type=float, default=0.0, help='잡는 목표를 접근 반대 방향으로 이만큼 덜 들어가게 (cm, 같은 높이)')
-p.add_argument('--grasp-dx', type=float, default=-1.0, help='잡는 목표 베이스 x 이동 (cm)')
+p.add_argument('--grasp-dx', type=float, default=0.0, help='잡는 목표 베이스 x 이동 (cm, + = 더 깊이) [12-19: -1.0 → 0.0]')
 p.add_argument('--grasp-dy', type=float, default=-1.5, help='잡는 목표 베이스 y 이동 (cm)')
 p.add_argument('--grasp-dz', type=float, default=-1.0)
 p.add_argument('--grasp', default='right_grap')
@@ -103,6 +103,9 @@ p.add_argument('--lift-deg', type=float, default=2.0, help='처음(저장값 없
 p.add_argument('--cycle', action='store_true', help='반복 시험 모드')
 p.add_argument('--cycles', type=int, default=0, help='이 횟수만큼 연속 반복 (사이클 시작 Enter 없음, standby 는 마지막에만)')
 p.add_argument('--no-put-back', action='store_true', help='cycle 에서 트레이를 다시 놓지 않고 before 에서 그리퍼만 열기 (사람이 받기)')
+p.add_argument('--place-dx', type=float, default=0.0, help='--place-only 놓는 점 = 잡는 점에서 베이스 x 이동 (cm)')
+p.add_argument('--place-dy', type=float, default=1.0, help='놓는 점 y 이동 (cm, + = 왼쪽) [12-19]')
+p.add_argument('--place-dz', type=float, default=1.0, help='놓는 점 z 이동 (cm, + = 위) [12-19]')
 p.add_argument('--place-only', action='store_true', help='트레이 든 채(right_receive 근처)에서 시작: 빼둔 점 → 수평 접근해 거치대에 놓기 → 그리퍼 열기 → 빼기 → --standby')
 p.add_argument('--log', default='~/tray_grasp_log.csv')
 p.add_argument('--yes', action='store_true')
@@ -502,7 +505,7 @@ def main():
         n.run_traj(n.scaled(jt), settle=True)
         e = n.fk_pose(n.cur())
         err = math.dist((e.position.x, e.position.y, e.position.z),
-                        (pg.position.x, pg.position.y, pg.position.z)) * 100
+                        (w1.position.x, w1.position.y, w1.position.z)) * 100
         print(f'  도착: grap 까지 {err:.1f} cm')
         return err
 
@@ -592,6 +595,16 @@ def main():
             n.state = 'loaded'
             if not a.no_comp:
                 n.off = n.offs['loaded'].copy()
+            dpl = np.array([a.place_dx, a.place_dy, a.place_dz]) / 100
+            if np.any(dpl):
+                def _sh(ps):
+                    q2 = Pose()
+                    q2.orientation = ps.orientation
+                    q2.position.x, q2.position.y, q2.position.z = ps.position.x + dpl[0], ps.position.y + dpl[1], ps.position.z + dpl[2]
+                    return q2
+                # 접근·놓기·빼기 점 모두 같이 옮김 (놓은 뒤 빼면서 내려가 트레이에 걸리지 않게)
+                w0, w1, wh, wb = _sh(w0), _sh(w1), _sh(wh), _sh(wb)
+                print(f'[놓는 점] 잡는 점에서 x {a.place_dx:+.1f} y {a.place_dy:+.1f} z {a.place_dz:+.1f} cm')
             try:
                 q_wh[0] = n.ik(wh, q_g)
             except RuntimeError:
