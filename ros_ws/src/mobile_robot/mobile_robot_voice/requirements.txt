@@ -1,6 +1,4 @@
 # venv(--system-site-packages) 안에서 설치. numpy는 ROS 2 Jazzy의 시스템 numpy(1.26)를 그대로 씀
-faster-whisper
-sounddevice
 brotli>=1.2
 zstandard
 numpy<2

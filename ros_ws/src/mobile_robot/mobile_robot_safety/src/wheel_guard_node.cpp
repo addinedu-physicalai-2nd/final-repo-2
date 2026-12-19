@@ -198,7 +198,7 @@ private:
   mrs::Mux mux_;
   mrs::Brake brake_;
   std::set<std::string> moving_;   // 마지막 명령이 0 이 아닌 입력
-  bool stop_{true};                // 첫 값을 받기 전엔 잠금 (command_node 가 켤 때 false 를 latched 로 보냄)
+  bool stop_{true};                // 첫 값을 받기 전엔 잠금 (robot·docking launch 의 stop_lock_release 가 켤 때 false 하나, 그 뒤엔 link)
   std::string arm_state_;
   double arm_t_{-1e9};
   double t0_{0.0};

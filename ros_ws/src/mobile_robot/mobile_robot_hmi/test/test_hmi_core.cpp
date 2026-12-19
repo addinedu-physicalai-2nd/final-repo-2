@@ -104,7 +104,7 @@ TEST(Hmi, LogNewestFirst) {
   h.on_say("작업장에 도착했어요.", 6.0);
   Json s = h.state(6.0);
   EXPECT_EQ(s["log"][0]["text"].str(), "작업장에 도착했어요.");   // 최신이 위
-  for (int i = 0; i < 200; ++i) {h.on_robot_event("e", 7.0);}
+  for (int i = 0; i < 200; ++i) {h.on_say("e" + std::to_string(i), 7.0);}
   EXPECT_EQ(h.state(7.0)["log"].size(), HmiCore::kLog);
 }
 
@@ -123,4 +123,46 @@ TEST(Hmi, Words) {
   EXPECT_EQ(HmiCore::area_word("workspace"), "작업장");
   EXPECT_EQ(HmiCore::module_state_word(4), "멈춤");
   EXPECT_EQ(HmiCore::event_state_word(5), "거절");
+}
+
+// ---------- 12-19: 로그 간결 · 끝난 작업 되돌아가지 않음 · 상판 ----------
+TEST(Hmi, LogShortHumanWords) {
+  HmiCore h;
+  h.on_task_command("c-5", "take_from_tray", "", "hammer", 1, "TB1", 1.0);
+  h.on_task_event("c-5", 0, "", "", 1.0);
+  h.on_task_event("c-5", 1, "공구 들고 트레이 치우길 기다림", "WAIT_CLEAR", 2.0);   // 진행은 로그에 안 씀
+  h.on_task_event("c-5", 2, "", "", 3.0);
+  h.on_robot_event("{\"icon\": \"🌐\", \"text\": \"작업 c-5 끝\", \"src\": \"link\"}", 3.0);   // 진행 사건은 안 씀
+  h.on_robot_event("{\"icon\": \"⚠️\", \"text\": \"팔 USB 확인\", \"src\": \"arm\"}", 4.0);   // 경고는 글자만
+  Json lg = h.state(4.0)["log"];
+  ASSERT_EQ(lg.size(), 3u);
+  EXPECT_EQ(lg[0]["text"].str(), "팔 USB 확인");
+  EXPECT_EQ(lg[1]["text"].str(), "망치 트레이에서 받기 성공");
+  EXPECT_EQ(lg[2]["text"].str(), "망치 트레이에서 받기 시작");
+  EXPECT_EQ(h.state(4.0)["task"]["title"].str(), "망치 트레이에서 받기");
+}
+
+TEST(Hmi, FailedStaysFailed) {   // 바로 실패한 뒤 늦게 온 '받음' 에 '하는 중' 으로 돌아가지 않음
+  HmiCore h;
+  h.on_task_command("c-8", "come_to_person", "", "", -1, "TB1", 1.0);
+  h.on_task_event("c-8", 3, "", "/person/select 없음", 1.0);
+  h.on_task_event("c-8", 0, "", "", 1.0);
+  Json s = h.state(100.0);
+  EXPECT_EQ(s["task"]["state"].num(), 3);
+  EXPECT_EQ(s["log"][0]["text"].str(), "사람에게 가기 실패: /person/select 없음");
+}
+
+TEST(Hmi, DeckFromMainAndArm) {
+  HmiCore h;
+  Json d = h.state(0)["deck"];
+  EXPECT_FALSE(d["known"].b());
+  EXPECT_TRUE(d["slots"][0].is_null());
+  h.set_main_slots(true, {"hammer", ""}, 10.0);
+  h.on_arm_state("supporting");
+  d = h.state(11.0)["deck"];
+  EXPECT_TRUE(d["known"].b());
+  EXPECT_EQ(d["slots"][0].str(), "hammer");
+  EXPECT_EQ(d["slots"][1].str(), "");
+  EXPECT_EQ(d["tray_word"].str(), "팔이 들고 있음");
+  EXPECT_FALSE(h.state(20.0)["deck"]["known"].b());   // 메인 소식이 5초 넘게 없으면 모름
 }

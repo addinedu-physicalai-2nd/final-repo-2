@@ -7,16 +7,16 @@
 http://<노트북>:8090
 ```
 
-## 화면
+## 화면 (12-19: 같은 크기 상자 4개, 2×2)
 | 칸 | 내용 | 어디서 |
 |---|---|---|
-| 위 줄 | link · Nav2 · 도킹 · 팔 · 위치 상태, 받은 시각, **멈춰** (지금 작업 취소 = 말로 "멈춰", 비상정지 아님) | `/mobile/state`, go_area 서버, `~/.ros/mobile_dock_state`, `/arm/state`, TF |
-| 알람 | link 꺼짐 · 모바일 오류·멈춤 · 도킹 상태 모름 · 팔 오류·연결 안 됨 · go_area 서버 없음 | 위와 같음 |
-| 지도 | 맵 + 자리(▲ 방향)·경유점·정해 둔 길(점선)·문 통과(teal)·몸 사각형(축 앞 0.12·뒤 0.52 m) | `mobile_robot_navigation` 의 map yaml·areas.yaml, TF map→base_footprint |
-| 손 카메라 | `/camera/image_raw/compressed` (jpeg 그대로 MJPEG) | docking.launch |
-| 지금 일 | 모듈 상태·작업 id, 자리 이동 단계 (빠지기·경로·이동·도착·도킹), 서버 메시지, 임무·팔·따라가기·도킹 | `/mobile/state`, `/mobile/task/event`, `/mission/state` … |
-| 명령 | 이동 (작업장·조립대·오픈암, 도킹까지), 공구 (가져와·반납 1→2·칸에 넣기), 팔·사람 (제자리·받쳐줘·됐어·이리 와) | → `/mobile/task/command` |
-| 로그 | 화면 명령, 작업 이벤트, 로봇이 한 말(`/robot/say`), `/robot/event` | |
+| 위 줄 | link · Nav2 · 도킹 · 팔 · 위치 상태, 받은 시각, **멈춰** (지금 작업 취소, 비상정지 아님) | `/mobile/state`, go_area 서버, `~/.ros/mobile_dock_state`, `/arm/state`, TF |
+| 지금 하는 일 (왼쪽 위) | 작업 이름·단계 (위→아래), 걸린 시간, 성공·실패. 끝난 작업은 늦게 온 '받음' 에 되돌아가지 않음 | `/mobile/task/event`, `/mobile/task/command` |
+| 위치 (오른쪽 위) | 단순화한 평면도 + 로봇 | areas.yaml, TF map→base_footprint |
+| 로그 (왼쪽 아래) | 작업 시작·끝(사람 말로, 작업 id·아이콘 없음), 로봇이 한 말, 경고·오류만 | `/mobile/task/event`, `/robot/say`, `/robot/event` 의 ⚠️·❌ |
+| 상판 (오른쪽 아래) | 위에서 본 상판: 받침 트레이(있음 / 팔이 들고 있음), 1번 칸(가운데)·2번 칸(바깥, 오픈암 쪽)의 공구 | 트레이 = `/arm/state`, 칸 = **main_service 장부** (`GET <main_url>/api/state` 의 `slots`, 1초마다) |
+
+상판 칸은 메인 장부를 그대로 씀 (메인 DB·관제 화면과 같은 값). 메인 주소: 파라미터 `main_url` 또는 환경변수 `MAIN_URL` (예 `http://<5090>:8090`). 없거나 연결이 안 되면 칸은 '모름'.
 
 ## 명령은 팀 서버와 같은 길
 화면 → `POST /api/command {"type":…}` → `hmi_core.command()` 가 값 확인 → **`/mobile/task/command` (TaskCommand, job_id "HMI", task_id "hmi-시각-번호")**
@@ -24,9 +24,9 @@ http://<노트북>:8090
 팔이 제자리가 아니면 go_area REJECTED). 화면이 바퀴·팔을 따로 움직이는 길은 없음. **link 가 꺼져 있으면 명령이 안 감** (알람으로 보임).
 
 ## 켜기
-- `robot.launch.xml` 이 같이 켬 (`hmi:=true` 기본, 명령은 `link:=true` 일 때 감). `team.launch.xml` 도 켬.
+- `robot.launch.xml` 이 같이 켬 (`hmi:=true` 기본, 명령은 `link:=true` 일 때 감). 따로: 별칭 `mobile_gui`.
 - 혼자: `ros2 run mobile_robot_hmi hmi_node` (파라미터 `port` 8090, `map_file`, `areas_file`, `camera_topic`, `base_frame` base_footprint)
-- 화면만 고칠 때 (ROS·로봇 없이): `python3 tools/mock_server.py --scene moving|door|error|idle` → http://localhost:8090 (진짜 지도·자리 + 가짜 상태)
+- 화면만 고칠 때 (ROS·로봇 없이): `python3 tools/mock_server.py --scene moving|door|error|idle|take|done` → http://localhost:8090 (진짜 지도·자리 + 가짜 상태)
 
 ## 구조 (팀 규칙: 판단 C++ 라이브러리 + 얇은 노드 + gtest)
 - `hmi_core` (ROS 없음): 상태 모으기 → `/api/state` JSON, 화면 명령 확인 → TaskCommand 값. `test/test_hmi_core.cpp`

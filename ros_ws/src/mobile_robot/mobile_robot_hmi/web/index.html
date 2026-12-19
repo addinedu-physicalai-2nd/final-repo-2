@@ -34,9 +34,8 @@
     html, body { overflow: auto; }
     .app { height: auto; min-height: 100vh; }
     header, .alarms { position: sticky; z-index: 5; } header { top: 0; } .alarms { top: 60px; }
-    main { grid-template-columns: minmax(0, 1fr) !important; }
-    .left, .right { grid-template-rows: none !important; }
-    .left > .card, .right > .card { min-height: 320px; }
+    main { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; overflow: auto !important; }
+    main .card { min-height: 320px; }
   }
 
   header { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px; min-height: 60px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -62,9 +61,7 @@
 
   /* 화면: 왼쪽 = 지금 하는 일 (main 관제처럼 위→아래 흐름), 오른쪽 = 위치 노선도 · 안쪽 상태 · 명령 · 로그.
      로봇에 실린 노트북에서 멀리서 읽히게: 글자 크게, 색은 상태에만 */
-  main { display: grid; grid-template-columns: minmax(0, 55fr) minmax(0, 45fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
-  .left { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
-  .right { display: grid; grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; min-height: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; position: relative; }
   .card h2 { margin: 0 0 10px; flex: none; font-size: var(--fs-small); color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
@@ -168,7 +165,22 @@
   .log .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .log .t { color: var(--faint); margin-right: 10px; font-family: var(--mono); }
   .log .cmd { color: var(--accent); } .log .bad { color: var(--alarm); font-weight: 600; } .log .good { color: var(--ok); }
-  .log .say { color: var(--ink); } .log .event, .log .state, .log .task { color: var(--muted); }
+  .log .say { color: var(--ink); } .log .task { color: var(--muted); } .log .warn { color: var(--warn); font-weight: 600; }
+  /* 상판: 사진을 단순화 (위 = 노트북 쪽, 아래 = 팔). 칸에 공구 = 채움, 빈 칸 = 점선 */
+  .deck { flex: 1; min-height: 0; width: 100%; display: block; }
+  .deck .plate { fill: var(--white); stroke: #7d8c96; stroke-width: 6; }
+  .deck .lbl { fill: var(--muted); font-size: 22px; font-weight: 600; text-anchor: middle; }
+  .deck .slot { fill: var(--white); stroke: var(--line2); stroke-width: 4; stroke-dasharray: 10 8; }
+  .deck .slot.full { fill: var(--accent-tint); stroke: var(--accent); stroke-dasharray: none; }
+  .deck .slot.unk { fill: #f1f4f5; stroke: var(--line2); stroke-dasharray: 4 6; }
+  .deck .num { fill: var(--ink); font-size: 34px; font-weight: 800; text-anchor: middle; }
+  .deck .tool { fill: var(--accent-dk); font-size: 28px; font-weight: 700; text-anchor: middle; }
+  .deck .empty { fill: var(--faint); font-size: 24px; font-weight: 600; text-anchor: middle; }
+  .deck .tray { fill: #e3f2ea; stroke: var(--ok); stroke-width: 4; }
+  .deck .tray.held { fill: var(--warn-tint); stroke: var(--warn); stroke-dasharray: 10 8; }
+  .deck .trayt { fill: var(--ok); font-size: 24px; font-weight: 700; text-anchor: middle; }
+  .deck .trayt.held { fill: var(--warn); }
+  .deck .arm { fill: #c9d1d6; } .deck .armt { fill: var(--ink); font-size: 24px; font-weight: 700; text-anchor: middle; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .step.run .dot::after { animation: none; opacity: .5; } }
 </style>
 </head>
@@ -187,22 +199,22 @@
     <button class="stop" id="stop" disabled title="지금 작업을 취소 (말로 '멈춰' 와 같음: 바퀴 잠금·팔 멈춤). 로봇의 비상정지 버튼을 대신하지 않음">멈춰<small>지금 작업 취소 · 비상정지 아님</small></button>
   </header>
   <main>
-    <section class="left">
-      <div class="card">
-        <h2>지금 하는 일 <span class="sub" id="taskid"></span></h2>
-        <div id="jobbox"></div>
-      </div>
-    </section>
-    <section class="right">
-      <div class="card">
-        <h2>위치 <span class="sub" id="where"></span></h2>
-        <svg class="plan" id="plan" preserveAspectRatio="xMidYMid meet"></svg>
-      </div>
-      <div class="card">
-        <h2>로그 <span class="sub">최신이 위</span></h2>
-        <div class="log" id="log"></div>
-      </div>
-    </section>
+    <div class="card">
+      <h2>지금 하는 일 <span class="sub" id="taskid"></span></h2>
+      <div id="jobbox"></div>
+    </div>
+    <div class="card">
+      <h2>위치 <span class="sub" id="where"></span></h2>
+      <svg class="plan" id="plan" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+    <div class="card">
+      <h2>로그 <span class="sub">최신이 위</span></h2>
+      <div class="log" id="log"></div>
+    </div>
+    <div class="card">
+      <h2>상판 <span class="sub" id="decknote"></span></h2>
+      <svg class="deck" id="deck" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
   </main>
 </div>
 <script>
@@ -248,7 +260,7 @@ function drawJob() {
   const res = t.state === 2 ? ['ok', '성공'] : (t.state === 3 || t.state === 5) ? ['bad', t.word] : t.state === 4 ? ['bad', '취소됨'] : ['run', t.word || '받음'];
   const head = `<div class="job"><span class="title">${esc(t.title || t.stage || '작업')}</span>` +
     (t.from ? `<span class="tag">${t.from}에서</span>` : '') + `<span class="res ${res[0]}">${esc(res[1])}</span></div>` +
-    `<div class="jmsg">${esc(t.message || S.module.message || '')}</div>`;
+    `<div class="jmsg">${esc((/^[A-Z_]+$/.test(t.message || '') ? '' : t.message) || S.module.message || '')}</div>`;
   const rows = (t.flow || []).map((f, i) => {
     const cls = f.status === 2 ? 'done' : f.status === 1 ? 'run' : f.status === 3 ? 'bad' : '';
     const mark = f.status === 2 ? '✓' : f.status === 3 ? '!' : (i + 1);
@@ -343,6 +355,29 @@ function drawPlan() {
   $('where').textContent = !pose ? '위치 없음 (amcl)' : going ? `${t.title} 중` + (here ? ' · ' + GROUP_WORD[here] : '') : inCell ? '오픈암 도킹 자리' : here ? GROUP_WORD[here] : '';
 }
 
+// ---------- 상판 (위에서 본 모습, 12-19 사진을 단순화) ----------
+function drawDeck() {
+  const d = S.deck || {slots: [null, null], known: false, tray: 'on', tray_word: '있음'};
+  const slot = (x, n, v) => {
+    const unk = v === null || v === undefined, full = !unk && v !== '';
+    const word = unk ? '모름' : full ? (TOOL_WORD[v] || v) : '비어 있음';
+    return `<rect class="slot${full ? ' full' : unk ? ' unk' : ''}" x="${x}" y="120" width="120" height="130" rx="14"/>` +
+      `<text class="num" x="${x + 60}" y="172">${n}</text><text class="${full ? 'tool' : 'empty'}" x="${x + 60}" y="222">${esc(word)}</text>`;
+  };
+  const held = d.tray === 'held';
+  let h = `<rect class="plate" x="120" y="20" width="400" height="360" rx="16"/>` +
+    `<text class="lbl" x="320" y="62">앞 (노트북)</text>` +
+    `<rect class="tray${held ? ' held' : ''}" x="140" y="125" width="100" height="120" rx="10"/>` +
+    `<text class="trayt${held ? ' held' : ''}" x="190" y="192">트레이</text>` +
+    `<text class="lbl" x="60" y="166">받침</text>` + (held ? `<text class="trayt held" x="60" y="198">팔이</text><text class="trayt held" x="60" y="228">들고 있음</text>` :
+      `<text class="trayt" x="60" y="198">${esc(d.tray_word)}</text>`) +
+    slot(254, 1, d.slots[0]) + slot(386, 2, d.slots[1]) +
+    `<rect class="arm" x="270" y="285" width="100" height="85" rx="10"/><text class="armt" x="320" y="336">팔</text>` +
+    `<text class="lbl" x="580" y="178">바깥</text><text class="lbl" x="580" y="208">(오픈암 쪽)</text>`;
+  $('deck').innerHTML = h;
+  $('decknote').textContent = d.known ? '칸 = 메인 장부' : '칸 = 모름 (메인 연결 안 됨)';
+}
+
 // ---------- 상태 ----------
 function render() {
   if (!S) return;
@@ -353,6 +388,7 @@ function render() {
   pill('p-pose', S.pills.pose, 'TF map → base_footprint (amcl)');
   drawJob();
   drawPlan();
+  drawDeck();
   $('stop').disabled = !S.can.cancel;
   const lg = $('log'); lg.innerHTML = '';
   S.log.slice(0, 30).forEach(l => {

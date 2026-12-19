@@ -52,8 +52,11 @@ public:
   void on_mission_state(const std::string & s) {mission_ = s;}
   void on_arm_state(const std::string & s) {arm_ = s;}
   void on_follow_state(const std::string & s) {follow_ = s;}
-  void on_robot_event(const std::string & s, double now) {log(now, "event", s);}
+  // /robot/event (JSON {"icon","text","src"}): 경고·오류만 로그에 (나머지 진행은 '지금 하는 일' 단계로 보임, 12-19 로그 간결)
+  void on_robot_event(const std::string & s, double now);
   void on_say(const std::string & s, double now) {log(now, "say", s);}
+  // 상판: 칸에 실린 공구는 main_service 장부 (GET <main>/api/state 의 slots, 12-19 '원래 로직대로') — ok=false 면 메인 연결 안 됨
+  void set_main_slots(bool ok, const std::vector<std::string> & slots, double now);
   void on_pose(double x, double y, double yaw, double now);
   void set_dock_state(const std::string & text) {dock_ = text;}
   void set_go_area_ready(bool r) {go_area_ready_ = r;}
@@ -103,6 +106,10 @@ private:
   std::optional<double> px_, py_, pyaw_;
   double pose_t_ = -1e9;
   std::deque<Line> lines_;
+  // 상판
+  bool main_ok_ = false;
+  std::vector<std::string> main_slots_;
+  double main_t_ = -1e9;
 };
 
 }  // namespace mobile_robot_hmi
