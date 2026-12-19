@@ -15,7 +15,7 @@ OMX 가 트레이에서 공구를 **ACT 정책으로 잡아 듦** → (메인이
 | 오픈암 트레이(=**3번 칸**) 위로 가는 경로 | 3점 (home · 최고점 · 트레이 위 p3) | `mobile_robot_arm/config/tray_seq.json` 의 `pick_slot3` |
 | 트레이에서 망치 잡기 (ACT) | **실기 3/3** | Hub `leeswallow/act_grasp_slot3` (에피소드 150~164, 6만 스텝) |
 | 트레이에서 도끼 잡기 | **실기 3/3** | Hub `leeswallow/act_grasp_slot3_axe` = **망치 정책과 같은 가중치** (도끼가 망치 정책으로 잡혀 재사용, 모델 카드에 명시) |
-| 트레이에서 드라이버 잡기 | 학습 중 (12-19) | 에피소드 165~179 → `leeswallow/act_grasp_slot3_driver` 로 올릴 예정 |
+| 트레이에서 드라이버 잡기 | 학습 끝 · Hub 올림 (12-19 16:00), 실기 확인 전 | 에피소드 165~179 따로 학습 60k → `leeswallow/act_grasp_slot3_driver` (노트북 `~/il_models/act_grasp_slot3_driver/060000`) |
 | 쥔 뒤 **최고점(경로 2번 점)에서 들고 기다리기** | 실기 확인 (12-19) | `il_run_ros.py --hold-high` — 오픈암이 트레이를 빼는 동안 공구가 안 걸리게 |
 | 1번 칸 → 2번 칸 옮기기 (`move`) | 실기 2/2 (12-18) | `mobile_robot_mission` move, link `move_to_aux` |
 | **트레이에서 받아 1번 칸에 넣기 (`take`, 신호 포함)** | **실기 1/1 (12-19)**, 팔 속도 `arm_speed:=1.0` | link `take_from_tray` → mission `TakeMission` |
@@ -54,7 +54,7 @@ OMX 가 트레이에서 공구를 **ACT 정책으로 잡아 듦** → (메인이
 1. ~~p4~~ → 필요 없음 (12-19: 정책 노드·녹화·시험 모두 3점 경로 지원, 깊이 자르기만 꺼짐).
 2. ~~임무 `take`·link `take_from_tray`~~ → 12-19 **실기 확인** (13:00, 망치: 잡기 ok → 최고점 WAIT_CLEAR → confirm → 1번 칸 넣기 → home, 46초). 메인(link `TaskCommand`) 으로 보내는 시험은 합칠 때.
 3. ~~정책 노드에 3번 칸 모델~~ → 12-19 완료 (`--slot3-hammer/axe/driver`). 남은 것: 미션·link 가 3번 칸을 부를 때 `robot policy_slots:=1,2,3`.
-   드라이버 학습이 끝나면: 서버 → 노트북 rsync → `il_hub.py model ~/il_models/act_grasp_slot3_driver/060000 leeswallow/act_grasp_slot3_driver` → `--slot3-driver` 에 넣기만 하면 됨.
+   드라이버: 12-19 16:00 학습 끝 → 노트북으로 가져와 Hub 에 올림. `mobile_up`·`arm_policy` 는 `~/il_models/act_grasp_slot3_driver/060000` 이 있으면 `--slot3-driver` 를 자동으로 넣음 (켤 때 '3번 칸 드라이버 모델 읽는 중').
 4. 오늘 로그·결정은 `docs/ENGINEERING_LOG.md` 에 아직 안 적음 (12-18 door 좌표 D173, 조립대 카메라 12° 틀어짐·다시 가르치기 min_mid, 3점 경로 등).
 
 ## 6. 바뀐 파일 (12-18 ~ 19, 모두 옵션·기본값은 예전과 같음)
