@@ -58,7 +58,21 @@ p.add_argument('--end-tol-deg', type=float, default=15.0, help='놓은 뒤 시�
 p.add_argument('--still-s', type=float, default=1.0)
 p.add_argument('--still-deg', type=float, default=2.0)
 p.add_argument('--keep-fwd', action='store_true')
+# ---- 시나리오 2 전체: AMR 위 공구 집기(take ACT) → right_hang_start → 걸기(hang ACT)
+p.add_argument('--take', action='store_true', help='집기 ACT 부터 (act_take_<tool>)')
+p.add_argument('--take-model', default='')
+p.add_argument('--take-ckpt', default='last')
+p.add_argument('--take-start', default='right_take_start', help='없으면 --end(right_standby) 에서 시작')
+p.add_argument('--take-end', default='right_take_end', help='_<tool> 붙은 자세가 있으면 끝 판정에 씀 (없으면 잡고 멈춤)')
+p.add_argument('--via', default='right_take_via', help='집은 뒤 hang 준비 자세 가기 전 거칠 자세 (_<tool> 우선, 없으면 바로)')
+p.add_argument('--take-timeout', type=float, default=40.0)
+p.add_argument('--grip-max', type=float, default=0.02, help='이보다 작으면 그리퍼 닫힘(잡음)')
+p.add_argument('--grip-hold', type=float, default=1.0)
+p.add_argument('--squeeze', type=float, default=0.004, help='집은 뒤 붙잡을 때 실측보다 이만큼 더 닫아서 힘 유지')
 p.add_argument('--keep-profile', action='store_true')
+p.add_argument('--auto', action='store_true', help='main 명령 hang_tool: 묻는 것 없이 한 번 (고리 상황 0, take 실패면 걸기 안 함), 성공이면 exit 0')
+p.add_argument('--take-profile', default='right', help='take 단계 LeRobot 프로필 (lerobot_profiles/<이름>.yaml, top=ABKO). 없으면 안 바꿈')
+p.add_argument('--hang-profile', default='right_hang', help='hang 단계 LeRobot 프로필 (top=HCAM). 없으면 안 바꿈')
 a = p.parse_args()
 
 WS = os.path.expanduser(a.ws)
@@ -312,6 +326,82 @@ def run_once(n, pol, refs):
     return ok, msg, time.time() - t_start
 
 
+def run_take(n, pol, start_q, end_q):
+    """집기 ACT 실행 → 잡고(그리퍼 닫힘 유지) 끝 자세 근처 or 멀어진 뒤 멈춤 → 일시정지."""
+    n.hold_on = False
+    pol.press()
+    if not pol.wait_state(True):
+        n.hold_here()
+        return False, 'take policy 가 실행 상태가 안 됨', 0.0
+    t_start = time.time()
+    print('  ▶ take policy 실행')
+    msg, ok, closed_since, away, last_log, hist = '', False, None, False, 0.0, []
+    try:
+        while pol.alive():
+            n.spin(0.03)
+            now = time.time()
+            el = now - t_start
+            if not pol.running:
+                msg = 'policy 가 스스로 멈춤'
+                break
+            if el > a.take_timeout:
+                msg = f'timeout {a.take_timeout:.0f}s'
+                break
+            if not all(j in n.q for j in R):
+                continue
+            qn = np.array([n.q[j] for j in R])
+            f = n.q.get(FIN, float('nan'))
+            e_start = float(np.max(np.abs(qn - start_q)))
+            e_end = float(np.max(np.abs(qn - end_q))) if end_q is not None else None
+            away = away or e_start > math.radians(a.away_deg)
+            closed = f < a.grip_max
+            closed_since = (closed_since or now) if closed else None
+            hist.append((now, qn))
+            hist = [h for h in hist if h[0] > now - a.still_s]
+            mv = float(np.max(np.ptp(np.array([h[1] for h in hist]), axis=0))) if len(hist) > 5 else 9.9
+            if now - last_log > 1.0:
+                print(f'    {el:5.1f}s  finger {f:.4f}{" (잡음)" if closed else ""}  움직임 {math.degrees(mv):.1f}°  '
+                      f'시작에서 {math.degrees(e_start):.0f}°' + (f'  끝 자세까지 {math.degrees(e_end):.0f}°' if e_end is not None else ''))
+                last_log = now
+            if el < a.min_run or not closed_since or now - closed_since < a.grip_hold:
+                continue
+            if e_end is not None and e_end < math.radians(a.end_tol_deg):
+                msg, ok = f'잡고 끝 자세 근처 ({math.degrees(e_end):.1f}°)', True
+                break
+            if e_end is None and away and mv < math.radians(a.still_deg):
+                msg, ok = f'잡고 들어 올린 뒤 멈춤 (시작에서 {math.degrees(e_start):.0f}°)', True
+                break
+        else:
+            msg = f'policy 꺼짐 (exit {pol.p.returncode})'
+    except KeyboardInterrupt:
+        msg = 'Ctrl+C 로 중단'
+    n.hold_here()
+    n.hold_f = max(0.0, n.hold_f - a.squeeze)      # 실측값 그대로면 힘이 빠짐 → 조금 더 닫아서 붙잡기
+    if pol.alive() and pol.running:
+        pol.press()
+        pol.wait_state(False)
+    return ok, msg, time.time() - t_start
+
+
+def wait_ready(n, pol, label):
+    t0 = time.time()
+    if not pol.ready:
+        print(f'  {label} policy 로딩 기다림…')
+    while not pol.ready and pol.alive() and time.time() - t0 < a.load_timeout:
+        n.spin(0.1)
+    if not pol.ready:
+        raise RuntimeError(f'{label} policy 로딩 실패 (위 [policy] 출력 확인)')
+
+
+def pose_tool(name):
+    """<name>_<tool> 이 있으면 그것, 없으면 <name>, 둘 다 없으면 (None, None)."""
+    for nm in (f'{name}_{a.tool}', name):
+        q, g = load_pose(nm)
+        if q is not None:
+            return nm, q
+    return None, None
+
+
 SITU = {'0': '둘다빔', '1': '오른쪽참', '2': '왼쪽참'}
 
 
@@ -363,12 +453,14 @@ def main():
         n.hold_here()                                   # 필터가 뜨자마자 지금 자세를 받게
         sf = subprocess.Popen(['bash', '-c', f'source "{WS}/install/setup.bash" && exec {a.sf_cmd}'],
                               cwd=WS, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-        pol = Policy(model)                             # 로딩은 뒤에서 (사이클 내내 재사용)
+        pol = None if a.take else Policy(model)        # 로딩은 뒤에서 (사이클 내내 재사용)
         time.sleep(2.0)
         n.ensure('left', 'jtc')
         n.hold_here()
         n.ensure('right', 'fwd')
-        for c in range(1, a.cycles + 1):
+        if a.take:                                      # take 모드는 단계마다 policy 를 바꿔 띄움 (카메라는 한 프로세스만)
+            take_cycles(n, model, start_name, start_q, refs, results)
+        for c in range(1, a.cycles + 1 if not a.take else 1):
             print(f'\n=== 사이클 {c}/{a.cycles} ===')
             n.grip(a.open, '열기')
             n.move(start_q, a.open, start_name)
@@ -399,12 +491,24 @@ def main():
     except KeyboardInterrupt:
         print('\n중단 → 지금 자리 붙잡음')
         n.hold_here()
+        results.append((False, 0.0))
     except RuntimeError as e:
         print(f'\n에러: {e}')
         n.hold_here()
+        results.append((False, 0.0))
     finally:
-        if pol:
-            pol.quit()
+        for pp in (pol, getattr(n, 'cur_pol', None)):
+            if pp:
+                pp.quit()
+        finish(n, sf, prev_arm, results)
+    if a.auto:
+        ok = bool(results) and all(r[0] for r in results)
+        stage('done' if ok else 'failed', 1.0 if ok else -1.0)
+        sys.exit(0 if ok else 1)
+
+
+def finish(n, sf, prev_arm, results):
+    if True:
         if not a.keep_fwd:
             try:
                 n.ensure('right', 'jtc')      # 필터 끄기 전에 JTC 로 잠금
@@ -421,6 +525,83 @@ def main():
         if a.log:
             print(f'\n기록: {os.path.expanduser(a.log)}')
         print('결과 (걸기 성공): ' + ', '.join(f'{i + 1} {"O" if r[0] else "X"} ({r[1]:.0f}s)' for i, r in enumerate(results)))
+
+
+def stage(name, p):
+    print(f'@@stage {name} {p:.2f}', flush=True)
+
+
+def ask(msg, default=''):
+    if a.auto:
+        return default
+    return input(msg)
+
+
+def use_profile(name):
+    """policy 를 띄우기 전에 그 단계 카메라 프로필로 (take=ABKO top, hang=HCAM top). 카메라는 한 프로세스만 열 수 있어 단계마다 바꿈"""
+    if name and os.path.exists(f'{WS}/lerobot_profiles/{name}.yaml'):
+        sh(f'bash "{WS}/oa_lerobot.sh" use {name} >/dev/null', check=False)
+        print(f'  LeRobot 프로필 → {name}')
+    elif name:
+        print(f'  LeRobot 프로필 {name} 없음 → 지금 설정 그대로')
+
+
+def take_cycles(n, hang_model, start_name, start_q, refs, results):
+    take_model = a.take_model or f'outputs/train/act_take_{a.tool}/checkpoints/{a.take_ckpt}/pretrained_model'
+    take_model = os.path.join(WS, os.path.expanduser(take_model))
+    if not os.path.isdir(take_model):
+        raise RuntimeError(f'take 모델 없음: {take_model}')
+    ts_name, ts_q = pose_tool(a.take_start)
+    if ts_q is None:
+        ts_name, ts_q = a.end, load_pose(a.end)[0]
+    if ts_q is None:
+        raise RuntimeError(f'take 시작 자세 없음 ({a.take_start} / {a.end})')
+    te_name, te_q = pose_tool(a.take_end)
+    via_name, via_q = pose_tool(a.via)
+    print(f'take 모델 {take_model}\ntake 시작 {ts_name}, 끝 판정 {te_name or "잡고 멈춤"}, 경유 {via_name or "없음"} → {start_name}')
+    use_profile(a.take_profile)
+    n.cur_pol = Policy(take_model)
+    for c in range(1, a.cycles + 1):
+        print(f'\n=== 사이클 {c}/{a.cycles} (take → hang) ===')
+        n.grip(a.open, '열기')
+        n.move(ts_q, a.open, ts_name)
+        situ = ask('  고리 상황? 0=둘다빔 1=오른쪽참 2=왼쪽참 (Enter=0): ').strip() or '0'
+        situ = SITU.get(situ, situ)
+        ask(f'  AMR 칸에 {a.tool} 놓고 Enter → take 실행 (실행 중 Ctrl+C = 중단) ')
+        if n.cur_pol is None:
+            use_profile(a.take_profile)
+            n.cur_pol = Policy(take_model)
+        wait_ready(n, n.cur_pol, 'take')
+        stage('take', 0.2)
+        tok, tmsg, tdur = run_take(n, n.cur_pol, ts_q, te_q)
+        print(f'  ■ take {"OK" if tok else "실패"}: {tmsg} ({tdur:.1f}s)')
+        n.cur_pol.quit()
+        n.cur_pol = None
+        hok, hmsg, hdur, rel = False, 'take 실패로 안 함', 0.0, None
+        if tok or ask('  take 실패. 그래도 걸기 할까? (y/N): ', 'n').strip().lower() == 'y':
+            stage('to_hang_start', 0.5)
+            use_profile(a.hang_profile)
+            n.cur_pol = Policy(hang_model)              # 옮기는 동안 로딩
+            f_hold = n.hold_f
+            if via_q is not None:
+                n.move(via_q, f_hold, via_name)
+            n.move(start_q, f_hold, start_name)
+            wait_ready(n, n.cur_pol, 'hang')
+            stage('hang', 0.7)
+            hok, hmsg, hdur = run_once(n, n.cur_pol, refs)
+            rel = getattr(n, 'last_release', None)
+            print(f'  ■ hang {"끝남" if hok else "실패"}: {hmsg} ({hdur:.1f}s)')
+            n.cur_pol.quit()
+            n.cur_pol = None
+        good = ask('  전체 성공? (y/n, Enter=y): ', 'y' if (tok and hok) else 'n').strip().lower() in ('', 'y', 'ㅛ')
+        note = ask('  메모 (Enter=없음): ', 'auto').strip()
+        log_row([datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), a.tool, f'take:{a.take_ckpt}/hang:{a.ckpt}', c, situ,
+                 'O' if (tok and hok) else 'X', f'{tdur + hdur:.1f}', f'{rel:.1f}' if rel is not None else '',
+                 'O' if good else 'X', note, f'take: {tmsg} ({tdur:.1f}s) / hang: {hmsg} ({hdur:.1f}s)'])
+        results.append((good, tdur + hdur))
+        if c < a.cycles:
+            use_profile(a.take_profile)
+            n.cur_pol = Policy(take_model)              # 다음 사이클 take 미리 로딩
 
 
 if __name__ == '__main__':

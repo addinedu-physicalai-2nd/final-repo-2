@@ -8,6 +8,20 @@ link_node:
     station_id: ""
     state_period_s: 1.0                  # ModuleState 주기 (main_service 는 5 s 넘게 안 오면 실패 처리)
 
+task_runner:
+  ros__parameters:
+    script_dir: ~/dev_ws/edu_openarm     # scenario1_run.py · tray_grasp_demo.py · hang_demo.py · oa_lerobot.sh 있는 곳
+    python: /usr/bin/python3             # 시스템 파이썬 (venv 아님, ROS 환경은 launch 에서 물려받음)
+    log_dir: ~/openarm_logs/tasks        # 작업마다 스크립트 출력 저장
+    cancel_wait_s: 20.0                  # 취소(SIGINT) 뒤 이만큼 안 끝나면 SIGTERM
+    tool_models: ["driver:screwdriver", "drill:power_drill"]
+    pick_tools: [hammer, axe, driver]    # pick_tool 받는 공구 (act_pick_<모델> 있는 것)
+    hang_tools: [hammer]                 # hang_tool 받는 공구 (act_take_<모델> + act_hang_<모델> 있는 것)
+    pick_profile: left                   # pick_tool 전에 oa_lerobot.sh left
+    pick_tool_args: ""                   # 예 "--policy-timeout 25"
+    tray_home_args: ""
+    hang_tool_args: ""                   # 예 "--ckpt last --take-ckpt last"
+
 mission_node:
   ros__parameters:
     parallel: true                       # 겹치기: 2·3단계 양팔 동시, 5단계 오른팔 출발 뒤 왼팔 복귀

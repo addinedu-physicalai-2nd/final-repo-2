@@ -1,16 +1,24 @@
 <!-- 오픈암 모듈 상위 노드 (도메인 51). 장치(bringup·JTC·MoveIt·safety_filter)는 따로:
        ros2 launch openarm_robot_bringup devices.launch.py
-     장치 launch 를 끄면 팔 토크가 풀림 → 이 launch 만 껐다 켜기 -->
+     장치 launch 를 끄면 팔 토크가 풀림 → 이 launch 만 껐다 켜기
+     main_service 명령 (pick_tool / tray_home / hang_tool): link_node → task_runner → 데모 스크립트 (edu_openarm)
+     link_node 는 5090 domain_bridge 와 만나야 해서 discovery 를 SUBNET 으로 (교안 bashrc 의 LOCALHOST 는 같은 PC 만 찾음) -->
 <launch>
   <arg name="params" default="$(find-pkg-share openarm_robot_bringup)/config/openarm_robot.yaml"/>
   <arg name="domain" default="51"/>
   <arg name="perception" default="false" description="외부 top 캠 노드 (아직 영상만 내보냄)"/>
+  <arg name="mission" default="false" description="예전 C++ mission_node (load_tool). main 명령은 이제 task_runner 가 받음"/>
+  <arg name="discovery" default="SUBNET" description="link_node 의 ROS_AUTOMATIC_DISCOVERY_RANGE (5090 과 다른 PC 라 SUBNET)"/>
   <set_env name="ROS_DOMAIN_ID" value="$(var domain)"/>
 
   <node pkg="openarm_robot_link" exec="link_node" name="link_node" output="screen">
     <param from="$(var params)"/>
+    <env name="ROS_AUTOMATIC_DISCOVERY_RANGE" value="$(var discovery)"/>
   </node>
-  <node pkg="openarm_robot_mission" exec="mission_node" name="mission_node" output="screen">
+  <node pkg="openarm_robot_tools" exec="task_runner" name="task_runner" output="screen">
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="openarm_robot_mission" exec="mission_node" name="mission_node" output="screen" if="$(var mission)">
     <param from="$(var params)"/>
   </node>
   <node pkg="openarm_robot_arm" exec="arm_node" name="arm_node" output="screen">

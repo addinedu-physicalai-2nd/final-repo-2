@@ -4,6 +4,7 @@
 #
 #   oa_lr                          지금 설정 (팔, 카메라, 장치가 있는지)
 #   oa_lr left | right             그 팔 프로필로 전환 (src 와 install/share 둘 다 씀 → 빌드 필요 없음)
+#   oa_lr use right_hang           이름으로 아무 프로필이나 (lerobot_profiles/<이름>.yaml)
 #   oa_lr set right wrist <장치>    프로필의 카메라 장치 바꾸기 (예: /dev/video4 또는 /dev/v4l/by-path/...)
 #   oa_lr set right -wrist         프로필에서 그 카메라 빼기
 #   oa_lr cams                     연결된 카메라 목록 (by-path 는 USB 포트 기준이라 다시 꽂아도 같은 이름)
@@ -72,6 +73,16 @@ EOF
     cp "$PROF/$1.yaml" "$SRC"
     [[ -n $s && ! $s -ef $SRC ]] && cp "$PROF/$1.yaml" "$s"
     echo "LeRobot 설정 → $1"
+    show "$SRC"
+    ;;
+  use)
+    # 아무 프로필이나 (예: right_hang = 걸기용 top HCAM). hang_demo 가 단계마다 부름
+    init
+    [[ -f $PROF/${2:-}.yaml ]] || { echo "$PROF/${2:-}.yaml 없음"; exit 1; }
+    s=$(share)
+    cp "$PROF/$2.yaml" "$SRC"
+    [[ -n $s && ! $s -ef $SRC ]] && cp "$PROF/$2.yaml" "$s"
+    echo "LeRobot 설정 → 프로필 $2"
     show "$SRC"
     ;;
   set)

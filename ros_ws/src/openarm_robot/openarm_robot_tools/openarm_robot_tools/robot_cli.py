@@ -1,7 +1,8 @@
 """main_service 없이 오픈암 모듈 시험: TaskCommand 를 보내고 TaskEvent 를 출력.
 
-  ros2 run openarm_robot_tools robot_cli load hammer          # load_tool
-  ros2 run openarm_robot_tools robot_cli load power_drill --slot 1
+  ros2 run openarm_robot_tools robot_cli pick hammer          # pick_tool  (집어서 트레이 → 카트 자세 대기)
+  ros2 run openarm_robot_tools robot_cli tray_home            # tray_home  (트레이 거치대에 놓고 standby)
+  ros2 run openarm_robot_tools robot_cli hang hammer --slot 2 # hang_tool  (보조슬롯 공구 집어 걸기)
   ros2 run openarm_robot_tools robot_cli cancel <task_id>
   ros2 run openarm_robot_tools robot_cli watch                 # 이벤트·상태만 보기
 같은 ROS_DOMAIN_ID(51) 에서 실행.
@@ -20,7 +21,7 @@ ST = {v: k for k, v in vars(ModuleState).items() if k.isupper() and isinstance(v
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['load', 'cancel', 'watch'])
+    ap.add_argument('cmd', choices=['pick', 'tray_home', 'hang', 'load', 'cancel', 'watch'])
     ap.add_argument('arg', nargs='?', default='')
     ap.add_argument('--slot', type=int, default=-1)
     ap.add_argument('--module', default='openarm')
@@ -46,8 +47,13 @@ def main():
                           QoSProfile(depth=1, reliability=rel, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     if a.cmd != 'watch':
         c = TaskCommand(task_id=task_id, job_id='CLI', module_id=a.module, slot=a.slot)
-        if a.cmd == 'load':
-            c.type, c.tool = 'load_tool', a.arg
+        if a.cmd in ('pick', 'load'):
+            c.type, c.tool = 'pick_tool', a.arg
+        elif a.cmd == 'tray_home':
+            c.type = 'tray_home'
+        elif a.cmd == 'hang':
+            c.type, c.tool = 'hang_tool', a.arg
+            c.slot = a.slot if a.slot > 0 else 2
         else:
             c.type, c.target_task_id = 'cancel', a.arg
         t0 = time.time()

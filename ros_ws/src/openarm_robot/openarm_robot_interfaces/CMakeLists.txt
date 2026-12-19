@@ -9,6 +9,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "action/LoadTool.action"
   "action/PolicyRun.action"
   "action/ArmMove.action"
+  "action/RunTask.action"
   DEPENDENCIES action_msgs
 )
 

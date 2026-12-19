@@ -1,6 +1,7 @@
 // ① 입구층: main_service ↔ 오픈암 모듈 (도메인 51, 밖으로는 factory_interfaces 만)
 //
-//  /openarm/task/command (TaskCommand) → type load_tool 이면 mission_node 의 LoadTool action 으로
+//  /openarm/task/command (TaskCommand) → type pick_tool / tray_home / hang_tool 이면 task_runner 의 RunTask action 으로
+//     (main_service job_manager 의 오픈암 명령. 예전 이름 load_tool 은 pick_tool 로 받음)
 //  /openarm/task/event   (TaskEvent)   ← ACCEPTED → RUNNING(stage 바뀔 때) → SUCCEEDED/FAILED/CANCELED
 //  /openarm/state        (ModuleState) ← state_period_s 마다 + 바뀔 때
 // 규칙 (factory_interfaces/README.md): 모르는 type → REJECTED, 같은 task_id 는 한 번만,
@@ -14,7 +15,7 @@
 #include "factory_interfaces/msg/module_state.hpp"
 #include "factory_interfaces/msg/task_command.hpp"
 #include "factory_interfaces/msg/task_event.hpp"
-#include "openarm_robot_interfaces/action/load_tool.hpp"
+#include "openarm_robot_interfaces/action/run_task.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 
@@ -22,8 +23,15 @@ using namespace std::chrono_literals;
 using factory_interfaces::msg::ModuleState;
 using factory_interfaces::msg::TaskCommand;
 using factory_interfaces::msg::TaskEvent;
-using LoadTool = openarm_robot_interfaces::action::LoadTool;
-using LoadH = rclcpp_action::ClientGoalHandle<LoadTool>;
+using RunTask = openarm_robot_interfaces::action::RunTask;
+using RunH = rclcpp_action::ClientGoalHandle<RunTask>;
+
+namespace
+{
+// 받는 type 과 사람이 읽는 이름 (ModuleState.message)
+const std::map<std::string, std::string> kTypes = {
+  {"pick_tool", "집어서 트레이로"}, {"tray_home", "트레이 받침대로"}, {"hang_tool", "보조슬롯에서 집어 걸기"}};
+}  // namespace
 
 class LinkNode : public rclcpp::Node
 {
@@ -41,10 +49,11 @@ public:
       [this](TaskCommand::ConstSharedPtr c) {on_cmd(*c);});
     ev_pub_ = create_publisher<TaskEvent>(ns + "/task/event", rclcpp::QoS(50).reliable());
     st_pub_ = create_publisher<ModuleState>(ns + "/state", rclcpp::QoS(1).reliable().transient_local());
-    ac_ = rclcpp_action::create_client<LoadTool>(this, "mission_node/load_tool");
+    action_ = declare_parameter("action", std::string("task_runner/run"));
+    ac_ = rclcpp_action::create_client<RunTask>(this, action_);
 
     state_timer_ = create_wall_timer(std::chrono::duration<double>(period), [this] {pub_state();});
-    next_timer_ = create_wall_timer(1s, [this] {next();});  // mission_node 가 늦게 뜬 경우 다시 시도
+    next_timer_ = create_wall_timer(1s, [this] {next();});  // task_runner 가 늦게 뜬 경우 다시 시도
     RCLCPP_INFO(get_logger(), "%s/task/command 대기", ns.c_str());
   }
 
@@ -95,16 +104,18 @@ private:
     if (seen_.count(c.task_id)) {return;}
     seen_.insert(c.task_id);
     if (c.type == "cancel") {cancel(c); return;}
-    if (c.type != "load_tool") {
+    auto cmd = std::make_shared<TaskCommand>(c);
+    if (cmd->type == "load_tool") {cmd->type = "pick_tool";}
+    if (!kTypes.count(cmd->type)) {
       event(c.task_id, TaskEvent::REJECTED, "", -1.0f, "모르는 type: " + c.type);
       return;
     }
-    if (c.tool.empty()) {
+    if (cmd->tool.empty() && cmd->type != "tray_home") {
       event(c.task_id, TaskEvent::REJECTED, "", -1.0f, "tool 이 비었음");
       return;
     }
     event(c.task_id, TaskEvent::ACCEPTED, "queued", 0.0f);
-    queue_.push_back(std::make_shared<TaskCommand>(c));
+    queue_.push_back(cmd);
     next();
   }
 
@@ -133,30 +144,33 @@ private:
   {
     if (cur_ || queue_.empty()) {return;}
     if (!ac_->action_server_is_ready()) {
-      set_state(ModuleState::WAITING, "mission_node 없음");
+      set_state(ModuleState::WAITING, action_ + " 없음 (task_runner 확인)");
       return;
     }
     cur_ = queue_.front();
     queue_.pop_front();
     last_stage_.clear();
-    LoadTool::Goal g;
+    RunTask::Goal g;
     g.task_id = cur_->task_id;
+    g.type = cur_->type;
     g.tool = cur_->tool;
     g.slot = cur_->slot;
-    set_state(ModuleState::RUNNING, cur_->tool + " 적재");
+    set_state(ModuleState::RUNNING, (cur_->tool.empty() ? "" : cur_->tool + " ") + kTypes.at(cur_->type));
+    RCLCPP_INFO(get_logger(), "실행 %s: %s %s (칸 %d)", cur_->task_id.c_str(), cur_->type.c_str(),
+      cur_->tool.c_str(), cur_->slot);
 
-    rclcpp_action::Client<LoadTool>::SendGoalOptions o;
-    o.goal_response_callback = [this](LoadH::SharedPtr h) {
-        if (!h) {finish(TaskEvent::FAILED, "mission_node 거절"); return;}
+    rclcpp_action::Client<RunTask>::SendGoalOptions o;
+    o.goal_response_callback = [this](RunH::SharedPtr h) {
+        if (!h) {finish(TaskEvent::FAILED, "task_runner 거절"); return;}
         goal_ = h;
       };
-    o.feedback_callback = [this](LoadH::SharedPtr, const std::shared_ptr<const LoadTool::Feedback> fb) {
+    o.feedback_callback = [this](RunH::SharedPtr, const std::shared_ptr<const RunTask::Feedback> fb) {
         if (cur_ && fb->stage != last_stage_) {
           last_stage_ = fb->stage;
           event(cur_->task_id, TaskEvent::RUNNING, fb->stage, fb->progress);
         }
       };
-    o.result_callback = [this](const LoadH::WrappedResult & r) {
+    o.result_callback = [this](const RunH::WrappedResult & r) {
         uint8_t st = TaskEvent::FAILED;
         if (r.code == rclcpp_action::ResultCode::SUCCEEDED && r.result && r.result->ok) {
           st = TaskEvent::SUCCEEDED;
@@ -178,18 +192,18 @@ private:
     next();
   }
 
-  std::string module_, station_, msg_, last_stage_;
+  std::string module_, station_, action_, msg_, last_stage_;
   uint8_t state_ = ModuleState::IDLE;
   std::deque<std::shared_ptr<TaskCommand>> queue_;
   std::shared_ptr<TaskCommand> cur_;
-  LoadH::SharedPtr goal_;
+  RunH::SharedPtr goal_;
   std::map<std::string, TaskEvent> done_;
   std::set<std::string> seen_;
 
   rclcpp::Subscription<TaskCommand>::SharedPtr sub_;
   rclcpp::Publisher<TaskEvent>::SharedPtr ev_pub_;
   rclcpp::Publisher<ModuleState>::SharedPtr st_pub_;
-  rclcpp_action::Client<LoadTool>::SharedPtr ac_;
+  rclcpp_action::Client<RunTask>::SharedPtr ac_;
   rclcpp::TimerBase::SharedPtr state_timer_, next_timer_;
 };
 
