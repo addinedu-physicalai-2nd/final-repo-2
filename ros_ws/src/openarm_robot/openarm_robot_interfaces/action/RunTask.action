@@ -10,5 +10,5 @@ int32 slot -1            # 모바일 칸 (hang_tool = 2)
 bool ok
 string message           # 실패 이유 (사람이 읽는 말)
 ---
-string stage             # picking / handover / to_cart / at_cart / retreat / to_receive / placing / standby / take / hang ...
+string stage             # picking / handover / to_cart / at_cart / retreat / cleared(트레이가 OMX 쪽에서 빠짐) / to_receive / placing / standby / take / hang ...
 float32 progress         # 0~1 (-1 = 모름)
