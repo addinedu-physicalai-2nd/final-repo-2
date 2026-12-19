@@ -444,6 +444,8 @@ def main():
             sys.exit('LeRobot 오른팔 프로필 없음 → oa_lr right 후 oa_lr set right wrist <오른손목캠>')
         print(f'LeRobot 설정 {prev_arm} → right')
         sh(f'bash "{WS}/oa_lerobot.sh" right >/dev/null')
+    if not a.take:                                      # 걸기만: 처음부터 걸기 프로필 (right.yaml 은 take 용 top=ABKO 라 없으면 policy 가 못 뜸)
+        use_profile(a.hang_profile)
 
     rclpy.init()
     n = Demo()
