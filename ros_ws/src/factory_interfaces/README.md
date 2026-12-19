@@ -52,13 +52,13 @@ main_service (50) ──TaskCommand──▶ 모듈 agent (assembly 52 · openar
 | 공통 | `cancel` | `target_task_id` |
 | assembly | `assemble` | `count` (0 = 1개) |
 | assembly | `deliver` — 완성품 칸에서 꺼내 도킹한 모바일 트레이에 놓기 (SUCCEEDED = 적재 완료) | `count` (0 = 1개) |
-| mobile | `take_tool` — 도킹한 채로 오픈암 트레이에서 공구를 집어 **주슬롯(1)** 에 두기 | `tool` · `slot`(1) |
+| mobile | `take_from_tray` — 도킹한 채로 오픈암 트레이에서 공구를 집어 최고점에서 들고 기다림 (RUNNING message `WAIT_CLEAR`, ModuleState WAITING) → `confirm`(트레이 치웠음) 받으면 **주슬롯(1)** 에 넣고 SUCCEEDED | `tool` · `slot`(1) |
 | mobile | `move_to_aux` — 주슬롯 공구를 **보조슬롯(2)** 으로 옮기기 (반납 준비) | `tool` · `slot`(2) |
 | mobile | `fetch_tool` — 사람 앞에서 칸의 공구를 들어 줌 (지금 있는 명령 그대로) | `tool` · `slot` |
 | mobile | `store_tool` · `support_tray` · `confirm` · `arm_home` · `come_to_person` · `go_area` | `tool` · `slot` · `area` |
 | mobile | `go_area` 의 `area`: `assembly` (조립 셀 앞 도킹) · `openarm` (오픈암 오른쪽 도킹 = **홈**) · `workspace` — SUCCEEDED = 도착·도킹 완료 | `area` |
 | openarm | `pick_tool` — 왼팔이 공구를 집어 오른팔 트레이로 넘기고, 트레이를 오른쪽(모바일 쪽)으로 빼 두기 | `tool` |
-| openarm | `tray_home` — 트레이를 받침대 자리로 되돌리기 | — |
+| openarm | `tray_home` — 트레이를 몸 쪽으로 빼서 받침대에 놓고 standby (RUNNING stage retreat → to_receive → placing → standby) | — |
 | openarm | `hang_tool` — 오른팔이 모바일 **보조슬롯(2)** 에서 공구를 집어 타공판에 걸기 | `tool` · `slot`(2) |
 
 칸: 1 = 주슬롯 (핑키 가운데, OMX), 2 = 보조슬롯 (바깥, 오픈암이 닿음). 공구는 한 번에 하나.
@@ -68,12 +68,13 @@ main_service (50) ──TaskCommand──▶ 모듈 agent (assembly 52 · openar
 부품 N개: mobile go_area(assembly) → assembly deliver(N) → mobile come_to_person | go_area(workspace)
 공구:     (다른 공구가 실려 있으면 반납 먼저)
           openarm pick_tool(tool) ∥ mobile go_area(openarm)
-          → mobile take_tool(tool, 1)
-          → openarm tray_home ∥ mobile come_to_person → mobile fetch_tool(tool, 1)   (사람에게 들어 줌)
-          ("작업장으로 가져와" 면 마지막이 tray_home ∥ go_area(workspace) 로 끝)
+          → mobile take_from_tray(tool, 1)   ┐ 모바일이 들고 기다리면 (WAIT_CLEAR)
+            openarm tray_home              ┘ → 끝나면 mobile confirm → 모바일이 주슬롯에 넣고 SUCCEEDED
+          → mobile come_to_person → mobile fetch_tool(tool, 1)   (사람에게 들어 줌)
+          ("작업장으로 가져와" 면 마지막이 go_area(workspace) 로 끝)
 반납:     mobile go_area(openarm) → (주슬롯이면) mobile move_to_aux(tool, 2) → openarm hang_tool(tool, 2)
 ```
-새 명령 이름은 main_service 쪽 제안 (12-17, 이전 `load_tool`·`fetch_tool` 대신). 모듈 담당이 이름을 바꾸면 main_service 설정과 이 표를 같이 바꿈
+새 명령 이름은 main_service 쪽 제안 (12-17, 이전 `load_tool`·`fetch_tool` 대신). 12-19: 모바일 `take_tool` → `take_from_tray` (모바일 담당 이름), 오픈암 셋은 그대로 구현됨. 모듈 담당이 이름을 바꾸면 main_service 설정과 이 표를 같이 바꿈
 
 ## 바꿀 때 규칙
 - **필드 추가만.** 지우거나 이름·뜻을 바꾸지 않음

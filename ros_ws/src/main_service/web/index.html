@@ -310,7 +310,7 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('o
 
 /* ---------- 현장 말로 바꾸기: 내부 이름(type, 모듈 id, 구역 id)을 화면에 그대로 내지 않음 ---------- */
 const TYPE_KO = {go_area: '이동', deliver: '완성품 싣기', come_to_person: '사람에게 오기', pick_tool: '공구 집기', tray_home: '트레이 원위치',
-  hang_tool: '공구 걸기', take_tool: '트레이에서 집기', move_to_aux: '보조슬롯으로 옮기기', fetch_tool: '공구 들어 주기',
+  hang_tool: '공구 걸기', take_from_tray: '트레이에서 받기', move_to_aux: '보조슬롯으로 옮기기', fetch_tool: '공구 들어 주기',
   store_tool: '칸에 넣기', support_tray: '받쳐 주기', arm_home: '팔 제자리', confirm: '됐어', assemble: '조립', cancel: '취소'};
 const PLACE_KO = {workspace: '작업장', assembly: '조립 셀', openarm: '오픈암', person: '사람'};
 const NAME_KO = {...TOOL_KO, ...PLACE_KO, ...MOD_KO};
@@ -319,7 +319,7 @@ function koText(t) {
     .replace(/\b(mobile|assembly|openarm) (\w+)\(([^)]*)\)/g, (m, mod, ty, a) => `${MOD_KO[mod]} ${TYPE_KO[ty] || ty}${a ? ' (' + koText(a.replace(/칸 (\d)/, '$1번 칸')) + ')' : ''}`)
     .replace(/\b(workspace|assembly|openarm) 로\b/g, (m, w) => w === 'assembly' ? '조립 셀로' : PLACE_KO[w] + '으로')
     .replace(/\b(driver|hammer|axe|wrench|workspace|assembly|openarm|mobile)\b/g, w => NAME_KO[w])
-    .replace(/\b(go_area|deliver|come_to_person|pick_tool|tray_home|hang_tool|take_tool|move_to_aux|fetch_tool|store_tool|support_tray|arm_home|confirm|assemble)\b/g, w => TYPE_KO[w])
+    .replace(/\b(go_area|deliver|come_to_person|pick_tool|tray_home|hang_tool|take_from_tray|move_to_aux|fetch_tool|store_tool|support_tray|arm_home|confirm|assemble)\b/g, w => TYPE_KO[w])
     .replace(/ 이 (실려|없음)/g, '이 $1');
 }
 const koLabel = koText;

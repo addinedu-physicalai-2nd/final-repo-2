@@ -412,14 +412,15 @@ bool JobManager::build_plan(Job & j, double now)
       }
       j.plan.push_back(line("pick", docked ? "오픈암: " + j.tool + " 집어 트레이로" :
         "오픈암: " + j.tool + " 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹", both, j.tool));
-      Cmd t = tmpl("mobile", "take_tool");
+      Cmd t = tmpl("mobile", "take_from_tray");
       t.tool = j.tool;
       t.slot = 1;
-      j.plan.push_back(line("take", "모바일: 트레이에서 " + j.tool + " 집어 주슬롯", {t}, j.tool));
+      PlanStep take = line("take", "모바일: 트레이에서 " + j.tool + " 받아 들기 → 오픈암: 트레이 받침대로 → 모바일: 주슬롯에",
+        {t}, j.tool);
+      take.on_hold = {tmpl("openarm", "tray_home")};   // 모바일이 들고 기다리면 (WAIT_CLEAR) 트레이 치우기
+      j.plan.push_back(take);
       j.slot = 1;
-      std::vector<Cmd> home = {tmpl("openarm", "tray_home")};
-      home.push_back(to_dest(j));
-      j.plan.push_back(line("tray_home", "오픈암: 트레이 받침대로 ∥ " + dest_label(j), home));
+      j.plan.push_back(line(j.dest.empty() ? "come" : "go_dest", dest_label(j), {to_dest(j)}));
     } else if (!(j.dest.empty() ? mobile_at_ == kPerson : mobile_at_ == j.dest)) {
       j.plan.push_back(line(j.dest.empty() ? "come" : "go_dest", dest_label(j), {to_dest(j)}));
     }
@@ -491,10 +492,53 @@ void JobManager::send_run(Job & j, StepRun & r, double now)
   send_(r.cmd);
 }
 
+void JobManager::send_hold(Job & j, double now)
+{
+  if (j.hold_sent || j.phase >= static_cast<int>(j.plan.size())) {
+    return;
+  }
+  j.hold_sent = true;
+  const PlanStep & p = j.plan[j.phase];
+  std::vector<StepRun> add;
+  for (const Cmd & t : p.on_hold) {
+    StepRun r;
+    r.cmd = make(j, t.module_id, t.type);
+    r.cmd.tool = t.tool;
+    r.cmd.slot = t.slot;
+    r.cmd.area = t.area;
+    r.hold = true;
+    ++j.step_no;
+    add.push_back(r);
+  }
+  if (add.empty()) {
+    return;
+  }
+  log_("  " + j.id + ": 모바일이 들고 기다림 → " + step_name(add.front().cmd));
+  const size_t from = j.cur.size();
+  j.cur.insert(j.cur.end(), add.begin(), add.end());
+  for (size_t i = from; i < j.cur.size(); ++i) {
+    send_run(j, j.cur[i], now);
+  }
+}
+
+void JobManager::send_confirm(Job & j, const std::string & why)
+{
+  if (j.confirm_sent) {
+    return;
+  }
+  j.confirm_sent = true;
+  Cmd c = make(j, "mobile", "confirm");
+  side_[c.task_id] = "confirm (" + why + ")";
+  log_("  " + j.id + ": " + why + " → 모바일 confirm [" + c.task_id + "]");
+  send_(c);
+}
+
 void JobManager::advance(Job & j, double now)
 {
   j.cur.clear();
   j.stage.clear();
+  j.hold_sent = false;
+  j.confirm_sent = false;
   if (j.phase >= static_cast<int>(j.plan.size())) {
     return finish(j, JobStatus::Succeeded, "", now);
   }
@@ -600,21 +644,41 @@ void JobManager::on_event(const Event & ev, double now)
     case ACCEPTED:
       r->accepted = true;
       return;
-    case RUNNING:
-      r->accepted = true;
-      r->stage = ev.stage;
-      j.stage = ev.stage;
-      return;
+    case RUNNING: {
+        r->accepted = true;
+        r->stage = ev.stage;
+        j.stage = ev.stage;
+        const bool hold = r->hold;
+        if (!hold && ev.message == "WAIT_CLEAR") {         // 모바일: 트레이에서 받아 들고 기다림 → 트레이 치우기 (r 은 여기서 끝)
+          send_hold(j, now);
+        } else if (hold && !cfg_.take_confirm_stage.empty() && ev.stage == cfg_.take_confirm_stage) {
+          send_confirm(j, step_name(r->cmd) + " " + ev.stage);
+        }
+        return;
+      }
     case SUCCEEDED: {
         r->done = true;
         j.history.push_back(step_name(r->cmd) + " ✓");
         log_("  " + j.id + " ✓ " + step_name(r->cmd));
+        PlanStep & p = j.plan[j.phase];
+        if (r->hold) {                                     // 트레이 치움 끝 → (아직 들고 기다리면) 모바일이 주슬롯에 넣게
+          bool all = true, waiting = false;
+          for (const auto & x : j.cur) {
+            all = all && (!x.hold || x.done);
+            waiting = waiting || (!x.hold && !x.done);
+          }
+          if (all && waiting) {
+            send_confirm(j, "트레이 치움 끝");
+          }
+        } else if (!p.on_hold.empty() && !j.hold_sent) {   // 기다림 없이 끝남: 트레이는 그래도 치움
+          send_hold(j, now);
+          return;
+        }
         for (const auto & x : j.cur) {
           if (!x.done) {
             return;                                        // 같은 줄의 다른 명령을 기다림
           }
         }
-        PlanStep & p = j.plan[j.phase];
         p.status = 2;
         step_done(j, p);
         ++j.phase;
@@ -664,6 +728,18 @@ void JobManager::on_module_state(const std::string & module, int state, const st
   v.task_id = task_id;
   v.message = message;
   v.seen = now;
+  if (state != 2 || cur_.empty()) {                      // WAITING 만: 트레이 받기에서 들고 기다림 (RUNNING 이벤트를 놓쳐도)
+    return;
+  }
+  Job & j = jobs_.at(cur_);
+  if (j.hold_sent || j.phase >= static_cast<int>(j.plan.size()) || j.plan[j.phase].on_hold.empty()) {
+    return;
+  }
+  for (const auto & r : j.cur) {
+    if (!r.hold && !r.done && r.cmd.module_id == module && r.cmd.task_id == task_id) {
+      return send_hold(j, now);
+    }
+  }
 }
 
 bool JobManager::module_paused(const std::string & module) const
@@ -782,7 +858,9 @@ std::string JobManager::to_json() const
     for (size_t i = 0; i < j.plan.size(); ++i) {
       const PlanStep & p = j.plan[i];
       std::string mods;
-      for (const auto & c : p.cmds) {
+      std::vector<Cmd> all = p.cmds;
+      all.insert(all.end(), p.on_hold.begin(), p.on_hold.end());
+      for (const auto & c : all) {
         if (mods.find(c.module_id) == std::string::npos) {
           mods += (mods.empty() ? "" : ",") + c.module_id;
         }

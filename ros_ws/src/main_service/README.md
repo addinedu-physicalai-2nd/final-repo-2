@@ -27,9 +27,9 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 | 부품 세 개 작업장으로 갖다줘 | `fetch_product` (count, area=workspace) | … → mobile `go_area(workspace)` |
 | 망치 가져와 | `fetch` (tool) | ① 다른 공구가 실려 있으면 먼저 **반납** (아래) |
 | | | ② openarm `pick_tool(tool)` ∥ mobile `go_area(openarm)` (이미 도킹돼 있으면 pick 만) |
-| | | ③ mobile `take_tool(tool, slot=1)` — 트레이에서 집어 주슬롯 |
-| | | ④ openarm `tray_home` ∥ mobile `come_to_person` → ⑤ mobile `fetch_tool(tool, 1)` (사람 앞에서 주슬롯 공구를 들어 줌, 끝나면 칸 비움) |
-| 망치 작업장으로 가져와 | `fetch` (tool, area=workspace) | ①~③ 같음 → ④ openarm `tray_home` ∥ mobile `go_area(workspace)` 로 끝 (그다음 "이리 와" = 사람에게 오기만) |
+| | | ③ mobile `take_from_tray(tool, slot=1)` — 트레이에서 집어 들고 기다림 → (WAIT_CLEAR) openarm `tray_home` → 끝나면 mobile `confirm` → 주슬롯에 넣음 |
+| | | ④ mobile `come_to_person` → ⑤ mobile `fetch_tool(tool, 1)` (사람 앞에서 주슬롯 공구를 들어 줌, 끝나면 칸 비움) |
+| 망치 작업장으로 가져와 | `fetch` (tool, area=workspace) | ①~③ 같음 → ④ mobile `go_area(workspace)` 로 끝 (그다음 "이리 와" = 사람에게 오기만) |
 | | | 이미 그 공구가 실려 있으면 오픈암 안 거침: `come_to_person`(이미 사람 앞이면 생략) → `fetch_tool`, 구역을 말했으면 `go_area` 만 |
 | 도끼 반납해 | `return` (tool, 없으면 실린 것) | mobile `go_area(openarm)` (이미 거기면 생략) → 주슬롯이면 mobile `move_to_aux(tool, slot=2)` → openarm `hang_tool(tool, slot=2)` |
 | 지금 모바일에 뭐 실려 있어 | `ask_load` | **바로** 장부로 대답 → `/robot/say` (브리지 50→53) → 모바일 `tts_node` 스피커 ("가운데 칸에 도끼가 실려 있어요") |
@@ -38,15 +38,18 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 | 됐어 | `done` | mobile `confirm` **바로** (큐 안 거침) |
 | 멈춰 | `stop` | 지금 줄의 안 끝난 명령마다 `cancel` + 기다리는 작업 모두 취소 |
 
+- 트레이 받기 (③): 모바일이 RUNNING(message `WAIT_CLEAR`) 이나 ModuleState WAITING(그 task_id) 을 알리면 같은 줄에 openarm `tray_home` 을 더함.
+  `tray_home` SUCCEEDED (또는 `take_confirm_stage` 로 정한 stage, 예 `placing`) 에 mobile `confirm` 한 번. 모바일이 넣고 SUCCEEDED 해야 다음 줄.
+  모바일이 기다림 없이 끝나면 `tray_home` 만 보내고 confirm 은 안 보냄. `tray_home` 이 실패하면 모바일 받기에 cancel (공구 든 채 멈춤 → 사람이 정리)
 - 실패: 한 줄 안에서 하나라도 `FAILED`·`REJECTED`·`CANCELED` 면 같은 줄의 나머지에 `cancel` → 작업 실패 → 다음 작업
 - `ACCEPTED` 가 `resend_s` 안에 안 오면 그 명령만 **같은 task_id** 로 다시 보냄, `resend_max` 넘으면 "응답 없음" 실패 (응답 없는 모듈에는 cancel 안 보냄)
 - ACCEPTED 뒤 시간 제한 `step_timeout` (type 별 초, 0 = 없음) · 모듈 침묵 `module_silence_s` · ERROR 바로 실패 · PAUSED 동안은 시간 안 셈
 - **장부**: 시작값 `mobile_slots_init` → `/mobile/slots` 가 오면 그 값. 그 전에는 성공한 명령으로 맞춤:
-  `take_tool` 1=공구 · `move_to_aux` 1=빈칸 2=공구 · `hang_tool` 2=빈칸 · `fetch_tool` 그 칸=빈칸 · `store_tool` 그 칸=공구. 모바일 위치(`mobile_at`)는 `go_area` 성공 때 그 구역, `come_to_person` 뒤 `person`
+  `take_from_tray` 1=공구 · `move_to_aux` 1=빈칸 2=공구 · `hang_tool` 2=빈칸 · `fetch_tool` 그 칸=빈칸 · `store_tool` 그 칸=공구. 모바일 위치(`mobile_at`)는 `go_area` 성공 때 그 구역, `come_to_person` 뒤 `person`
 - 실린 공구를 모르면(`"?"`) 반납할 수 없어 공구 작업은 실패
 - job_id: `D` 부품 · `TB` 공구 가져오기 · `TR` 반납 · `TS` 넣기 · `A` 조립 · `H` 받쳐 주기 · `C` 이리 와 · `R` 복귀 · `G` 장소 이동. **DB 가 켜져 있으면 마지막 번호에서 이어감**
-- task_id: 명령마다 `c<켠 시각>-<번호>`. 예: "망치 가져와"(도끼 실림) = TB1 → go_area · move_to_aux · hang_tool · pick_tool∥(생략) · take_tool · tray_home∥go_area
-- 명령 이름(`pick_tool` `tray_home` `hang_tool` `take_tool` `move_to_aux`)은 main 쪽 제안 (12-17). 모듈 담당이 바꾸면 `config/main_service.yaml` 과 `factory_interfaces/README.md` 를 같이 바꿈
+- task_id: 명령마다 `c<켠 시각>-<번호>`. 예: "망치 가져와"(도끼 실림) = TB1 → go_area · move_to_aux · hang_tool · pick_tool∥(생략) · take_from_tray(+tray_home·confirm) · go_area
+- 명령 이름(`pick_tool` `tray_home` `hang_tool` `move_to_aux`)은 main 쪽 제안 (12-17), 모바일 받기는 `take_from_tray` (12-19 모바일 담당 이름). 모듈 담당이 바꾸면 `config/main_service.yaml` 과 `factory_interfaces/README.md` 를 같이 바꿈
 
 ## 구조 (클래스)
 ```
@@ -120,4 +123,4 @@ QoS 는 보내는 쪽에 자동으로 맞춤. 처음 한 번 설치: `sudo apt i
 - 모듈 쪽은 자기 도메인(52·53)에서 그대로 켜면 됨. 브리지는 5090 에서만 돈다
 
 ## 아직 없는 것
-- 모듈 쪽 새 명령: 오픈암 `pick_tool` · `tray_home` · `hang_tool`, 모바일 `take_tool` · `move_to_aux` (지금은 fake 로만 시험)
+- 모듈 쪽 새 명령은 12-19 에 구현됨 (오픈암 `pick_tool` · `tray_home` · `hang_tool` = task_runner, 모바일 `take_from_tray` · `move_to_aux`). main 과 함께 실기 시험은 아직

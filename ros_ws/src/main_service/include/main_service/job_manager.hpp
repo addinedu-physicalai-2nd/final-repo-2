@@ -13,8 +13,9 @@
 //      다른 공구 X 가 실려 있으면 먼저 반납: mobile go_area(openarm) → [X 가 주슬롯이면] mobile move_to_aux(X)
 //                                         → openarm hang_tool(X, 칸 2)
 //      openarm pick_tool(Y) ∥ mobile go_area(openarm)   (왼팔 → 오른팔 트레이 → 트레이를 오른쪽으로 빼고 대기)
-//      → mobile take_tool(Y, 칸 1)                      (OMX 가 트레이에서 집어 주슬롯)
-//      → openarm tray_home ∥ mobile come_to_person       (구역을 말했으면 go_area(그 구역) 으로 끝)
+//      → mobile take_from_tray(Y, 칸 1)                 (OMX 가 트레이에서 집어 최고점에서 들고 기다림 = WAIT_CLEAR)
+//          └ 모바일이 들고 기다리면 openarm tray_home → 끝나면 mobile confirm (트레이 치웠음) → OMX 가 주슬롯에 넣음
+//      → mobile come_to_person                          (구역을 말했으면 go_area(그 구역) 으로 끝)
 //      → mobile fetch_tool(Y, 칸 1)                     (사람 앞에서 OMX 가 주슬롯 공구를 들어 줌)
 //   return  (반납 X):   위 반납 부분만. 끝나면 모바일은 오픈암 앞(홈)에 있음
 //   simple  (한 단계): store_tool · support_tray · arm_home · come_to_person · go_area · (조립) assemble
@@ -68,12 +69,14 @@ struct JobConfig
   int max_count = 10;
   int n_slots = 2;                          // 모바일 공구 칸 수: 1 = 주슬롯, 2 = 보조슬롯 (MobileSlotState 를 받기 전 기본)
   std::vector<std::string> slots_init;      // 켤 때 모바일 칸 (예: {"driver", ""}). 비면 n_slots 개 빈 칸
+  // 트레이 받기: 오픈암 tray_home 이 이 stage 를 알리면 모바일에 confirm (트레이가 OMX 길에서 비켜난 때). "" = tray_home 이 끝난 뒤
+  std::string take_confirm_stage = "";
 
   // 단계 시간 제한 (ACCEPTED 뒤). 모듈이 받고 나서 죽거나 끝없이 시도하면 큐 전체가 막히는 걸 막음
   std::map<std::string, double> step_timeout_s = {   // type → 초. 0 = 제한 없음 (사람이 끝내는 일)
     {"go_area", 180.0}, {"come_to_person", 120.0}, {"store_tool", 120.0}, {"arm_home", 60.0},
     {"deliver", 180.0}, {"assemble", 0.0}, {"support_tray", 0.0},
-    {"pick_tool", 180.0}, {"tray_home", 60.0}, {"hang_tool", 180.0}, {"take_tool", 120.0}, {"move_to_aux", 90.0},
+    {"pick_tool", 180.0}, {"tray_home", 120.0}, {"hang_tool", 180.0}, {"take_from_tray", 300.0}, {"move_to_aux", 90.0},
     {"fetch_tool", 120.0}};
   double default_step_timeout_s = 120.0;    // 표에 없는 type
   double module_silence_s = 5.0;            // 지금 단계 모듈의 ModuleState 가 이만큼 안 오면 실패 (꺼짐·끊김). 0 = 안 봄
@@ -99,6 +102,7 @@ struct StepRun
   int tries = 0;
   double last_sent = 0.0;
   double started = 0.0;                     // 처음 보낸 시각 (모듈이 PAUSED 인 동안은 뒤로 밀림)
+  bool hold = false;                        // 줄의 on_hold 명령 (모바일이 들고 기다릴 때 보낸 것)
   std::string stage;
 };
 
@@ -108,6 +112,7 @@ struct PlanStep
   std::string key;                          // go_assembly deliver go_dest come go_openarm move_aux hang pick take tray_home simple
   std::string label;                        // 화면용 "오픈암: 망치 집어 트레이로"
   std::vector<Cmd> cmds;
+  std::vector<Cmd> on_hold;                 // 이 줄의 모바일 명령이 '들고 기다림'(WAIT_CLEAR)을 알리면 보낼 명령. 다 끝나면 모바일에 confirm
   std::string tool;                         // 이 줄이 다루는 공구 (반납 X / 가져오기 Y)
   int status = 0;                           // 0 대기 1 진행 2 끝 3 실패 4 취소
 };
@@ -125,6 +130,8 @@ struct Job
   std::string dest;                         // 가져간 뒤 갈 곳. "" = 말한 사람에게 (come_to_person), "workspace" = 작업장 (go_area)
   std::vector<PlanStep> plan;               // 시작할 때 세움 (장부·모바일 위치 기준)
   std::vector<StepRun> cur;                 // 지금 줄에서 보낸 명령들 (비면 단계 없음)
+  bool hold_sent = false;                   // 지금 줄의 on_hold 를 보냄
+  bool confirm_sent = false;                // 지금 줄에서 모바일 confirm 을 보냄
   std::string stage, message;
   std::vector<std::string> history;         // "mobile go_area(assembly) ✓" …
   double created = 0.0, finished = 0.0;
@@ -166,6 +173,8 @@ private:
   void start_next(double now);
   void advance(Job & j, double now);        // 지금 phase 줄의 명령들 보내기 (없으면 끝)
   void send_run(Job & j, StepRun & r, double now);
+  void send_hold(Job & j, double now);      // 지금 줄의 on_hold 명령 보내기 (한 번만)
+  void send_confirm(Job & j, const std::string & why);   // 모바일 confirm (트레이 치웠음, 한 번만)
   Cmd to_dest(const Job & j) const;
   std::string load_answer() const;
   std::string dest_label(const Job & j) const;

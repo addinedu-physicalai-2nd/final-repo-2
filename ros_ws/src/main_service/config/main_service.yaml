@@ -24,12 +24,16 @@ main_service:
       assemble: 0.0
       support_tray: 0.0
       pick_tool: 180.0              # 오픈암: 왼팔이 타공판에서 집어 → 오른팔 트레이 → 트레이를 오른쪽으로 빼고 대기
-      tray_home: 60.0               # 오픈암: 트레이를 받침대로
+      tray_home: 120.0              # 오픈암: 트레이를 몸 쪽으로 빼서 받침대에 놓고 standby
       hang_tool: 180.0              # 오픈암: 오른팔이 모바일 보조슬롯에서 집어 타공판에 걸기
-      take_tool: 120.0              # 모바일: OMX 가 트레이에서 집어 주슬롯
+      take_from_tray: 300.0         # 모바일: OMX 가 트레이에서 집어 들고 기다림 → (tray_home 끝) confirm → 주슬롯 (전체)
       fetch_tool: 120.0             # 모바일: 사람 앞에서 주슬롯 공구를 들어 줌
       move_to_aux: 90.0             # 모바일: OMX 가 주슬롯 → 보조슬롯
       default: 120.0
+    # 트레이 받기: 모바일이 들고 기다리면(WAIT_CLEAR) main 이 오픈암 tray_home 을 보내고, 끝나면 모바일에 confirm
+    # 오픈암 tray_home 이 이 stage 를 알리면 끝나기 전에 confirm (예 placing = 트레이가 OMX 길에서 비켜남). "" = 끝난 뒤
+    # 모바일은 들고 기다림이 take_wait(120 s)를 넘으면 트레이에 도로 놓고 실패 → tray_home 이 길면 placing 으로
+    take_confirm_stage: ""
     module_silence_s: 5.0           # 지금 단계 모듈의 ModuleState(1 s 주기)가 이만큼 안 오면 실패. 0 = 안 봄
     # 기록 (DBManager): 5090 로컬 MySQL (db/setup_mysql.sh). 비밀번호는 환경변수 MAIN_DB_PASSWORD
     # MySQL 이 없거나 연결이 안 되면 로그만 남기고 기록 없이 계속 돈다

@@ -52,6 +52,16 @@ struct Rig
       ok_cmd(c, t);
     }
   }
+  void ev(const Cmd & c, int state, const std::string & stage = "", const std::string & msg = "", double t = 0.0)
+  {
+    Event e;
+    e.task_id = c.task_id;
+    e.module_id = c.module_id;
+    e.state = state;
+    e.stage = stage;
+    e.message = msg;
+    jm.on_event(e, t);
+  }
   std::string types(size_t n) const          // 마지막 n 개 "module type, ..."
   {
     std::string s;
@@ -377,12 +387,24 @@ TEST(JobManager, FetchToolEmptyMobile)          // 빈 모바일: 오픈암 집�
   r.ok_cmd(r.sent[1]);                             // 모바일 먼저 도착 → 오픈암을 기다림
   EXPECT_EQ(r.sent.size(), 2u);
   r.ok_cmd(r.sent[0]);
-  EXPECT_EQ(r.types(1), "mobile take_tool");
+  EXPECT_EQ(r.types(1), "mobile take_from_tray");
   EXPECT_EQ(r.last().slot, 1);                     // 주슬롯
+  const Cmd take = r.last();
+  r.ev(take, ACCEPTED);
+  r.ev(take, RUNNING, "집기", "PICK");
+  EXPECT_EQ(r.sent.size(), 3u);                    // 아직 트레이 치우기 안 보냄
+  r.ev(take, RUNNING, "공구 들고 트레이 치우길 기다림", "WAIT_CLEAR");
+  EXPECT_EQ(r.types(1), "openarm tray_home");      // 들고 기다리면 트레이 치우기
+  r.ev(take, RUNNING, "공구 들고 트레이 치우길 기다림", "WAIT_CLEAR");
+  EXPECT_EQ(r.sent.size(), 4u);                    // 한 번만
   r.ok();
+  EXPECT_EQ(r.types(1), "mobile confirm");         // 트레이 치움 끝 → 모바일 confirm
+  r.ok();                                          // (confirm 은 큐 밖 명령)
+  EXPECT_EQ(r.sent.size(), 5u);                    // 모바일이 넣을 때까지 다음 줄 안 감
+  r.ok_cmd(take);
   EXPECT_EQ(r.jm.slots()[0], "hammer");
-  EXPECT_EQ(r.types(2), "openarm tray_home, mobile come_to_person");   // 구역을 안 말하면 사람에게
-  r.ok_last(2);
+  EXPECT_EQ(r.types(1), "mobile come_to_person");  // 구역을 안 말하면 사람에게
+  r.ok();
   EXPECT_EQ(r.types(1), "mobile fetch_tool");       // 사람 앞에서 주슬롯 공구를 들어 줌
   EXPECT_EQ(r.last().tool, "hammer");
   EXPECT_EQ(r.last().slot, 1);
@@ -400,10 +422,12 @@ TEST(JobManager, FetchToolToWorkspace)          // "망치 작업장으로 가�
   in.area = "workspace";
   const std::string id = r.jm.submit(in, 0);
   r.ok_last(2);
+  r.ok();                                          // 기다림 없이 끝남 (WAIT_CLEAR 못 받음) → 트레이는 그래도 치움
+  EXPECT_EQ(r.types(1), "openarm tray_home");
   r.ok();
-  EXPECT_EQ(r.types(2), "openarm tray_home, mobile go_area");
+  EXPECT_EQ(r.types(1), "mobile go_area");         // 이미 넣었으니 confirm 은 안 보냄
   EXPECT_EQ(r.last().area, "workspace");
-  r.ok_last(2);
+  r.ok();
   EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
   EXPECT_EQ(r.jm.slots()[0], "hammer");
   EXPECT_EQ(r.jm.mobile_at(), "workspace");
@@ -466,10 +490,11 @@ TEST(JobManager, FetchToolReturnsOtherFirst)    // 도끼가 주슬롯에 있는
   EXPECT_EQ(r.jm.slots()[1], "");
   EXPECT_EQ(r.types(1), "openarm pick_tool");      // 이미 도킹돼 있으니 모바일 이동 없음
   r.ok();
-  EXPECT_EQ(r.types(1), "mobile take_tool");
+  EXPECT_EQ(r.types(1), "mobile take_from_tray");
   r.ok();
+  r.ok();                                          // tray_home
   EXPECT_EQ(r.jm.slots()[0], "hammer");
-  r.ok_last(2);
+  r.ok();                                          // come_to_person
   EXPECT_EQ(r.types(1), "mobile fetch_tool");
   r.ok();
   EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
@@ -666,4 +691,55 @@ TEST(JobManager, GoOnlyToWorkspace)               // 말로 부르는 구역은 
   EXPECT_EQ(r.jm.submit(g, 0), "");
   g.area = "";
   EXPECT_EQ(r.jm.submit(g, 0), "");
+}
+
+TEST(JobManager, TakeTrayWaitingFromModuleState)  // RUNNING(WAIT_CLEAR) 를 놓쳐도 ModuleState WAITING 으로 트레이 치우기
+{
+  Rig r;
+  r.jm.submit(say("fetch", "hammer"), 0);
+  r.ok_last(2);
+  const Cmd take = r.last();
+  r.ev(take, ACCEPTED);
+  r.jm.on_module_state("mobile", 2, "other", "", 1);    // 다른 작업의 WAITING 은 무시
+  EXPECT_EQ(r.types(1), "mobile take_from_tray");
+  r.jm.on_module_state("mobile", 2, take.task_id, "트레이에서 공구를 받아 들고 기다림", 1);
+  EXPECT_EQ(r.types(1), "openarm tray_home");
+  r.jm.on_module_state("mobile", 2, take.task_id, "", 2);
+  EXPECT_EQ(r.types(1), "openarm tray_home");       // 한 번만
+}
+
+TEST(JobManager, TakeConfirmOnStage)            // take_confirm_stage: 트레이가 비켜난 단계에서 바로 confirm
+{
+  JobConfig cfg;
+  cfg.take_confirm_stage = "placing";
+  Rig r(cfg);
+  r.jm.submit(say("fetch", "hammer"), 0);
+  r.ok_last(2);
+  const Cmd take = r.last();
+  r.ev(take, RUNNING, "", "WAIT_CLEAR");
+  const Cmd home = r.last();
+  EXPECT_EQ(home.type, "tray_home");
+  r.ev(home, RUNNING, "retreat");
+  EXPECT_EQ(r.types(1), "openarm tray_home");
+  r.ev(home, RUNNING, "placing");
+  EXPECT_EQ(r.types(1), "mobile confirm");
+  r.ok_cmd(take);                                  // 모바일 먼저 끝나도 트레이 치우기를 기다림
+  EXPECT_EQ(r.types(1), "mobile confirm");
+  r.ok_cmd(home);
+  EXPECT_EQ(r.types(1), "mobile come_to_person");
+  EXPECT_EQ(r.sent.size(), 6u);                    // confirm 은 한 번
+}
+
+TEST(JobManager, TakeTrayHomeFailStopsMobile)   // 트레이 치우기 실패 → 모바일 받기 취소, 작업 실패
+{
+  Rig r;
+  const std::string id = r.jm.submit(say("fetch", "hammer"), 0);
+  r.ok_last(2);
+  const Cmd take = r.last();
+  r.ev(take, RUNNING, "", "WAIT_CLEAR");
+  r.ev(r.last(), ACCEPTED);
+  r.ev(r.last(), FAILED, "", "트레이 놓기 실패");
+  EXPECT_EQ(r.types(1), "mobile cancel");
+  EXPECT_EQ(r.last().target_task_id, take.task_id);
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
 }
