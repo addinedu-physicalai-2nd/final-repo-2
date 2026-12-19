@@ -13,7 +13,8 @@ mission_node:                  # 손 건네기: 손 카메라(로봇 몸 아래 
   ros__parameters:
     camera_x: -0.25
     take_timeout: 30.0         # 내밀고 사람이 가져가길 기다리는 시간 [s]
-    slots: ['driver', 'hammer']   # 적재표 (경로 이름 pick_slot1·pick_slot2). 시연 전 실제로 놓인 대로. 팀 시스템이 칸을 보내면 그게 우선 (D40)
+    slots: ['', '']   # 적재표 (경로 pick_slot1·pick_slot2). 12-17 팀 규칙: 1 = 주슬롯 (사용자에게 건넬 공구를 잠깐 둠), 2 = 보조슬롯 (늘 비움,
+                      # 반납 때만 1→2 로 옮겨 오픈암이 집어 감). 실린 공구는 팀 서버(main_service 장부)가 칸 번호로 보냄 (D40)
     grasp_min: 48.2            # 그리퍼 위치가 이 이상이면 잡았음 (빈손 47.5, 드라이버 48.8~50.5)
     pull_delta: 0.6            # 당김: 내민 직후 자세에서 관절이 움직인 양
     cur_delta: 25              # 당김: 관절 모터 전류 변화 [mA]

@@ -13,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "action/ArmRun.action"
   "action/RunPolicy.action"
   "action/PolicyExec.action"
+  "action/GoArea.action"
   DEPENDENCIES std_msgs builtin_interfaces
 )
 

@@ -1,5 +1,5 @@
 // arm_node (C++, 12-14 C++ 전환 ④): 파이썬 mobile_robot_arm/arm_node.py 를 그대로 옮김. 판단은 arm_core (gtest 로 파이썬과 같음 확인).
-// 이름·토픽·서비스·액션·파라미터가 파이썬과 같음 → launch·다른 노드 그대로. 되돌리기: robot arm_node:=arm_node_py
+// 이름·토픽·서비스·액션·파라미터가 예전 파이썬과 같음 → launch·다른 노드 그대로 (되돌리기 arm_node_py 는 12-17 지움)
 //
 // 밑 (ros2_control 표준, 이름공간 /omx):
 //   보냄  arm_controller / gripper_controller FollowJointTrajectory (같은 시각표로 둘 다. 멈추면 팔만 취소 → 그리퍼는 계속 쥠)
@@ -8,6 +8,7 @@
 // 위 (예전과 같은 이름): /arm/state (10 Hz), /arm/support·done·stop·home (Trigger), /arm/run (ArmRun 액션),
 //   /arm/lend (SetBool) + /arm/lend_alive (Bool): 정책 노드가 팔을 빌림. 2초 소식 없으면 거둠(stopped, 힘 유지)
 // 힘은 home 이고 공구를 안 쥐었을 때만 뺌. 어떤 멈춤에서도 힘 유지.
+#include <fstream>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -137,7 +138,12 @@ public:
     release_at_home_ = declare_parameter<bool>("release_at_home", true);
     const auto ctrl = declare_parameter<std::string>("controller", "/omx/arm_controller/follow_joint_trajectory");
     const auto gctrl = declare_parameter<std::string>("gripper_controller", "/omx/gripper_controller/follow_joint_trajectory");
-    seq_file_ = declare_parameter<std::string>("seq_file", home_dir() + "/tray_seq.json");
+    // 팔 경로 = 저장소 mobile_robot_arm/config/tray_seq.json (12-17, 예전 ~/tray_seq.json). 가르치기·보정 도구가 같은 파일에 씀
+    // → 빌드 없이 바로 적용. 다른 곳: 환경변수 TRAY_SEQ 또는 -p seq_file:=…
+    const char * env_seq = std::getenv("TRAY_SEQ");
+    seq_file_ = declare_parameter<std::string>("seq_file", env_seq && *env_seq ? std::string(env_seq) :
+        home_dir() + "/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json");
+    if (!std::ifstream(seq_file_)) {RCLCPP_WARN(get_logger(), "팔 경로 파일 없음: %s (-p seq_file:=… 또는 TRAY_SEQ)", seq_file_.c_str());}
 
     cb_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant);
     rclcpp::SubscriptionOptions so;

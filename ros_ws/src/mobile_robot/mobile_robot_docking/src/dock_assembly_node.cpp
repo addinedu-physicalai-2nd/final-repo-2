@@ -5,7 +5,7 @@
 //   accel 0.15 m/s², turn_max 0.45 rad/s. 카메라가 cam_min_hz(5)장/초보다 느려지면 멈춤
 //   ros2 run mobile_robot_docking dock_assembly --ros-args -p need_arm:=false    # 팔 없이 (docking.launch mux:=true)
 //   ros2 run mobile_robot_docking dock_assembly --ros-args -p calib_turn_deg:=10.0  # 회전 보정 재기 (D113) → ~/dock_snaps/odom_calib.json
-// 되돌리기 (예전 파이썬): ros2 run mobile_robot_docking dock_assembly_py
+// (예전 파이썬 되돌리기 dock_assembly_py 는 12-17 지움: C++ 실기 확인 끝)
 // 결과: 판마다 ~/dock_logs/dock_assembly.jsonl 한 줄 (파이썬과 같은 모양)
 #include <filesystem>
 #include <memory>

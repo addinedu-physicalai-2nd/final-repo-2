@@ -1,15 +1,12 @@
-# vic1(모바일, ROS_DOMAIN_ID 53) Nav2 설정 — 팀 맵(finalproject_map) 용 (D125)
-# 바탕: 빅핑키 제조사 vicpinky_navigation/params/nav2_params.yaml (노트북 ~/vicpinky_ws/src/vic_pinky, 12-16 그대로 복사)
-# 원본과 다른 곳 (나머지는 원본 그대로, tests/test_navigation_params.py 가 확인):
-#  [팀원 vic2 12-15, 문틀 충돌]
-#   1) FollowPath.critics 에 "ObstacleFootprint" + ObstacleFootprint.scale 0.02 (몸 테두리 전체로 충돌 검사)
-#   2) xy_goal_tolerance 0.25 → 0.10 m (general_goal_checker·FollowPath)
-#  [사용자 12-16: 50% 빠르게 + 부드럽게 출발·멈춤]
-#   3) 최고 속도 0.15(팀원) → 0.225 m/s (FollowPath max_vel_x·max_speed_xy, velocity_smoother max/min_velocity)
-#   4) velocity_smoother (launch 에서 실제로 끼움 — 제조사 launch 는 빠져 있었음): 가속 0.3·감속 0.4 m/s², 회전 0.8 rad/s², 회전 최고 0.6, OPEN_LOOP
-#   5) FollowPath 가속 한도도 같게 (acc_lim_x 0.3·decel_lim_x −0.4·acc/decel_lim_theta ±0.8) — 계획이 바퀴가 못 따라갈 속도를 고르지 않게
-#  [12-16 와이파이 차선책, 유선(랜선) 연결 전까지]
-#   6) amcl transform_tolerance 1.0 → 2.0
+# vic1(모바일, ROS_DOMAIN_ID 53) Nav2 설정 — 팀 맵 map_1217_clean 용
+# 기본은 빅핑키 제조사 원본 (vicpinky_navigation/params/nav2_params.yaml, 노트북 ~/vicpinky_ws/src/vic_pinky).
+# 12-17 밤 (D150) 우리 하드웨어·맵에 맞춘 곳만 바꿈 (나머지는 제조사 원본, 바뀐 키는 tests/test_navigation_params.py CHANGED):
+#   - footprint 실측: 폭 54 → ±0.29, 바퀴 축 앞 0.10·뒤 0.50 (+2 cm) → 앞 0.12·뒤 0.52 (예전 대칭 ±0.35 는 엉덩이를 17 cm 짧게 봄 → 돌다 벽에 닿음)
+#   - DWB ObstacleFootprint: 몸 사각형 전체로 충돌 검사 (가운데 점만 보던 BaseObstacle 로는 엉덩이를 못 봄). 통로 0.72 m - 몸 0.58 m = 양쪽 7 cm
+#   - 도착 오차 xy 0.10 (오픈암 시작 자리 양옆 여유 13 cm), yaw 0.15 (≈9°, 좁은 곳에서 크게 돌지 않게. 마지막 정렬은 도킹이 함)
+#   - amcl 갱신 0.1 m·0.1 rad, behavior spin 느리게 0.5 rad/s (21:46 실기: 빨리 돌다 미끄러져 많이 돎)
+#   - global costmap 은 맵(static)+inflation 만 (라이다 점이 좁은 문틈을 막아 경로가 끊김). 사람·물건은 local costmap 이 피함
+#   - controller transform_tolerance 0.2 → 1.0 (12-17 21:28 실기: map→odom 0.47 s 늦어 'Failed to transform' 로 포기. amcl 과 같은 값)
 amcl:
   ros__parameters:
     use_sim_time: False
@@ -42,9 +39,9 @@ amcl:
     save_pose_rate: 0.5
     sigma_hit: 0.2
     tf_broadcast: true
-    transform_tolerance: 2.0   # D125: 원본 1.0. 빅핑키 TF 가 와이파이로 1~2초 끊길 때(12-16 실측 최대 2.3초) 지도↔odom 이 묵어 controller 가 목표를 버림 → 2초 앞당김 (지도 보정은 천천히 바뀌어 정확도 영향 거의 없음). 유선 연결 뒤 1.0 으로
-    update_min_a: 0.2
-    update_min_d: 0.25
+    transform_tolerance: 1.0
+    update_min_a: 0.1   # D150 자주 갱신 (제자리 돌기 뒤 방향을 map 으로 다시 잼)
+    update_min_d: 0.1   # D150
     z_hit: 0.5
     z_max: 0.05
     z_rand: 0.5
@@ -97,45 +94,44 @@ controller_server:
     # Goal checker parameters
     #precise_goal_checker:
     #  plugin: "nav2_controller::SimpleGoalChecker"
-    #  xy_goal_tolerance: 0.10
+    #  xy_goal_tolerance: 0.25
     #  yaw_goal_tolerance: 0.25
     #  stateful: True
     general_goal_checker:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.10
-      yaw_goal_tolerance: 0.1
+      xy_goal_tolerance: 0.10   # D150 오픈암 대기 자리 정확히 (양옆 여유 13 cm)
+      yaw_goal_tolerance: 0.15   # D150 약 9°
     # DWB parameters
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
       debug_trajectory_details: True
       min_vel_x: 0.0
       min_vel_y: 0.0
-      max_vel_x: 0.225
+      max_vel_x: 0.25
       max_vel_y: 0.0
       max_vel_theta: 0.5
       min_speed_xy: 0.0
-      max_speed_xy: 0.225
+      max_speed_xy: 0.25
       min_speed_theta: 0.0
-      acc_lim_x: 0.3
+      acc_lim_x: 0.8
       acc_lim_y: 0.0
-      acc_lim_theta: 0.8
-      decel_lim_x: -0.4
+      acc_lim_theta: 2.0
+      decel_lim_x: -0.5
       decel_lim_y: 0.0
-      decel_lim_theta: -0.8
+      decel_lim_theta: -2.0
       vx_samples: 20
       vy_samples: 5
       vtheta_samples: 20
       sim_time: 1.5
       linear_granularity: 0.05
       angular_granularity: 0.025
-      transform_tolerance: 0.2
-      xy_goal_tolerance: 0.10
+      transform_tolerance: 1.0   # D150 (0.2 → 실기에서 map→odom 0.47 s 늦어 포기)
+      xy_goal_tolerance: 0.10   # D150
       trans_stopped_velocity: 0.25
       short_circuit_trajectory_evaluation: True
       stateful: True
-      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
-      BaseObstacle.scale: 0.02
+      critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]   # D150 BaseObstacle → ObstacleFootprint (몸 전체)
       ObstacleFootprint.scale: 0.02
       PathAlign.scale: 32.0
       PathAlign.forward_point_distance: 0.1
@@ -160,7 +156,7 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.05
-      footprint: '[[0.35, -0.30], [0.35, 0.30], [-0.35, 0.30], [-0.35, -0.30]]'
+      footprint: '[[0.12, -0.29], [0.12, 0.29], [-0.54, 0.29], [-0.54, -0.29]]'   # D150 실측 (+2 cm)
       plugins: ["voxel_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -199,10 +195,10 @@ global_costmap:
       global_frame: map
       robot_base_frame: base_footprint
       use_sim_time: False
-      footprint: '[[0.35, -0.30], [0.35, 0.30], [-0.35, 0.30], [-0.35, -0.30]]'
+      footprint: '[[0.12, -0.29], [0.12, 0.29], [-0.54, 0.29], [-0.54, -0.29]]'   # D150 실측 (+2 cm)
       resolution: 0.05
       track_unknown_space: true
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      plugins: ["static_layer", "inflation_layer"]   # D150 obstacle_layer 뺌: 22:02 실기에서 문 앞 0.5 m 지점 라이다 점이 문틈(0.75 m)을 막아 경로 계획 4번 실패. 움직이는 장애물은 local costmap 이 봄
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -285,9 +281,9 @@ behavior_server:
     robot_base_frame: base_link
     transform_tolerance: 0.1
     simulate_ahead_time: 2.0
-    max_rotational_vel: 1.0
-    min_rotational_vel: 0.4
-    rotational_acc_lim: 3.2
+    max_rotational_vel: 0.5   # D150 spin 미끄러짐 줄임 (1.0 에서 -66° 시켜 약 -110° 돎)
+    min_rotational_vel: 0.3   # D150
+    rotational_acc_lim: 1.0   # D150
 
 robot_state_publisher:
   ros__parameters:
@@ -309,11 +305,11 @@ velocity_smoother:
     use_sim_time: False
     smoothing_frequency: 20.0
     scale_velocities: False
-    feedback: "OPEN_LOOP"
-    max_velocity: [0.225, 0.0, 0.6]
-    min_velocity: [-0.225, 0.0, -0.6]
-    max_accel: [0.3, 0.0, 0.8]
-    max_decel: [-0.4, 0.0, -0.8]
+    feedback: "CLOSED_LOOP"
+    max_velocity: [0.25, 0.0, 1.0]
+    min_velocity: [-0.25, 0.0, -1.0]
+    max_accel: [1.8, 0.0, 2.0]
+    max_decel: [-1.8, 0.0, -2.0]
     odom_topic: "odom"
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]

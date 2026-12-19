@@ -14,7 +14,7 @@ import os
 
 from mobile_robot_arm.joint_units import JOINTS, lerobot_to_rad
 
-FILE = os.path.expanduser('~/tray_seq.json')
+FILE = (os.environ.get('TRAY_SEQ') or os.path.expanduser('~/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json'))   # 저장소 (12-17)
 ARM = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll']
 MOTORS = ARM + ['gripper']
 NAMES = [JOINTS[m] for m in MOTORS]       # joint1..joint5, gripper_joint_1

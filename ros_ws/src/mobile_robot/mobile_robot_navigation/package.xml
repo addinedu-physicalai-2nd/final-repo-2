@@ -3,7 +3,7 @@
 <package format="3">
   <name>mobile_robot_navigation</name>
   <version>0.1.0</version>
-  <description>Team map (finalproject_map) + Nav2 params for vic1 (ROS_DOMAIN_ID 53). Wraps vicpinky_navigation.</description>
+  <description>Team map (map_1217_clean) + Nav2 params for vic1 (ROS_DOMAIN_ID 53), go_area action server, openarm docking.</description>
   <maintainer email="junyeoby@users.noreply.github.com">JunYeoby</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
@@ -16,6 +16,13 @@
   <depend>std_msgs</depend>
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
+  <!-- go_area 액션 서버·save_area·localize (12-17 C++) -->
+  <depend>rclcpp_action</depend>
+  <depend>std_srvs</depend>
+  <depend>nav2_msgs</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>mobile_robot_interfaces</depend>
+  <depend>yaml_cpp_vendor</depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <!-- Nav2 노드를 launch 에서 직접 켬 (D125). vicpinky_navigation 은 RViz 화면(nav2_view)만 씀 -->
   <exec_depend>nav2_map_server</exec_depend>
@@ -31,13 +38,11 @@
   <exec_depend>nav2_waypoint_follower</exec_depend>
   <exec_depend>nav2_velocity_smoother</exec_depend>
   <exec_depend>vicpinky_navigation</exec_depend>
-  <!-- go_area (D125) -->
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>nav2_msgs</exec_depend>
-  <exec_depend>action_msgs</exec_depend>
-  <exec_depend>ament_index_python</exec_depend>
-  <exec_depend>python3-yaml</exec_depend>
+  <!-- go_area 가 도킹 노드를 자식으로 (docks.yaml) -->
   <exec_depend>mobile_robot_docking</exec_depend>
+  <!-- 오프라인 도구 (길 파일 만들기·station_snap) -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>

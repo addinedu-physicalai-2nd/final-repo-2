@@ -50,10 +50,11 @@ std::string wait_take(const PullParams & p, const TakeHooks & h, double timeout,
 // on_request 판단 (무엇을 할지). 실제 시작·말하기는 노드가
 struct Decision
 {
-  std::string act;            // "" / "cancel" / "confirm" / "recover" / "fetch" / "store" / "home" / "bad" / "unknown"
+  std::string act;            // "" / "cancel" / "confirm" / "recover" / "fetch" / "store" / "move" / "take" / "home" / "bad" / "unknown"
   std::string say, log;
   std::string tool, pick;
   std::optional<int> slot;
+  std::optional<int> to;      // move: 옮길 칸 (12-17) / take: 넣을 칸 (12-19)
   bool policy = false;
 };
 Decision decide(const std::string & data, const std::string & cur, bool busy, const std::vector<std::string> & slots,

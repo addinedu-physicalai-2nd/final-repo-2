@@ -285,8 +285,9 @@ def test_cpp_golden_is_up_to_date():
 def test_cpp_package_installs_nodes_and_fallbacks():
     c = open(os.path.join(ROOT, 'mobile_robot_docking', 'CMakeLists.txt')).read()
     for n in ('dock_teach', 'dock_assembly', 'odom_tf_relay'):
-        assert os.path.exists(os.path.join(ROOT, 'mobile_robot_docking', 'scripts', n + '_py'))
+        assert not os.path.exists(os.path.join(ROOT, 'mobile_robot_docking', 'scripts', n + '_py'))   # 되돌리기는 12-17 지움
         assert n in c
+    assert 'EXECUTABLE marker_watch' in c                       # 마커 보기 C++ 컴포넌트 (12-17)
     assert 'scripts/dock_make_config' in c and 'ament_python_install_package' in c
     x = open(os.path.join(ROOT, 'mobile_robot_docking', 'package.xml')).read()
     assert '<build_type>ament_cmake</build_type>' in x

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.8)
 project(mobile_robot_arm)
 # 12-14 C++ 전환 ④: 팔 노드를 C++ 로. 판단(arm_core)은 ROS 없는 라이브러리 → gtest 로 파이썬 정답과 비교.
-# 파이썬 패키지(arm_core.py·arm_node.py·il_core.py 등)도 그대로 설치: 정답 만들기·다른 노드가 import·되돌리기(arm_node_py)용.
+# 파이썬 패키지(arm_core.py·arm_node.py·il_core.py 등)도 그대로 설치: 정답 만들기·다른 노드가 import용 (되돌리기 arm_node_py 는 12-17 지움).
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -45,14 +45,14 @@ install(TARGETS arm_core arm_node
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})   # config/tray_seq.json = 팔 경로 (12-17 저장소로)
 # arm_server.py 등을 launch 에서 LeRobot venv 파이썬으로 실행하려고 share 에 같이 설치 (예전 setup.py 와 같음)
 file(GLOB ARM_SCRIPTS scripts/*.py)
 install(FILES ${ARM_SCRIPTS} DESTINATION share/${PROJECT_NAME}/scripts)
 
-# 파이썬 (도구들 + 되돌리기: robot arm_node:=arm_node_py)
+# 파이썬 (도구들: arm_bridge 는 예전 lerobot 연결·보정 도구용). 되돌리기 arm_node_py 는 12-17 지움
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/arm_bridge scripts/arm_torque scripts/arm_move scripts/arm_node_py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/arm_bridge scripts/arm_torque scripts/arm_move DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

@@ -189,9 +189,16 @@ def shift_for_room(lines, static, want=0.25, max_shift=0.2, step=0.05, say=print
     return lines
 
 
+def front_gap(pts, margin=0.02, half_l=0.35, half_w=0.30):
+    """몸 앞쪽 (몸 폭 + margin 안) 가장 가까운 점까지 남은 거리 m (예전 teach_core.front_gap, 12-17 옮김)."""
+    if pts is None or len(pts) == 0:
+        return math.inf
+    m = (pts[:, 0] > half_l) & (np.abs(pts[:, 1]) < half_w + margin)
+    return float(pts[m, 0].min() - half_l) if m.any() else math.inf
+
+
 def build(odom, scans, final_pts, names=('A', 'B', 'C', 'D'), say=print):
     """반환 route dict (json 으로 저장): map 점, legs [{name, a, b, heading, gate?, final?}], start, final{pose, pts, front_gap}"""
-    from mobile_robot_navigation import teach_core as tc
     kf = keyframes(odom, scans)
     corr, bad = chain(kf, say=say)
     P = np.vstack([apply(corr[k], kf[k][2]) for k in range(len(kf))])
@@ -218,7 +225,7 @@ def build(odom, scans, final_pts, names=('A', 'B', 'C', 'D'), say=print):
     return {'map': mp.round(4).tolist(), 'static': mi.vox(static, 0.02).round(4).tolist(), 'legs': legs, 'axis': axis,
             'start': list(corr[0]),
             'final': {'pose': list(final), 'pts': np.asarray(final_pts).round(4).tolist(),
-                      'front_gap': float(tc.front_gap(np.asarray(final_pts)))},
+                      'front_gap': float(front_gap(np.asarray(final_pts)))},
             'path': [list(c) for c in corr], 'keyframe_fail': bad}
 
 

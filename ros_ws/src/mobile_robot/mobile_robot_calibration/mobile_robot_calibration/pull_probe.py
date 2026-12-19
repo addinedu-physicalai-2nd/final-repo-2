@@ -104,7 +104,7 @@ def main():
 
     picked, rows_all = False, []
     try:
-        with open(os.path.expanduser('~/tray_seq.json')) as f:
+        with open((os.environ.get('TRAY_SEQ') or os.path.expanduser('~/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json'))) as f:
             d = json.load(f)
         grid = [w['q'] for w in d.get('give_grid', [])]
         if not grid or not d.get('pick_driver') or not d.get('give'):

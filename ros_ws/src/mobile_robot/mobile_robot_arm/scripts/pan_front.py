@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""건넴 자세의 pan 을 정면(+100)으로 (D26). ~/tray_seq.json 의 숫자만 고침, 모터·팔은 건드리지 않음.
+"""건넴 자세의 pan 을 정면(+100)으로 (D26). mobile_robot_arm/config/tray_seq.json 의 숫자만 고침, 모터·팔은 건드리지 않음.
 
 LeRobot 때는 ±100 경계를 못 넘어 건넴 자세 pan 을 97 근처로 잘라 둠 → 약 5° 왼쪽으로 내밂.
 ros2_control(기본)은 pan 을 ±103 까지 쓸 수 있어서, 건넴 자세(give, give_grid)만 100 으로 바꾼다.
 집기 경로(pick_*·cycle 등)는 칸·공구 위치에 맞춰 찍은 값이라 절대 안 바꿈.
 
   python3 pan_front.py           # 보기만 (무엇이 바뀌는지)
-  python3 pan_front.py --apply   # 백업(~/tray_seq.json.bak-날짜) 후 바꾸기
+  python3 pan_front.py --apply   # 백업(tray_seq.json.bak-날짜) 후 바꾸기
   python3 pan_front.py --undo    # 가장 최근 백업으로 되돌리기
 주의: 바꾼 뒤엔 예전 방식(arm_backend:=lerobot)에서 건넴 자세가 경계 밖이라 거부됨 → 되돌리기로 복구.
 """
@@ -17,7 +17,7 @@ import shutil
 import sys
 import time
 
-FILE = os.path.expanduser('~/tray_seq.json')
+FILE = (os.environ.get('TRAY_SEQ') or os.path.expanduser('~/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json'))   # 저장소 (12-17)
 KEYS = ('give', 'give_grid')          # 바꾸는 건 건넴 자세만
 LO, FRONT = 95.0, 100.0               # pan 이 95~100 사이인 건넴 자세만 100 으로
 

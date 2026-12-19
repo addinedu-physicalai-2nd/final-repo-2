@@ -50,7 +50,7 @@ D127 먼저 시작점으로 (go_area 와 같이): Nav2 도착이 천장으로 �
 - `src/dock_machine.cpp` — 가르치기·도킹 상태 머신 (매 틱 입력 → 바퀴 명령). 가짜 로봇 gtest `test_dock_machine`
 - `src/dock_io.cpp` — 기록 파일 (파이썬과 같은 JSON, gtest `test_dock_io`)
 - `src/dock_teach_node.cpp`, `src/dock_assembly_node.cpp`, `src/odom_tf_relay.cpp` — 노드 (exec 이름은 예전과 같음)
-- 파이썬 (정답·도구·되돌리기): `mobile_robot_docking/*.py`, `dock_make_config`, `dock_teach_py`·`dock_assembly_py`·`odom_tf_relay_py`
+- 파이썬 (정답 만들기·오프라인 도구만, 12-17): `dock_core.py`·`scan_match.py`·`make_config.py`, `dock_make_config`. 되돌리기 `*_py` 는 지움
 - 빌드가 ament_cmake 로 바뀜 (예전 ament_python) → 처음 한 번 `rm -rf build/mobile_robot_docking install/mobile_robot_docking`
 
 안전: 팔 idle 일 때만, 바퀴는 `/cmd_vel_dock` (twist_mux 55 — 팔 작업 잠금 60·"멈춰" 잠금 255 에 막힘), /odom 이 0.5초 끊기면 멈춤, Ctrl+C = 취소 + 0.

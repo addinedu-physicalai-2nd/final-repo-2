@@ -11,7 +11,7 @@ OMX 팔로워로 받침 트레이를 거치대에서 떼어 작업자에게 내�
 - 기본 팔 노드 = **C++ `arm_node`** (`src/arm_node.cpp`): 이름·토픽·서비스·액션·파라미터가 파이썬과 같음 → launch 그대로.
   판단(경로·계획·범위·경계·명령 받기·연결 상태)은 ROS 없는 `arm_core` (`src/arm_core.cpp`) →
   파이썬 `arm_core.py`·`arm_node.py` 를 정답으로 gtest 비교 (`tests/arm_golden.py` → `test/arm_golden.json` → `test/test_arm_core.cpp`).
-- 되돌리기: `robot arm_node:=arm_node_py` (예전 파이썬 그대로). 파이썬 모듈(il_core·arm_client·arm_ros 등)은 다른 노드가 쓰므로 계속 설치.
+- 되돌리기 실행 파일(arm_node_py)은 12-17 지움 (C++ 실기 확인 끝). 파이썬 모듈(il_core·arm_client·arm_ros 등)은 다른 노드가 쓰므로 계속 설치.
 - 패키지는 ament_cmake (C++ + `ament_python_install_package`). 파이썬 도구 `arm_bridge`·`arm_torque`·`arm_move` 는 `scripts/` 의 작은 실행 파일로 설치.
 
 ## (예전) 왜 프로세스가 둘인가

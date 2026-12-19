@@ -13,7 +13,8 @@ find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(factory_interfaces REQUIRED)
-find_package(ament_index_cpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(mobile_robot_interfaces REQUIRED)   # GoArea 액션 (12-17)
 find_package(mobile_robot_mission REQUIRED)     # Json (mission_core)
 
 add_library(link_core src/link_core.cpp)
@@ -24,7 +25,7 @@ target_link_libraries(link_core mobile_robot_mission::mission_core)
 
 add_executable(link_node src/link_node.cpp)
 target_link_libraries(link_node link_core)
-ament_target_dependencies(link_node rclcpp std_msgs std_srvs factory_interfaces ament_index_cpp)
+ament_target_dependencies(link_node rclcpp rclcpp_action std_msgs std_srvs factory_interfaces mobile_robot_interfaces)
 
 install(TARGETS link_core ARCHIVE DESTINATION lib LIBRARY DESTINATION lib)
 install(TARGETS link_node RUNTIME DESTINATION lib/${PROJECT_NAME})

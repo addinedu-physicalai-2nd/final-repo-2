@@ -10,7 +10,6 @@
   <arg name="dock_params" default="$(env HOME)/dock_snaps/docking_assembly.yaml"/>
   <arg name="rviz" default="True"/>
   <arg name="tts_engine" default="edge"/>
-  <arg name="go_areas" default="[assembly, workspace]"/>
   <arg name="arm" default="true"/>      <!-- 받쳐줘(support_tray)·됐어(confirm → 트레이 정리): 팔 (OMX, ros2_control). 팔 없이 = arm:=false -->
   <arg name="follow" default="true"/>   <!-- 이리 와 (come_to_person): 앞 카메라(노트북 내장) + 다가가기 -->
   <arg name="front_camera_name" default="Integrated Camera"/>
@@ -58,7 +57,7 @@
       <param name="camera_name" value="$(var front_camera_name)"/>
       <param name="video_device" value="$(var front_video_device)"/>
       <param name="rotate180" value="false"/>
-      <param name="model" value="yolo11n-pose.pt"/>
+      <param name="model" value="$(find-pkg-share mobile_robot_perception)/models/yolo11n-pose.pt"/>
       <param name="select_window" value="8.0"/>
       <param name="start_active" value="true"/>
       <param name="diag_name" value="perception_front"/>
@@ -73,7 +72,7 @@
   </group>
 
   <!-- 팀 서버 연결: /mobile/task/command → go_area 등, 결과 /mobile/task/event · /mobile/state -->
-  <node pkg="mobile_robot_link" exec="link_node" name="mobile_robot_link" output="screen">
-    <param name="go_areas" value="$(var go_areas)"/>
-  </node>
+  <node pkg="mobile_robot_link" exec="link_node" name="mobile_robot_link" output="screen"/>
+  <!-- 현장 화면 (12-17 밤): http://<노트북>:8090 -->
+  <node pkg="mobile_robot_hmi" exec="hmi_node" name="mobile_robot_hmi" output="screen"/>   <!-- go_area 자리는 go_area_server (areas.yaml) 가 정함 -->
 </launch>

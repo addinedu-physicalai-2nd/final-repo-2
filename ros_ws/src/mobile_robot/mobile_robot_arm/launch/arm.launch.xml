@@ -15,7 +15,7 @@
   <arg name="port" default="/dev/omx_follower"/>
   <!-- teleop:=true = 모방학습 녹화 때와 같은 모터 설정 (속도 상한 0, 팔꿈치 P1500). 정책으로 잡을 때 (D40). 기본은 예전 그대로 -->
   <arg name="teleop" default="false"/>
-  <!-- 팔 노드: arm_node = C++ (12-14, 기본) / arm_node_py = 예전 파이썬 (되돌리기). 이름·토픽·서비스·파라미터 같음 -->
+  <!-- 팔 노드: arm_node = C++ (12-14). 예전 파이썬 되돌리기(arm_node_py)는 12-17 지움 -->
   <arg name="arm_node" default="arm_node"/>
 
   <group if="$(eval '\'$(var backend)\' == \'lerobot\'')">

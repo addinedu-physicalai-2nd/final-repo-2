@@ -13,7 +13,8 @@
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
   <depend>factory_interfaces</depend>
-  <depend>ament_index_cpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>mobile_robot_interfaces</depend>
   <exec_depend>mobile_robot_navigation</exec_depend>
   <depend>mobile_robot_mission</depend>
 

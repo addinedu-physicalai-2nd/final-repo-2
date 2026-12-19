@@ -11,7 +11,7 @@
   <arg name="threshold" default="0.3"/>
   <!-- 0 = 항상 대상 고르기 (책상 테스트). 실제 운용은 예: 8.0 -->
   <arg name="select_window" default="0.0"/>
-  <arg name="model" default="yolo11n-pose.pt"/>
+  <arg name="model" default="$(find-pkg-share mobile_robot_perception)/models/yolo11n-pose.pt"/>
 
   <node pkg="usb_cam" exec="usb_cam_node_exe" name="camera" output="$(var output)" if="$(eval '\'$(var source)\' == \'topic\'')">
     <param name="video_device" value="$(var video_device)"/>

@@ -85,12 +85,13 @@ class PolicyServer:
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub_cam = self.node.create_publisher(Bool, '/policy/camera_on', latched)
         self.cams_open('켤 때 모델 미리 돌리기')
-        for slot, path in models.items():
-            say('📦', f'{slot}번 칸 모델 읽는 중: {path}')
-            self.models[slot] = load_policy(path, device, self.slot_blend.get(slot, 0.0)) + (path,)
-            say('⚙️', f'{slot}번 칸: 재생 {self.slot_speed.get(slot, self.speed):.2f}배, '
+        for key, path in models.items():                    # key = 칸 번호(1·2) 또는 (칸, 공구) (12-19: 3번 칸은 공구별)
+            slot = key[0] if isinstance(key, tuple) else key
+            say('📦', f'{label(key)} 모델 읽는 중: {path}')
+            self.models[key] = load_policy(path, device, self.slot_blend.get(slot, 0.0)) + (path,)
+            say('⚙️', f'{label(key)}: 재생 {self.slot_speed.get(slot, self.speed):.2f}배, '
                       + (f'시간 앙상블 {self.slot_blend[slot]}' if slot in self.slot_blend else '앙상블 끔 (chunk 15개씩)'))
-            self.warm(slot)
+            self.warm(key)
         self.top_check('켤 때')                      # 정책을 쓰기 전에 위 카메라가 녹화 때 자리인지 (경고·기록만, 팔 안 움직임)
         self.cams_close('미리 돌리기 끝')
         # 기록용 전류는 계속 받지 않고 기록하는 순간에만 한 번 (12-09 실기: 초당 수백 번 오는 토픽을 계속 풀면 추론이 1/7 로 느려짐)
@@ -137,7 +138,7 @@ class PolicyServer:
         # 2개면 잡기(execute) 하나 + 나머지(멈춰·팔 상태·빌리기 응답·목표 받기) 하나. 두 번째 목표는 시작하자마자 busy 로 돌려보냄
         self.ex = MultiThreadedExecutor(num_threads=max(2, int(ros_threads)))
         self.ex.add_node(self.node)
-        say('✅', f'정책 노드 준비됨: 칸 {sorted(self.models)}, 재생 {self.speed:.2f}배, 들기 {G.LIFT_VEL} rad/s '
+        say('✅', f'정책 노드 준비됨: {", ".join(label(k) for k in sorted(self.models, key=lambda k: (k, "") if isinstance(k, int) else k))}, 재생 {self.speed:.2f}배, 들기 {G.LIFT_VEL} rad/s '
                   f'(미션이 부르면 잡음, 끄기: Ctrl+C)')
 
     def on_stop(self, m):
@@ -346,6 +347,10 @@ class PolicyServer:
     def on_arm_state(self, m):
         self.arm_state = m.data
 
+    def model_key(self, slot, tool):
+        """이 칸·공구에 쓸 모델: (칸, 공구) 전용이 있으면 그것, 없으면 칸 모델 (1·2번 칸은 공구 섞어 학습한 칸 모델 하나, D39)."""
+        return (slot, tool) if (slot, tool) in self.models else slot
+
     def infer_fn(self, slot, task):
         from lerobot.utils.control_utils import predict_action
         policy, pre, post, dev, _ = self.models[slot]
@@ -365,7 +370,7 @@ class PolicyServer:
         12-10 D72: 켠 뒤 **첫 잡기만** 유독 느림 (8.9·6.4·6.0초, 시간 초과도 첫 판) → 한 번만 돌리면 GPU·cuDNN·메모리 준비가 덜 됨.
         45번 = 앙상블 칸은 매번 추론 45번, 묶음 칸(15개씩)은 추론 3번. 매번 새 화면으로 (카메라·전처리 길도 같이 데움)."""
         import numpy as np
-        infer = self.infer_fn(slot, 'grasp the hammer')
+        infer = self.infer_fn(slot, f'grasp the {slot[1] if isinstance(slot, tuple) else "hammer"}')
         t0, times = time.time(), []
         for _ in range(rounds):
             fq = self.arm.follower()
@@ -377,7 +382,7 @@ class PolicyServer:
             times.append(time.time() - t)
         self.models[slot][0].reset()                    # 미리 돌린 동작은 버림 (잡기는 새로 시작)
         last = sorted(times[-15:])
-        say('📦', f'{slot}번 칸 미리 돌림 {rounds}번 {time.time() - t0:.1f}초 (마지막 15번 최대 {last[-1] * 1000:.0f}ms)')
+        say('📦', f'{label(slot)} 미리 돌림 {rounds}번 {time.time() - t0:.1f}초 (마지막 15번 최대 {last[-1] * 1000:.0f}ms)')
 
     # ---------- 팔 빌리기 ----------
     def lend(self, on):
@@ -402,10 +407,11 @@ class PolicyServer:
     def execute(self, gh):
         g, res = gh.request, self.RunPolicy.Result()
         name, slot, tool = g.policy_name or 'grasp', int(g.slot), g.tool or 'tool'
+        key = self.model_key(slot, tool)                     # 3번 칸이면 공구별 모델, 아니면 칸 모델
 
         def done(reason, msg):
             res.success, res.reason, res.message = reason == 'ok', reason, msg
-            res.model = self.models[slot][4] if slot in self.models else ''
+            res.model = self.models[key][4] if key in self.models else ''
             icon = '✅' if reason == 'ok' else ('🛑' if reason.startswith('stopped') else '⚠️')
             say(icon, f'{slot}번 칸 {TOOL_KO.get(tool, tool)} {NAME_KO.get(name, name)}: {reason} — {msg}')
             if gh.is_cancel_requested:
@@ -418,8 +424,8 @@ class PolicyServer:
 
         if self.busy:
             return done('busy', '이미 정책이 도는 중')
-        if slot not in self.models:
-            return done('no_model', f'{slot}번 칸 모델이 없음 (--slot{slot})')
+        if key not in self.models:
+            return done('no_model', f'{slot}번 칸 {tool} 모델이 없음 (--slot{slot}' + (f' 또는 --slot{slot}-{tool})' if slot == 3 else ')'))
         if name in ('receive', 'check'):                     # 넣어줘 (D55): 팔은 안 움직임 → 팔을 빌리지 않음
             return done(*self.watch_tool(name, float(g.timeout_sec or 20.0), gh))
         if name not in ('grasp', 'place', 'retreat'):
@@ -460,15 +466,17 @@ class PolicyServer:
 
         try:
             pts = R.slot_path(core.load(), slot)             # 칸 경로를 다시 찍었을 수 있음 → 목표마다 읽음
-            p3, p4 = pts[2], pts[3]
+            p3 = pts[2]
+            p4 = pts[3] if len(pts) > 3 else None            # 12-19: 3점 경로(pick_slot3)면 깊이 자르기 없음, 위로 빼기·내려놓기 = 칸 위 높이로 똑바로 (il_run_ros 와 같음)
             if name == 'grasp':
                 here = self.arm.follower()                   # 칸 위(p3)에서만 시작 (녹화도 정확히 p3 에서 시작, D34)
                 off = max(abs(here[m] - p3[m]) for m in c.ARM)
                 if off > P3_TOL:
                     return done('error', f'{slot}번 칸 위(p3)에 있지 않음 ({c.units(off):.0f}단위 차이) → 움직이지 않음')
                 c.DEEP = R.R_DEEP.get(slot, 1.4)
-                self.models[slot][0].reset()
-                rec = {'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'tool': tool, 'slot': slot, 'model': self.models[slot][4],
+                self.models[key][0].reset()
+                say('🧠', f'{slot}번 칸 · {TOOL_KO.get(tool, tool)} → 정책 {self.models[key][4]}')
+                rec = {'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'tool': tool, 'slot': slot, 'model': self.models[key][4],
                        'infer': {}, 't_goal': t_goal, 'speed': self.slot_speed.get(slot, self.speed), 'lift_vel': G.LIFT_VEL,
                        'blend': self.slot_blend.get(slot, 0.0), 'stalls': [], 'top_shift': self.top_last,
                        'executor': self.exec_mode}
@@ -518,14 +526,14 @@ class PolicyServer:
                     if self.debug and phase in ('start', 'held', 'lifted'):         # start = 정책이 처음 본 장면 (12-10: 못 잡은 판을 사진으로 비교)
                         rec[phase]['img'] = self.save_imgs(rec['time'], phase)
                 try:
-                    reason, q, msg = G.grasp(self.arm, self.cams, self.infer_fn(slot, f'grasp the {tool}'), p3, p4,
+                    reason, q, msg = G.grasp(self.arm, self.cams, self.infer_fn(key, f'grasp the {tool}'), p3, p4,
                                              c.DEEP, stop, feedback, run_max=float(g.timeout_sec or G.RUN_MAX), mark=mark,
                                              stats=rec['infer'], speed=self.slot_speed.get(slot, self.speed),
-                                             reset=self.models[slot][0].reset, on_stall=on_stall if self.debug else on_stall_demo,
+                                             reset=self.models[key][0].reset, on_stall=on_stall if self.debug else on_stall_demo,
                                              watch=self.watch if self.stall_stacks else None,
                                              empty_check=self.empty_check if self.empty_ref is not None else None,
                                              start={m: here[m] for m in c.ARM}, trace=ptrace,
-                                             executor=self.cpp, future=self.future(slot) if self.cpp else None)
+                                             executor=self.cpp, future=self.future(key) if self.cpp else None)
                 finally:
                     if self.stall_stacks:
                         self.watch(False)
@@ -660,6 +668,13 @@ class PolicyServer:
             say('✅', '종료 완료')
 
 
+def label(key):
+    """모델 키를 사람이 읽는 말로: 1 → '1번 칸', (3, 'axe') → '3번 칸 도끼'."""
+    if isinstance(key, tuple):
+        return f'{key[0]}번 칸 {TOOL_KO.get(key[1], key[1])}'
+    return f'{key}번 칸'
+
+
 def main():
     def quiet_shutdown(args):                                # Ctrl+C 때 다른 스레드의 실행기가 내는 긴 오류는 숨김
         if args.exc_type.__name__ in ('ExternalShutdownException', 'KeyboardInterrupt'):
@@ -673,6 +688,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--slot1', default='', help='1번 칸 모델: 폴더 또는 Hub 이름 leeswallow/act_grasp_slot1 (없으면 1번 칸은 좌표로)')
     ap.add_argument('--slot2', default='', help='2번 칸 모델: 폴더 또는 Hub 이름 leeswallow/act_grasp_slot2')
+    # 12-19: 3번 칸(오픈암 트레이)은 공구별 정책. 공구 전용이 없으면 --slot3 (칸 모델) 을 씀
+    ap.add_argument('--slot3', default='', help='3번 칸(오픈암 트레이) 공용 모델 (공구 전용이 없을 때)')
+    ap.add_argument('--slot3-hammer', default='', help='3번 칸 망치: leeswallow/act_grasp_slot3 (실기 3/3)')
+    ap.add_argument('--slot3-axe', default='', help='3번 칸 도끼: leeswallow/act_grasp_slot3_axe (망치 정책과 같은 가중치, 도끼 실기 3/3)')
+    ap.add_argument('--slot3-driver', default='', help='3번 칸 드라이버: leeswallow/act_grasp_slot3_driver (에피소드 165~179)')
     ap.add_argument('--open', type=float, default=56.0, help='칸 위에서 그리퍼 연 값 (il_run_ros 와 같음)')
     ap.add_argument('--device', default='cuda')
     ap.add_argument('--speed', type=float, default=1.2,
@@ -696,13 +716,14 @@ def main():
     ap.add_argument('--debug', action=argparse.BooleanOptionalAction, default=True,
                     help='진단 기록 전부 (관절 15 Hz·멈춤 원인·사진·전류). 시연은 --no-debug (안전 동작은 같음, 12-10)')
     a = ap.parse_args()
-    models = {s: p for s, p in ((1, a.slot1), (2, a.slot2)) if p}
+    models = {s: p for s, p in ((1, a.slot1), (2, a.slot2), (3, a.slot3)) if p}
+    models.update({(3, t): p for t, p in (('hammer', a.slot3_hammer), ('axe', a.slot3_axe), ('driver', a.slot3_driver)) if p})
     if not models:
-        sys.exit('모델이 하나도 없습니다: --slot1 / --slot2')
+        sys.exit('모델이 하나도 없습니다: --slot1 / --slot2 / --slot3-<공구>')
     from il_common import model_ok
     for s, p in models.items():
         if not model_ok(p):                                  # 로컬 폴더 또는 Hub 이름 (12-10: leeswallow/act_grasp_slot1)
-            sys.exit(f'{s}번 칸 모델이 없음 (폴더도 Hub 이름도 아님): {p}')
+            sys.exit(f'{label(s)} 모델이 없음 (폴더도 Hub 이름도 아님): {p}')
     if a.gil_switch_ms > 0:                                  # 다른 스레드가 GIL 을 오래 쥐지 않게 (D69)
         sys.setswitchinterval(a.gil_switch_ms / 1000.0)
     if a.threads > 0:                                        # 카메라 스레드·torch CPU 스레드가 코어를 다투지 않게 (D44)

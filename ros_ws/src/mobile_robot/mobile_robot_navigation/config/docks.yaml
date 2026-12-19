@@ -1,0 +1,16 @@
+# go_area 도킹 표 (12-17 C++ 전환): areas.yaml 의 dock 이름 → 실행 파일·인자. go_area_server 가 자식으로 돌림.
+# 도킹 노드는 한 번 돌고 끝 (종료 코드 0 = 성공). 서버가 죽으면 자식도 SIGINT 를 받아 바퀴 0 을 보내고 끝남 (PR_SET_PDEATHSIG).
+# args = 도킹할 때, undock_args = 그 자리에서 빠질 때 (다음 go_area 가 다른 자리일 때 먼저).
+docks:
+  assembly:                       # 조립대 (D101~D127): 천장 마커 + 줄 따라 들어감, 빠질 땐 줄 따라 시작점까지 곧게 뒤로
+    package: mobile_robot_docking
+    exec: dock_assembly
+    args: ["need_arm:=false"]
+    undock_args: ["need_arm:=false", "stop_at_start:=true"]
+  openarm:                        # 오픈암 칸 = 충전·home (D132~D147): 대기 자리 → 길 따라 칸, 빠질 땐 뒤로 관문 → 돌고 → 출구
+    package: mobile_robot_navigation
+    exec: openarm_dock
+    params_file: config/motion.yaml
+    origin: home                  # 칸(home)에서 언도킹 → 출구 에서 출발하는 길은 areas.yaml routes 의 "home>…"
+    args: []
+    undock_args: ["undock:=true"]

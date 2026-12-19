@@ -24,7 +24,7 @@
   <depend>mobile_robot_interfaces</depend>
   <depend>mobile_robot_approach</depend>
 
-  <!-- 파이썬 되돌리기(mission_node_py) -->
+  <!-- 파이썬 모듈 (정답 만들기·pytest) -->
   <exec_depend>rclpy</exec_depend>
   <exec_depend>mobile_robot_arm</exec_depend>
   <exec_depend>mobile_robot_common</exec_depend>

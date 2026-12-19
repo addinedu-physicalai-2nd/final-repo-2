@@ -20,7 +20,7 @@ import time
 
 from mobile_robot_common import handover as ho
 
-SEQ_FILE = os.path.expanduser('~/tray_seq.json')
+SEQ_FILE = (os.environ.get('TRAY_SEQ') or os.path.expanduser('~/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json'))   # 저장소 (12-17)
 ARM = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll']
 N_STEPS = 5
 STILL_SEC = 1.0         # 손목이 이만큼 가만있으면 저장

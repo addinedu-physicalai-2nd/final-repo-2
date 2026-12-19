@@ -12,6 +12,7 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.xml')),
+        ('share/' + package_name + '/models', glob('models/*.pt')),   # YOLO-pose 한 벌 (12-17: 저장소에 3벌 있던 것 정리)
     ],
     install_requires=['setuptools'],
     zip_safe=True,

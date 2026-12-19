@@ -40,22 +40,23 @@ VARIATIONS = [
     '칸 안에서 조금 밀어 놓기 (앞/뒤/옆 중 하나)',
 ]
 # 오픈암이 건네는 공구 4개 (12-08). 정책 하나가 4개 모두를 잡음 — 어떤 공구인지는 카메라에 보이고, task 글로도 남김
-TOOLS = {'hammer': '망치', 'driver': '드라이버', 'cutter': '커터칼', 'axe': '도끼'}
+TOOLS = {'hammer': '망치', 'driver': '드라이버', 'axe': '도끼'}   # 12-19: 공구는 3개만 (커터칼 뺌, 예전 데이터의 커터칼 에피소드는 그대로)
 AFTER_GRIP = 1.0
 SMOOTH_T = 1.25        # go() 시간 배수 (D50: 직선 → 서서히 출발·정지, '팍' 들기)
 R_DEEP = {1: 1.8, 2: 1.4}   # 칸마다 깊이 기준 = 시연 최대(1번 1.73, 2번 1.39, il_check_depth). 정책 노드는 여기까지 자르고 +0.3 넘으면 멈춤 (D45), il_run_ros 는 넘으면 멈춤
 EP_MAX = 25.0
 SLOW = 0.35            # 혼자 움직일 때 [rad/s]
+MOVE = 0.95            # 넓은 곳 이동(home·높은 점) [rad/s] = arm_play 1.5배와 비슷 (12-18 사용자: 녹화 때도 그 속도로). 칸 위(p3)로 내려가기·위로 빼기는 SLOW
 LINE = '━' * 52
 NAMES_KO = {'joint1': '좌우', 'joint2': '어깨', 'joint3': '팔꿈치', 'joint4': '손목', 'joint5': '회전'}
 LR = {v: k for k, v in JOINTS.items()}     # ROS 이름 → LeRobot 이름
 
 
 def slot_path(d, slot):
-    """칸 위로 가는 경로 pick_slot<N> (~/tray_seq.json)."""
+    """칸 위로 가는 경로 pick_slot<N> (mobile_robot_arm/config/tray_seq.json)."""
     name = f'pick_slot{slot}'
-    if name not in d or len(d[name]) < 6:
-        sys.exit(f'{name} 경로가 없거나 짧습니다 (~/tray_seq.json)')
+    if name not in d or len(d[name]) < 3:                  # home·위·칸 위(p3) 3점이면 됨 (12-18: 쥐는 깊이 p4 는 없어도 됨)
+        sys.exit(f'{name} 경로가 없거나 짧습니다 (home·경유·칸 위 3점 이상, mobile_robot_arm/config/tray_seq.json)')
     return [c.to_rad(w['q']) for w in d[name]]
 
 
@@ -162,7 +163,10 @@ class Arm:
             time.sleep(0.02)
         if time.time() - self.l_t > 0.5:
             raise RuntimeError(f'리더 관절 값이 끊김 ({time.time() - self.l_t:.1f}초째)')
-        return dict(self.l)
+        out = dict(self.l)
+        if getattr(self, 'leader_wrist', 0.0) and 'joint5' in out:   # 12-18 --leader-wrist: 리더 손목을 이만큼 더 돌린 것으로 읽음
+            out['joint5'] += self.leader_wrist
+        return out
 
     def _jt(self, names, pos, dt, smooth=False):
         """smooth: 끝 속도 0 을 같이 줌 → 컨트롤러가 직선(속도 계단) 대신 3차 곡선으로 이음 = 서서히 출발·정지 (D50).
@@ -311,8 +315,11 @@ def save(ds):
 
 
 def bar(diff):
-    return ' '.join(f'{NAMES_KO[m]} ' + ('✅' if abs(diff[m]) < c.MATCH_TOL else f'{abs(c.units(diff[m])):.0f}')
-                    for m in c.ARM)
+    """한 줄로 짧게, 영문·숫자만 (12-18: 한글·이모지는 글자 폭이 2라 줄이 넘어가 \\r 로 덮어쓰지 못하고 새 줄로 쌓임).
+    관절 번호: 1 좌우 2 어깨 3 팔꿈치 4 손목 5 회전. OK = 맞음, 숫자 = 남은 양(단위)."""
+    parts = [f'{i + 1}:' + ('OK' if abs(diff[m]) < c.MATCH_TOL else f'{abs(c.units(diff[m])):.0f}') for i, m in enumerate(c.ARM)]
+    left = sum(abs(diff[m]) >= c.MATCH_TOL for m in c.ARM)
+    return '[' + ' '.join(parts) + ']' + ('  ALL OK' if not left else f'  {left} left')
 
 
 def main():
@@ -329,6 +336,8 @@ def main():
     ap.add_argument('--deep', type=float, default=None,
                     help='너무 깊음 기준 = 찍어 둔 칸 위→내려간 점(3→4) 거리의 몇 배 (기본 2번 칸 1.4, 1번 칸 1.8)')
     ap.add_argument('--open', type=float, default=56.0, help='칸 위에서 벌리는 그리퍼 값 (클수록 넓게)')
+    ap.add_argument('--leader-wrist', type=float, default=0.0,
+                    help='리더 손목(joint5)을 이 각도[°]만큼 더 돌린 것으로 읽음 (12-18 오픈암 트레이: 90 → 리더는 평소대로 잡아도 팔로워 집게가 손잡이를 가로지름). 팔로워·데이터는 그대로')
     a = ap.parse_args()
     if not a.go_home and not a.tool:
         sys.exit('--tool 을 주세요: ' + ' / '.join(f'{k}({v})' for k, v in TOOLS.items()))
@@ -337,11 +346,14 @@ def main():
 
     d = core.load()
     pts = slot_path(d, a.slot)
-    home, p2, p3, p4 = pts[0], pts[1], pts[2], pts[3]
+    home, p2, p3 = pts[0], pts[1], pts[2]
+    p4 = pts[3] if len(pts) > 3 else None          # 쥐는 깊이 (없으면 깊이 검사 없음, 위로 빼기 = 칸 위 높이로)
     tool = a.tool or 'tool'
     tool_ko = TOOLS.get(tool, '공구')
     task = f'grasp the {tool}'
 
+    if p4 is None:
+        say('  ⚠️ 이 경로엔 쥐는 깊이(4번 점)가 없음 → 너무 깊이 검사 없음. 리더로 천천히 내려가고 트레이 바닥을 누르지 마세요.')
     say(LINE)
     say(f'  모방학습 녹화 (ROS): {a.slot}번 칸 ({tool_ko}) {"[시험: 저장 안 함]" if a.test else ""}')
     say(LINE)
@@ -350,6 +362,9 @@ def main():
     for k, p in (cams.paths.items() if cams else []):
         say(f'  카메라 {k:5s}: {p}')
     arm = Arm()
+    arm.leader_wrist = math.radians(a.leader_wrist)
+    if a.leader_wrist:
+        say(f'  리더 손목 +{a.leader_wrist:.0f}° 로 읽음 (리더는 평소대로, 팔로워 집게만 돌아감)')
     ds, gripping, saved = None, False, 0
     if a.go_home:
         try:
@@ -362,8 +377,8 @@ def main():
                 arm.go(here, c.GRIP_OPEN, tol=0.35)  # 먼저 그 자리에서 그리퍼만 열기
                 arm.go(c.up_from(here, p3, p4), c.GRIP_OPEN)
                 arm.go(p3, c.GRIP_OPEN)
-                arm.go(p2, c.GRIP_OPEN)
-                arm.go(home, c.GRIP_OPEN)
+                arm.go(p2, c.GRIP_OPEN, vel=MOVE)
+                arm.go(home, c.GRIP_OPEN, vel=MOVE)
                 arm.torque_off_at_home(d)
         finally:
             arm.close()
@@ -393,7 +408,7 @@ def main():
 
         # 공구를 놓는 동안은 팔을 home 에서 쉬게 함: 칸 위로 뻗은 채 오래 버티면 어깨(joint2)가 과부하로 꺼짐 (12-08 두 번)
         say('\n  팔이 칸 위로 갑니다...')
-        arm.go(p2, c.GRIP_OPEN)
+        arm.go(p2, c.GRIP_OPEN, vel=MOVE)
         parked = True
         while saved < a.episodes:
             say(f'\n{LINE}\n  {tool_ko} {a.slot}번 칸  {saved + 1} / {a.episodes}   놓는 방법: {VARIATIONS[ep % len(VARIATIONS)]}\n{LINE}')
@@ -423,7 +438,7 @@ def main():
                 diff = {m: p3[m] - lq[m] for m in c.ARM}
                 closed = grip.closed(lq['gripper_joint_1'])
                 if time.time() - last > 0.2:
-                    print('\r\033[K     ' + bar(diff) + (' | 그리퍼 열기' if closed else ''), end='', flush=True)
+                    print('\r\033[K  ' + bar(diff) + ('  | OPEN GRIPPER' if closed else ''), end='', flush=True)
                     last = time.time()
                 if c.matched(diff) and not closed:
                     ok_since = ok_since or time.time()
@@ -520,11 +535,11 @@ def main():
                 arm.go(c.up_from(arm.follower(), p3, p4), c.GRIP_OPEN)
             arm.go(p3, c.GRIP_OPEN)
             if a.rest:
-                arm.go(p2, c.GRIP_OPEN)                  # 공구 놓는 동안 한 칸 위(p2)에서 쉬기 (몇 초, home 까지는 안 감)
+                arm.go(p2, c.GRIP_OPEN, vel=MOVE)        # 공구 놓는 동안 한 칸 위(p2)에서 쉬기 (몇 초, home 까지는 안 감)
                 parked = True
         say(f'\n  끝: 저장 {saved}개. 팔이 home 으로 갑니다...')
-        arm.go(p2, c.GRIP_OPEN)
-        arm.go(home, c.GRIP_OPEN)
+        arm.go(p2, c.GRIP_OPEN, vel=MOVE)
+        arm.go(home, c.GRIP_OPEN, vel=MOVE)
         arm.torque_off_at_home(d)
         say('  이제 터미널 A 를 Ctrl+C 로 끄면 됩니다.')
     except (KeyboardInterrupt, Quit, RuntimeError) as e:

@@ -3,7 +3,7 @@
   ros2 run mobile_robot_arm arm_torque off       # home 이면 힘 OFF, 아니면 거절
   ros2 run mobile_robot_arm arm_torque status    # 지금 home 인지, 관절별 차이
 
-home = ~/tray_seq.json 경로의 첫 점 (tray_teach 와 같음), 허용 = 관절마다 10 (LeRobot 단위, ≈18°).
+home = mobile_robot_arm/config/tray_seq.json 경로의 첫 점 (tray_teach 와 같음), 허용 = 관절마다 10 (LeRobot 단위, ≈18°).
 힘 켜기는 여기서 하지 않는다: 켤 때는 arm_control.launch.py torque:=true (드라이버가 목표 = 지금 자세로 맞춘 뒤 켬).
 """
 import json
@@ -14,7 +14,7 @@ import time
 
 from mobile_robot_arm.joint_units import JOINTS, lerobot_to_rad
 
-SEQ_FILE = os.path.expanduser('~/tray_seq.json')
+SEQ_FILE = (os.environ.get('TRAY_SEQ') or os.path.expanduser('~/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json'))   # 저장소 (12-17)
 ARM = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll']
 HOME_TOL = 10.0 * math.pi / 100            # LeRobot 10 단위 = 0.314 rad
 from mobile_robot_arm import topics  # noqa: E402

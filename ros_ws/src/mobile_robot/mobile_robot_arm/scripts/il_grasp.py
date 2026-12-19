@@ -98,6 +98,7 @@ def retreat(arm, p3, p4, holding, stop=None):
 
 def exec_goal(p3, p4, start, deep, run_max, speed):
     """C++ policy_executor 목표 (PolicyExec.action). 숫자는 모두 이 파일·il_core 의 것 → 파이썬 루프와 같은 규칙."""
+    p4 = p4 if p4 is not None else p3                    # 12-19 3점 경로: p4 = p3 이면 C++ depth() 가 늘 0 → 깊이 자르기·멈춤 없음 (파이썬 c.depth(…, None) = 0 과 같음)
     return {'p3': [p3[m] for m in c.ARM], 'p4': [p4[m] for m in c.ARM], 'start': [start[m] for m in c.ARM],
             'deep': deep, 'deep_stop': DEEP_STOP, 'far': FAR, 'run_max': run_max, 'speed': speed,
             'grip_open': c.GRIP_OPEN, 'grip_firm': c.GRIP_FIRM, 'step': c.STEP, 'sub': c.SUB, 'fps': float(c.FPS),

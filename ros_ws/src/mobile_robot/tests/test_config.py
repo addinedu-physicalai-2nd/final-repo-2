@@ -8,14 +8,18 @@ import pathlib
 import yaml
 
 ROOT = pathlib.Path(__file__).parent.parent
-NODES = {   # 노드 이름 → 파일
-    'mission_node': ROOT / 'mobile_robot_mission/mobile_robot_mission/mission_node.py',
-    'approach_node': ROOT / 'mobile_robot_approach/mobile_robot_approach/approach_node.py',
+NODES = {   # 노드 이름 → 파일 (12-17: 실제로 도는 C++ 노드 기준. 예전 파이썬 되돌리기 노드는 지움)
+    'mission_node': ROOT / 'mobile_robot_mission/src/mission_node.cpp',
+    'approach_node': ROOT / 'mobile_robot_approach/src/approach_node.cpp',
 }
+CPP_T = {'double': float, 'bool': bool, 'int64_t': int, 'int': int, 'std::string': str, 'std::vector<std::string>': list,
+         'std::vector<double>': list}
 
 
 def declared(path):
-    """p('이름', 기본값) / declare_parameter('이름', 기본값) → {이름: 기본값 타입}."""
+    """p('이름', 기본값) / declare_parameter('이름', 기본값) → {이름: 기본값 타입}. C++ 는 declare_parameter<T>("이름", …)."""
+    if path.suffix == '.cpp':
+        return declared_cpp(path.read_text())
     out = {}
     for n in ast.walk(ast.parse(path.read_text())):
         if isinstance(n, ast.Call) and len(n.args) >= 2 and isinstance(n.args[0], ast.Constant) \
@@ -27,6 +31,20 @@ def declared(path):
                     out[n.args[0].value] = type(ast.literal_eval(n.args[1]))
                 except ValueError:
                     out[n.args[0].value] = None          # 상수(geo.CAM_X 등): 타입은 아래에서 따로
+    return out
+
+
+def declared_cpp(src):
+    import re
+    out = {}
+    for t, name in re.findall(r'declare_parameter<([\w:<> ]+?)>\(\s*"(\w+)"', src):
+        out[name] = CPP_T.get(t.strip())
+    for name, v in re.findall(r'declare_parameter\(\s*"(\w+)"\s*,\s*([^,)]+)', src):
+        if name in out:
+            continue
+        v = v.strip()
+        out[name] = (bool if v in ('true', 'false') else float if re.fullmatch(r'-?\d+\.\d*', v) else
+                     int if re.fullmatch(r'-?\d+', v) else str if v.startswith('"') or v.startswith('std::string') else None)
     return out
 
 

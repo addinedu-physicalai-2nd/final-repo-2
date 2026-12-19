@@ -12,7 +12,7 @@
                        요청에 task_id 가 있을 때만 (12-14: 팀 통역 노드 mobile_robot_link 가 TaskEvent 로 바꿈.
                        조립 셀 /mission/event 와 같은 모양). 음성 요청(task_id 없음)은 예전 그대로
 
-팔은 arm_server 에 소켓으로 "run" 명령을 보낸다 (mobile_robot_arm.arm_client). 경로는 ~/tray_seq.json.
+팔은 arm_server 에 소켓으로 "run" 명령을 보낸다 (mobile_robot_arm.arm_client). 경로는 mobile_robot_arm/config/tray_seq.json.
 파라미터
   take_timeout (30.0)  내민 뒤 "됐어"를 기다리는 시간 [s]. 지나면 공구를 칸에 도로 넣음
   grasp_min (48.2)     집은 뒤 그리퍼 위치가 이보다 작으면 빈손 → 한 번 다시 집기
@@ -60,7 +60,7 @@ from mobile_robot_common.diag import diag_logger
 from .fetch_mission import FetchMission, StoreMission, pick_path, recover
 from . import mission_record
 
-SEQ_FILE = os.path.expanduser('~/tray_seq.json')
+SEQ_FILE = (os.environ.get('TRAY_SEQ') or os.path.expanduser('~/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json'))   # 저장소 (12-17)
 
 
 ARM_MOVING = ('moving_support', 'moving_done', 'moving_run', 'moving_policy', 'tracking')   # mobile_robot_safety.mux_core 와 같게

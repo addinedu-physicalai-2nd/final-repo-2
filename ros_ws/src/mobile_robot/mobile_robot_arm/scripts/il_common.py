@@ -43,7 +43,7 @@ class Cameras:
             raise SystemExit(f'카메라를 못 찾음: {miss} (v4l2-ctl --list-devices)')
         self.caps, self.last, self.t = {}, {}, {}
         for k, p in self.paths.items():
-            cap = cv2.VideoCapture(p, cv2.CAP_V4L2)
+            cap = cv2.VideoCapture(int(p.replace('/dev/video', '')), cv2.CAP_V4L2)   # 번호로 엶 (12-18: 경로 이름은 OpenCV 판에 따라 안 열림)
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)

@@ -80,18 +80,16 @@ public:
   Out on_follow_state(const std::string & s);
   // 노드가 부른 서비스의 답 (support / done / select / follow)
   Out on_service(const std::string & name, bool ok, const std::string & message);
-  // go_area (12-16): 노드가 돌린 go_area 프로그램의 단계 (이동·도킹 …) 와 끝 (종료 코드 0 = 도착·도킹 완료)
+  // go_area (12-17 액션): go_area_server 의 피드백 단계 (빠지기·경로·이동·도착·도킹) 와 결과.
+  // 자리 이름·좌표·도킹 표는 서버(areas.yaml·docks.yaml) 한 곳에서만 정함 → 모르는 자리는 서버가 REJECTED 결과로 알림
   Out on_go_area_stage(const std::string & stage, const std::string & message);
-  Out on_go_area_exit(int code, const std::string & last_line);
-  // 도착·도킹까지 되는 자리 (나머지는 REJECTED). 노드 파라미터 go_areas
-  void set_go_areas(const std::set<std::string> & a) {go_areas_ = a;}
+  // code = GoArea.Result (0 SUCCEEDED · 1 FAILED · 2 CANCELED · 3 REJECTED), 서버가 목표를 안 받으면 노드가 1 + 이유
+  Out on_go_area_result(uint8_t code, bool docked, const std::string & message);
 
   State state() const;
   const std::string & module_id() const {return module_id_;}
 
   static std::string stage_name(const std::string & mission_state);   // PICK → 집기 …
-  // go_area 출력 한 줄 → 단계 (없으면 ""): ↩️ 빠지기 · 🧭 경로 · 🚗 이동 · ✅ …도착 · 🔌 도킹
-  static std::string go_area_stage(const std::string & line);
   static std::string area_word(const std::string & area);   // assembly → 조립대 …
 
 private:
@@ -102,7 +100,7 @@ private:
   };
   std::string module_id_;
   std::optional<Task> active_;
-  std::set<std::string> seen_, go_areas_{"assembly"};
+  std::set<std::string> seen_;
   std::string mission_ = "IDLE", arm_ = "", follow_ = "", last_stage_, go_area_;
 
   bool mission_busy() const;

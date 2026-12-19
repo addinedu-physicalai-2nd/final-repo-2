@@ -35,7 +35,7 @@ import time
 
 from mobile_robot_common import handover as ho
 
-SEQ_FILE = os.path.expanduser('~/tray_seq.json')
+SEQ_FILE = (os.environ.get('TRAY_SEQ') or os.path.expanduser('~/vicpinky_ws/src/vicpinky_voice/mobile_robot_arm/config/tray_seq.json'))   # 저장소 (12-17)
 LOG_ROOT = os.path.expanduser('~/handover_logs')
 ARM = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll']
 JOINT = 'elbow_flex'
