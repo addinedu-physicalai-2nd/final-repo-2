@@ -50,7 +50,8 @@ CHANGED = {C + 'general_goal_checker.xy_goal_tolerance', C + 'general_goal_check
            LC + 'footprint', GC + 'footprint',
            'amcl.ros__parameters.update_min_a', 'amcl.ros__parameters.update_min_d',
            'behavior_server.ros__parameters.max_rotational_vel', 'behavior_server.ros__parameters.min_rotational_vel',
-           'behavior_server.ros__parameters.rotational_acc_lim', GC + 'plugins'}   # 12-17 밤 D150: 하드웨어(몸 실측)·맵(좁은 통로)에 맞춘 곳만
+           'behavior_server.ros__parameters.rotational_acc_lim', GC + 'plugins',
+           LC + 'transform_tolerance', GC + 'transform_tolerance'}   # 12-17 밤 D150 / 12-19 costmap transform_tolerance 1.0: 하드웨어(몸 실측)·맵(좁은 통로)에 맞춘 곳만
 
 
 def test_only_listed_changes_vs_original():

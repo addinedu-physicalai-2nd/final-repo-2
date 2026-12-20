@@ -352,11 +352,12 @@ double outside_route(const Route& R, const Pose& p) {
 }
 
 SimOut sim(const Route& R, unsigned seed, const Pose& fshift = {0, 0, 0}, std::array<double, 2> off = {0, 0},
-           std::array<double, 2>* learned = nullptr, bool undock = false, Pose* end = nullptr, bool transit = false) {
+           std::array<double, 2>* learned = nullptr, bool undock = false, Pose* end = nullptr, bool transit = false,
+           Pose cell_off = {0, 0, 0}) {  // 칸 안에서 실제로 선 자리 (언도킹, 칸 기준)
   std::mt19937 rng(seed);
   std::uniform_real_distribution<double> u(-1, 1);
   World w(R, fshift);
-  Pose truth = undock ? compose(compose(R.final_pose, fshift), {0.01 * u(rng), 0.01 * u(rng), 0.005 * u(rng)})  // 칸(충전) 안
+  Pose truth = undock ? compose(compose(compose(R.final_pose, fshift), cell_off), {0.01 * u(rng), 0.01 * u(rng), 0.005 * u(rng)})  // 칸(충전) 안
                       : compose(R.start, {0.04 * u(rng), 0.04 * u(rng), 0.05 * u(rng)});  // 손으로 놓은 자리 (12-16 21:11 실기: −2 cm·−2 cm·+2.7°)
   Pose odom{0, 0, 0};
   const double sv = 1.015, sw = 1.0 / 1.06, drift = 0.3 * M_PI / 180 / 60;
@@ -642,6 +643,20 @@ TEST(Openarm, FakeRobotUndocksToExit) {
   EXPECT_GT(dd, -28.0 * M_PI / 180);
   EXPECT_GT(o.min_clear, 0.08);
   EXPECT_LT(o.time, 40.0);
+}
+
+// 12-19 16:20 실기: 칸 안에서 4~6 cm 옆에 서 있을 때 언도킹이 '칸 직선에서 옆으로 +6 cm' 로 멈춤.
+// 뒤로 갈 때 옆 고치기 방향이 거꾸로였음 (길 왼쪽 = 뒤로 가는 몸의 오른쪽) → 옆이 줄어야 함
+// 16:32 실기: 손으로 넣어 6.2 cm 옆 → 시작하자마자 멈춤 → 뒤로 갈 길을 지금 자리로 나란히 옮김
+TEST(Openarm, UndockFromSideOffsetConverges) {
+  Route R = load_route(data("openarm_route.txt"));
+  for (double off : {0.045, -0.045, -0.065}) {  // -6.5 cm = 16:32 실기 (오른쪽 6.2 cm). 왼쪽 6.5 cm 는 시뮬 칸에서 벽 8 cm 안이라 '가까움' 멈춤이 맞음
+    Pose end;
+    SimOut o = sim(R, 9u, {0, 0, 0}, {0, 0}, nullptr, true, &end, false, {0, off, 0});
+    std::printf("언도킹 옆 %+.0f cm: %s\n", off * 100, o.text.c_str());
+    EXPECT_TRUE(o.ok) << off << " " << o.text;
+    EXPECT_EQ(o.text.find("옆으로"), std::string::npos) << o.text;
+  }
 }
 
 // 시작 → 관문 → 출구 직진 (transit, 칸 판 피해 비낌) 실제 길

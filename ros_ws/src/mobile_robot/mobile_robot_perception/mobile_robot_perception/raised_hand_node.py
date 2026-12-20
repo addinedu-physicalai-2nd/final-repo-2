@@ -98,6 +98,10 @@ class RaisedHandNode(Node):
         self.active_t = 0.0                            # 쉬기↔전부 바뀐 시각 (인식 장수를 새로 셈)
         # 깨우기 (12-14): wake_topic 에 "start …" 가 오면 상태와 상관없이 전부 인식, "stop" 까지 (최대 WAKE_MAX_SEC)
         self.wake_topic = p('wake_topic', '').value
+        # 다가가기 중 깨우기 (12-19): follow_topic(/follow/state) 이 다가가는 중이면 전부 인식. 이리 와는 임무가 아니라
+        # /mission/state 는 IDLE 그대로 → 대기(IDLE)에 쉬게 하려면 이리 와 (고르기 select_window·다가가기) 동안은 깨워야 함
+        self.follow_topic = p('follow_topic', '').value
+        self.following = False
         self.wake_t = 0.0
         self.last_proc = 0.0
         # 카메라 넘겨주기 (D41): release_topic(Bool) 이 true 인 동안 장치를 놓아 USB 대역폭을 비움 (정책 노드가 위·손목 카메라를 씀).
@@ -136,6 +140,8 @@ class RaisedHandNode(Node):
             self.create_subscription(String, self.active_topic, self.on_active, latched)
         if self.wake_topic:
             self.create_subscription(String, self.wake_topic, self.on_wake, 10)
+        if self.follow_topic:
+            self.create_subscription(String, self.follow_topic, self.on_follow, 10)
         if self.release_topic and self.cam is not None:
             from std_msgs.msg import Bool
             latched_b = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
@@ -194,9 +200,19 @@ class RaisedHandNode(Node):
             self.active_t = time.time()
             self.get_logger().info(f'인식 {"전부" if self.busy() else "원래대로"} ← {self.wake_topic} {m.data}')
 
+    def on_follow(self, m):
+        kind = m.data.split(' ')[0]
+        following = kind not in ('', 'OFF', 'DONE', 'NOT_FOUND', 'LOST', 'ARM_BUSY')
+        if following != self.following:
+            self.get_logger().info(f'이리 와 {"다가가는 중 → 전부 인식" if following else "끝"} ← {self.follow_topic} {m.data}')
+            self.active_t = time.time()
+        self.following = following
+
     def busy(self):
-        """전부 인식할 때: 임무 중이거나, 깨우기(보정·녹화) 중."""
-        return self.active or time.time() < self.wake_t
+        """전부 인식할 때: 임무 중이거나, 깨우기(보정·녹화) 중, 이리 와 (손 든 사람 고르는 동안·다가가는 동안)."""
+        now = time.time()
+        return (self.active or now < self.wake_t or self.following
+                or (self.select_window > 0 and now < self.select_until))
 
     def selecting(self, now):
         return self.select_window <= 0 or now < self.select_until

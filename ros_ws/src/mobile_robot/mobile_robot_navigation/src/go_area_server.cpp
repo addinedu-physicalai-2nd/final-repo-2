@@ -297,6 +297,13 @@ private:
   std::chrono::steady_clock::time_point scan_got_{};
 
   // 직선 접근 중 앞 막힘: 라이다 점이 몸 앞 look m 안·몸 폭(+2 cm) 안에 있으면 true (사람·물건). 라이다를 못 받으면 true (안전 쪽)
+  // 라이다가 sec 초 넘게 안 옴 (12-19 실기: 빅핑키 바퀴·라이다가 같이 끊겼는데 "앞이 막힘" 으로만 보임)
+  bool scan_lost(double sec)
+  {
+    std::lock_guard<std::mutex> l(scan_mx_);
+    return !scan_ || std::chrono::steady_clock::now() - scan_got_ > std::chrono::duration<double>(sec);
+  }
+
   bool front_blocked(double look)
   {
     sensor_msgs::msg::LaserScan::ConstSharedPtr m;
@@ -446,6 +453,7 @@ private:
       double v = std::fabs(e) < 0.35 ? door_speed_ : 0.4 * door_speed_;
       if (front_stop_ > 0 && front_blocked(front_stop_)) {
         v = 0;
+        if (scan_lost(5.0)) {cmd(0, 0); throw Abort{GoArea::Result::FAILED, "문 통과: 라이다 신호 끊김 (빅핑키 확인)"};}
         if (std::chrono::steady_clock::now() - blocked_since > 15s) {cmd(0, 0); throw Abort{GoArea::Result::FAILED, "문 통과: 앞이 15초 넘게 막힘"};}
         if (!was_blocked) {say("✋", "문 통과: 앞이 막혀 기다림 (문틀이면 옆으로 비킴)");}
         was_blocked = true;
@@ -494,6 +502,7 @@ private:
       const double w = c.w;
       if (v > 0 && front_stop_ > 0 && front_blocked(front_stop_)) {   // 앞 front_stop m 안에 무엇이 있으면 앞으로는 안 감 (제자리 돌기는 함)
         v = 0;
+        if (scan_lost(5.0)) {cmd(0, 0); throw Abort{GoArea::Result::FAILED, "직선 접근: 라이다 신호 끊김 (빅핑키 확인)"};}
         if (std::chrono::steady_clock::now() - *blocked_since > 15s) {cmd(0, 0); throw Abort{GoArea::Result::FAILED, "직선 접근: 앞이 15초 넘게 막힘"};}
         if (!*was_blocked) {say("✋", "직선 접근: 앞이 막혀 기다림 (사람·물건?)");}
         *was_blocked = true;

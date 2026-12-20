@@ -123,8 +123,10 @@
       <param name="select_window" value="8.0"/>   <!-- "이리 와" 를 들은 뒤 8초 동안만 손 든 사람을 고른다 -->
       <!-- 집는 동안(PICK)은 초당 1장만: GPU 를 정책(모방학습)에 비워 줌 (12-09 실기: 정책 추론이 느려 멈춤). 이리 와는 PICK 일 때 안 씀 -->
       <param name="active_topic" value="/mission/state"/>
-      <param name="idle_states" value="['PICK']"/>
-      <param name="start_active" value="true"/>
+      <!-- 12-19: 대기(IDLE)에도 초당 1장 (노트북이 버거워 도킹 사진 1.5 s 늦음). 이리 와(고르기 8초·다가가기)는 follow_topic 으로 깨움 -->
+      <param name="idle_states" value="['IDLE', 'PICK']"/>
+      <param name="follow_topic" value="/follow/state"/>
+      <param name="start_active" value="false"/>
       <param name="diag_name" value="perception_front"/>
       <remap from="/person/wrists" to="/front/person/wrists"/>
       <remap from="/person/debug_image/compressed" to="/front/person/debug_image/compressed"/>

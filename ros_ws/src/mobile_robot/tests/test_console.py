@@ -49,22 +49,35 @@ def Readiness(*a):
 
 def test_ready_checklist_then_done():
     r = Readiness(['arm', 'camera', 'odom'], 0.0)
-    assert r.seen('arm', 1.0, 'idle') == [('✅', '팔 연결 (idle)')]
-    assert r.seen('arm', 1.1) == []                           # 한 번만
+    assert r.seen('arm', 1.0, 'idle') == []                   # 켜는 동안은 조용히 (12-20)
     assert r.tick(2.0) == []
     r.seen('camera', 2.0)
     r.seen('odom', 2.5)
-    assert r.tick(2.6) == [('🤖', '준비 완료 — "핑키야" 하고 불러 주세요')]
+    out = r.tick(2.6)
+    assert len(out) == 1 and out[0][1].startswith('준비 완료 (팔 연결') and '빅핑키 바퀴' in out[0][1]
     assert r.tick(2.7) == []
 
 
 def test_missing_after_wait_says_what_to_check():
     r = Readiness(['arm', 'odom', 'scan'], 0.0)
     r.seen('arm', 1.0)
-    assert r.tick(10.0) == []
-    out = r.tick(31.0)
-    assert len(out) == 1 and '빅핑키 바퀴' in out[0][1] and '라이다' in out[0][1] and 'bringup' in out[0][1]
-    assert r.tick(32.0) == []                                 # 한 번만
+    assert r.tick(31.0) == []                                 # 60초까지는 기다림 (늦게 켜지는 노드)
+    out = r.tick(61.0)
+    assert len(out) == 1 and '안 켜짐' in out[0][1] and '빅핑키 바퀴' in out[0][1] and '라이다' in out[0][1] and 'bringup' in out[0][1]
+    assert r.tick(62.0) == []                                 # 한 번만
+
+
+def test_no_lost_warning_before_ready():
+    r = Readiness(['odom', 'scan'], 0.0)
+    r.seen('odom', 1.0)
+    assert r.tick(10.0) == []                                 # 라이다가 아직 → 바퀴 끊김도 안 알림
+
+
+def test_benign_startup_warnings_hidden():
+    ec = _ec()
+    assert ec.rosout_line(30, 'amcl', 'Failed to transform initial pose in time (...)') is None
+    assert ec.rosout_line(30, 'camera.usb_cam', 'framerate: 15.000000') is None
+    assert ec.rosout_line(40, 'amcl', 'Failed to transform initial pose') is not None   # 오류는 그대로
 
 
 def test_signal_lost_and_back():

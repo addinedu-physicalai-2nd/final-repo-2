@@ -21,7 +21,7 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 DEDUP_SEC = 5.0
-READY_WAIT = 30.0
+READY_WAIT = 60.0   # 12-20: 다 켜질 때까지 조용히 기다렸다 한 번만 알림
 LOST_SEC = 3.0
 # 이름: (✅ 글, 안 될 때 확인할 것, 끊김을 볼지)
 ITEMS = {
@@ -44,12 +44,13 @@ class Readiness:
         self.lost = set()
 
     def seen(self, name, now, extra=''):
+        """켜는 동안은 조용히 모으기만 (12-20: 늦게 켜지는 노드를 '안 됨' 으로 잘못 알리던 것). 끊겼다 돌아올 때만 알림."""
         out = []
         if name not in self.expect:
             return out
-        if name not in self.last:
-            out.append(('✅', ITEMS[name][0] + (f' ({extra})' if extra else '')))
-        elif name in self.lost:
+        if name in self.extra or extra:
+            self.extra[name] = extra or self.extra.get(name, '')
+        if name in self.lost:
             self.lost.discard(name)
             out.append(('✅', f'{ITEMS[name][0]} 신호 돌아옴'))
         self.last[name] = now
@@ -60,16 +61,26 @@ class Readiness:
         missing = [e for e in self.expect if e not in self.last]
         if not missing and not self.ready_said:
             self.ready_said = True
-            out.append(('🤖', '준비 완료 — "핑키야" 하고 불러 주세요'))
-        elif missing and not self.missing_said and now - self.t0 > READY_WAIT:
+            out.append(('🤖', '준비 완료 (' + ', '.join(ITEMS[e][0] for e in self.expect) + ') — "핑키야" 하고 불러 주세요'))
+        elif missing and not self.missing_said and not self.ready_said and now - self.t0 > READY_WAIT:
             self.missing_said = True
             hints = sorted({ITEMS[e][1] for e in missing})
-            out.append(('⚠️', '아직 안 됨: ' + ', '.join(ITEMS[e][0] for e in missing) + ' → 확인: ' + ', '.join(hints)))
+            out.append(('⚠️', f'{READY_WAIT:.0f}초 지나도 안 켜짐: ' + ', '.join(ITEMS[e][0] for e in missing) + ' → 확인: ' + ', '.join(hints)))
+        if not (self.ready_said or self.missing_said):
+            return out   # 다 켜지기 전엔 끊김도 안 봄
         for e, t in self.last.items():
             if ITEMS[e][2] and e not in self.lost and now - t > LOST_SEC:
                 self.lost.add(e)
                 out.append(('⚠️', f'{ITEMS[e][0]} 신호 끊김 ({LOST_SEC:.0f}초 넘게) → 확인: {ITEMS[e][1]}'))
         return out
+
+
+# 켤 때마다 나오지만 동작엔 문제없는 경고 (12-20: 화면에서 뺌, ~/.ros/log 엔 남음)
+BENIGN = ('framerate:', 'requesting incompatible QoS', 'Failed to transform initial pose',
+          'No planners specified', 'No goal checker was specified', 'No progress checker was specified',
+          'indexed_8bit_image', 'This warning will appear once')
+
+
 QUIET_NODES = {'event_console'}
 
 
@@ -89,7 +100,9 @@ def parse_event(data):
 def rosout_line(level, name, msg):
     """경고 이상만 (icon, text). 아니면 None."""
     if 'previous async trigger is still in progress' in msg:   # 팔 통신 한 주기(10ms)를 건너뜀: 한두 번은 정상 (12-09 아침에도 2번, D47)
-        return 'ℹ️', '팔 통신이 한 번 늦음 — 한두 번은 정상, 팔은 그대로. 전원 뽑지 말고, 팔이 멈추거나 ❌ 가 뜨면 "멈춰"'
+        return 'ℹ️', '팔 통신이 한 번 늦음 — 한두 번은 정상, 팔은 그대로. 전원 뽑지 말고, 팔이 멈추거나 오류가 뜨면 "멈춰"'
+    if level < Log.ERROR and any(b in msg for b in BENIGN):
+        return None
     if level >= Log.ERROR:
         return '❌', f'[{name}] {msg}'
     if level >= Log.WARN:

@@ -310,8 +310,8 @@ TEST(GoArea, RepoRoutesForFiveTrips) {   // 저장소 areas.yaml 의 길: 사용
     };
   using V = std::vector<std::string>;
   EXPECT_EQ(via("workspace", "openarm"), (V{"door4", "door3", "door1", "door1b"}));   // 오픈암 통로를 거슬러 가지 않음
-  EXPECT_EQ(via("home", "assembly"), (V{"door2a", "door2", "door1", "door1b"}));
-  EXPECT_EQ(via("home", "workspace"), (V{"door2a", "door2", "door3", "door4"}));
+  EXPECT_EQ(via("home", "assembly"), (V{"home_out", "door2a", "door2", "door1", "door1b"}));   // 12-19: 출구 → 남쪽 곧게 → home_out 에서 서쪽
+  EXPECT_EQ(via("home", "workspace"), (V{"home_out", "door2a", "door2", "door3", "door4"}));
   EXPECT_EQ(via("assembly", "workspace"), (V{"door1b", "door1", "door3", "door4"}));
   EXPECT_EQ(via("workspace", "assembly"), (V{"door4", "door3", "door1", "door1b"}));
   EXPECT_TRUE(via("assembly", "openarm").empty());
@@ -458,6 +458,17 @@ TEST(GoArea, RepoDoor2LineClear) {   // door2a → door2 서쪽으로 곧게 (�
   EXPECT_GE(transit_clearance(g, {p->x, p->y, M_PI}, {q->x, q->y}, 0.12, 0.54, 0.29), 0.02);
   EXPECT_GE(rotate_clearance(g, {q->x, q->y, M_PI}, -M_PI / 2, 0.12, 0.54, 0.29), 0.08);
   EXPECT_GE(rotate_clearance(g, {q->x, q->y, M_PI}, M_PI / 2, 0.12, 0.54, 0.29), 0.08);
+}
+
+TEST(GoArea, RepoHomeOutClear) {   // 12-19: 언도킹 출구(16:39 실기 1.667, -5.109, -96°) → home_out 남쪽 곧게 → 서쪽 돌기 → door2a 곧게
+  const Grid g = repo_grid();
+  const Areas a = parse_areas(slurp(CONFIG_DIR "/areas.yaml"), slurp(CONFIG_DIR "/docks.yaml"));
+  const Area * o = a.find("home_out"), * d = a.find("door2a");
+  ASSERT_TRUE(o && d);
+  const Pose2 ex{1.667, -5.109, -96.3 * M_PI / 180};
+  EXPECT_GE(transit_clearance(g, ex, {o->x, o->y}, 0.12, 0.54, 0.29), 0.03);   // 출구 옆이 원래 좁음 (출구 자리 몸 여유 5 cm)
+  EXPECT_GE(rotate_clearance(g, {o->x, o->y, -M_PI / 2}, M_PI, 0.12, 0.54, 0.29), 0.15);
+  EXPECT_GE(transit_clearance(g, {o->x, o->y, M_PI}, {d->x, d->y}, 0.12, 0.54, 0.29), 0.15);
 }
 
 TEST(GoArea, RepoDoorsTransitClear) {    // 저장소 문마다 두 방향: a 에서 어느 방향으로 와도 돌 수 있고, b 까지 곧게 지나갈 여유

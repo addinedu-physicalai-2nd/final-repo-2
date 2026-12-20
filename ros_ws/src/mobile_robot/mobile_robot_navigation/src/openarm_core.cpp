@@ -1195,6 +1195,16 @@ std::array<double, 2> Docker::st_undock_start(double t, const Pose& odom, const 
   if (fi < 1) return fail("길에 칸 직선·그 앞 구간이 없음");
   const Pts& Q = legs_[fi].path;  // 관문 → 칸
   back_path_.assign(Q.rbegin(), Q.rend());
+  // 12-19 16:32 실기: 칸 안에서 칸 직선보다 4~6 cm 옆에 서 있으면 (손으로 넣었거나 도킹이 옆으로 끝남) 뒤로 가자마자 '옆 6 cm 멈춤'.
+  // 칸 안은 지금 선 자리 그대로 곧게 빠지는 게 가장 안전 (지금 자리 = 벽에 안 닿는 자리) → 뒤로 갈 길 전체를 지금 옆 차이만큼 나란히 옮김
+  {
+    const Along a0 = along(back_path_, pm.x, pm.y);
+    const P2 f = back_path_.front(), l = back_path_.back();
+    const double len = std::max(1e-6, std::hypot(l[0] - f[0], l[1] - f[1]));
+    const double nx = -(l[1] - f[1]) / len, ny = (l[0] - f[0]) / len;  // 길 왼쪽
+    for (auto& q : back_path_) q = {q[0] + nx * a0.lat, q[1] + ny * a0.lat};
+    if (std::abs(a0.lat) > 0.01) say_("↔️", fmt("칸 직선에서 %+.1f cm 옆 → 그 자리에서 나란히 곧게 뒤로", a0.lat * 100));
+  }
   back_path_.front() = {pm.x, pm.y};  // 지금 자리에서
   const Pts& PL = legs_[fi - 1].path;
   const P2 e = Q.front(), b = point_at(PL, std::max(0.0, legs_[fi - 1].length() - 0.10)), a = PL.back();
@@ -1242,8 +1252,9 @@ std::array<double, 2> Docker::st_back(double t, const Pose& odom, const Pts* pts
   const bool inpocket = U < p_.pocket_len;  // 칸 안은 천천히 (들어올 때와 같게)
   double v = std::min({inpocket ? p_.speed_d : p_.speed_back, v_prev_ + p_.accel * p_.dt, 0.015 + std::sqrt(2.0 * p_.decel_stop * rem)});
   v = std::max(0.0, v);
-  // 뒤로 갈 때 옆 고치기: + V(왼쪽) 를 줄이려면 몸을 조금 왼쪽으로 (최대 1°)
-  const double steer = clamp(std::atan(1.5 * V), -1.0 * DEG, 1.0 * DEG);
+  // 뒤로 갈 때 옆 고치기 (최대 1°). V 는 길(뒤로 가는 쪽) 기준 왼쪽 = 몸의 오른쪽 → + V 를 줄이려면 몸을 오른쪽(시계)으로.
+  // 12-19 16:20 실기: 부호가 거꾸로라 칸 안 4 cm 옆에서 시작하면 옆이 커져 '+6 cm 멈춤' (test UndockFromSideOffsetConverges)
+  const double steer = clamp(-std::atan(1.5 * V), -1.0 * DEG, 1.0 * DEG);
   const double w = clamp(2.5 * wrap(final_.th + steer - pm.th), -0.08, 0.08);
   v_prev_ = v;
   return {-v, w};
