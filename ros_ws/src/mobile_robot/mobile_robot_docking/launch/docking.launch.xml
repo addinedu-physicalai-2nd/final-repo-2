@@ -20,7 +20,7 @@
   <arg name="cam_z" default="0.61"/>
   <arg name="mux" default="false"/>
   <arg name="compose" default="true"/>
-  <arg name="save_every" default="0.5"/>   <!-- marker_watch (C++, 12-17, 늘 켬): 사진 저장 간격 초 (0 = 안 함) -->
+  <arg name="save_every" default="0.0"/>   <!-- marker_watch (C++, 12-17, 늘 켬): 사진 저장 간격 초 (0 = 안 함). 12-19 기본 끔 (노트북 부하, 도킹 사진 1.5 s 늦음). 기록 필요하면 save_every:=0.5 -->
 
   <!-- 도킹만 시험: robot.launch 와 같은 twist_mux 설정 + wheel_guard (use_arm false = 팔 상태가 없어도 안 막음, 팔 상태가 오면 규칙대로) -->
   <group if="$(var mux)">
@@ -50,7 +50,8 @@
        12-15 실기에서 마커 노드에 영상이 10초에 0~5장만 가고 늦게 몰려 옴 → '안 보임'·움직이기 전 사진으로 재서 넘어감.
        같은 프로세스 + intra-process 면 메모리로 바로 넘김 (ROS 2 composition, 큰 영상의 표준 방식). compose:=false = 예전처럼 따로 -->
   <group if="$(var compose)">
-    <node_container pkg="rclcpp_components" exec="component_container_mt" name="dock_cam" namespace="" output="screen">
+    <!-- 12-19: 카메라 USB 가 잠깐 끊겨 죽으면 (Invalid v4l2 format) 3초 뒤 다시 켬 -->
+    <node_container pkg="rclcpp_components" exec="component_container_mt" name="dock_cam" namespace="" output="screen" respawn="true" respawn_delay="3.0">
       <composable_node pkg="usb_cam" plugin="usb_cam::UsbCamNode" name="usb_cam" namespace="camera">
         <param name="video_device" value="$(var video_device)"/>
         <param name="camera_info_url" value="$(var camera_info_url)"/>

@@ -11,7 +11,7 @@ source ~/vicpinky_ws/src/vicpinky_voice/scripts/mobile_aliases.sh
 |---|---|
 | `bu` (vic1) | 라이다·바퀴 (`ros2 launch vicpinky_bringup bringup.launch.xml`). 주차 시험이면 안 켬 |
 | `mobile_check` | USB 4개(팔로워·아래·위·손목 카메라) · vic1 · 메인 서버 · (켜져 있으면) 노드·`/cmd_vel` 보내는 노드 — 읽기만 |
-| `mobile_up` | 전부 켜기: 팔·미션·메인 연결(link)·현장 화면·말하기·이리 와 + 도킹(아래 카메라 이름으로) + Nav2(Smac+RPP, 문 통과) + 정책 실행기 + 정책 노드(1·2번 칸, 3번 칸 망치·도끼·드라이버). 화면엔 사건만, 기록은 `~/robot_logs/<날짜>/mobile_<시각>/`. **Ctrl+C = 끄기** |
+| `mobile_up` | 전부 켜기: 팔·미션·메인 연결(link)·현장 화면·말하기·이리 와 + 도킹(아래 카메라 이름으로) + Nav2(Smac+RPP, 문 통과) + 정책 실행기 + 정책 노드(1·2번 칸, 3번 칸 망치·도끼·드라이버). 화면엔 사건만, 기록은 `~/robot_logs/<날짜>/mobile_<시각>/`. **Ctrl+C = 끄기**. RViz 는 기본 끔(`mobile_up rviz` 로 켬). `mobile_up lite` = 부품 나르기만 (이리 와·정책 노드 끔, 노트북 가볍게) |
 | `mobile_down` | 끄기 (정책 → 실행기 → Nav2 → 도킹 → robot) + 터미널을 닫아도 남은 노드까지 정리. 팔은 home 에서 |
 | `mobile_watch` | 메인 ↔ 모바일 신호를 사람 말로 (명령 ▶, 진행 ·, 성공 ✔, 실패 ✖, 상태) — 보기만 |
 | `mobile_gui` | 현장 화면 `http://localhost:8090` (mobile_up 이 이미 켬. 따로 볼 때만) |

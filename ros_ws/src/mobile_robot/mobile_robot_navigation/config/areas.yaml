@@ -5,7 +5,7 @@
 #   / openarm = 통로 밖 빨간 화살표, 입구를 봄). 오픈암 칸 = 충전·home.
 map: map_1217_clean   # resolution 0.05, origin [-3.5567, -11.835]
 nodes:
-  assembly: {x: 0.416, y: -0.668, yaw: -1.564, dock: assembly}   # 12-18 16:00 save_area (로봇 자리)
+  assembly: {x: 0.415, y: -0.488, yaw: -1.564, dock: assembly}   # 12-19 17:30 실기: Nav2 도착이 도킹 시작점보다 16~26 cm 테이블 쪽 → '먼저 시작점으로' 를 오가다 실패 → 몸 방향 뒤로 18 cm (전 12-18 16:00 save_area (0.416, -0.668))
   openarm: {x: 2.362, y: -1.114, yaw: -1.538, dock: openarm, margin: 0.10, pre: openarm_pre}   # D164 12-18 라이다 TF 고침(축 앞 0.185 → 0): 몸 방향으로 +18.5 cm (전 (2.356, -0.929)). 이전: 12-17 21:05 앞으로 26 cm (20:56 값에서) (D150, 길 START 에서 46 cm)
   # ↑ openarm margin 0.10: 빨간 화살표 자리는 폭 약 0.9 m 구간 (양옆 13·14 cm, 이미 가운데). 오픈암 길 START (D146, 실기 검증)라 그대로 둠.
   #   넓은 곳(0.6 m 뒤)은 시작 찾기 범위(±60 cm) 끝이라 안 씀 (12-17 사용자와 결정, D150)
@@ -22,6 +22,7 @@ nodes:
   door1: {x: -2.030, y: -0.150}   # D172 12-18 최적화: 5 cm 문 쪽 (돌기 여유 8 cm)
   door1b: {x: -0.550, y: 0.000}   # D173 12-18 전체 탐색: 15 cm 문 쪽·20 cm 북쪽 (돌기 여유 10 cm)
   door2: {x: -2.000, y: -6.620}   # D172 통로 안 5 cm 문 쪽 (줄 여유 3 cm, 남·북 돌기 10·12 cm)
+  home_out: {x: 1.600, y: -6.550}   # 12-19 16:39 실기: 언도킹 출구(1.67, -5.11, 남쪽)에서 Nav2 가 door2a 로 바로 가며 빙 둘렀음 → 출구에서 남쪽으로 곧게 → 여기서 오른쪽(서쪽)으로 꺾어 door2a 로 곧게. 지도 여유: 직진 4 cm(출구 옆 좁은 곳 그대로)·돌기 27 cm·서쪽 23 cm
   door2a: {x: 0.200, y: -6.610}   # D171 가운데 방 쪽 (입구 x -1.45~-1.2, y -6.25~-7.10). door2a → door2 를 라이다로 곧게
   door3: {x: -2.000, y: -7.710}   # D173 5 cm 위로: door4 를 문 쪽으로 당겨도 문 줄이 문틈 가운데 (돌기 9.6 cm)
   door4: {x: 0.250, y: -8.150}   # D173 북쪽 벽 거리 그대로(y -8.15), 문 쪽 40 cm: 돌 때 엉덩이 여유 25 cm 그대로, 길 짧게
@@ -41,8 +42,8 @@ routes:
   "workspace>openarm": [door4, door3, door1, door1b]   # 3 → 2 → 1 → 대기 자리 → 오픈암 도킹 (통로를 거슬러 가지 않음)
   "workspace>assembly": [door4, door3, door1, door1b]
   "assembly>workspace": [door1b, door1, door3, door4]
-  "home>assembly": [door2a, door2, door1, door1b]              # 언도킹 → 출구 → 2 → 1 → 조립대
-  "home>workspace": [door2a, door2, door3, door4]             # 언도킹 → 출구 → 2 → 3 → 작업장
+  "home>assembly": [home_out, door2a, door2, door1, door1b]    # 언도킹 → 출구 → 남쪽 곧게 → 서쪽으로 꺾어 2 → 1 → 조립대 (12-19 home_out)
+  "home>workspace": [home_out, door2a, door2, door3, door4]   # 언도킹 → 출구 → 남쪽 곧게 → 서쪽으로 꺾어 2 → 3 → 작업장 (12-19 home_out)
   "assembly>openarm": []                       # 같은 방, 바로
   "openarm>assembly": []                       # 대기 자리(도킹 안 한 채)에서 → 같은 방
   "openarm>workspace": [door1b, door1, door3, door4]   # 대기 자리(도킹 안 한 채)에서 → 통로 말고 1 쪽으로

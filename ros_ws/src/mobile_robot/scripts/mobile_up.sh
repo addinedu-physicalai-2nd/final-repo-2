@@ -6,32 +6,40 @@
 #   4 exec    : 정책 실행기 (C++)
 #   5 policy  : 정책 노드 (1·2번 칸 + 3번 칸 망치·도끼·드라이버)
 # 화면에는 사건만, 전부는 ~/robot_logs/<날짜>/mobile_<시각>/ 에. 끄기: 여기서 Ctrl+C 또는 다른 터미널에서 mobile_down
+# 가볍게 (12-19 17:10 실기: 노트북이 버거워 도킹 사진이 1.5 초 늦게 와 '시작점에 못 맞춤'):
+#   mobile_up        RViz 끔 (위치는 화면 http://localhost:8090 에서), 나머지 전부
+#   mobile_up lite   부품 나르기만: + 이리 와(앞 카메라 사람 인식) 끔, 정책 노드·실행기 안 켬 (공구 잡기 안 함)
+#   mobile_up rviz   RViz 도 켬 (위치 맞출 때)
 S=~/vicpinky_ws/src/vicpinky_voice
 P=~/.ros/mobile_up.pids
-[ -f $P ] && { echo "⛔ 이미 켜져 있음 → mobile_down 먼저"; exit 1; }
+LITE=false; RVIZ=False
+for a in "$@"; do case $a in lite) LITE=true ;; rviz) RVIZ=True ;; *) echo "모르는 옵션 $a (lite | rviz)"; exit 1 ;; esac; done
+FOLLOW=true; $LITE && FOLLOW=false
+[ -f $P ] && { echo "안 됨: 이미 켜져 있음 → mobile_down 먼저"; exit 1; }
 source ~/venvs/mobile_robot/bin/activate 2>/dev/null
 source ~/vicpinky_ws/install/setup.bash
 D=~/robot_logs/$(date +%F)/mobile_$(date +%H%M%S); mkdir -p $D; ln -sfn $D ~/robot_logs/mobile_latest
 
 CAM=$(readlink -f /dev/v4l/by-id/usb-Sonix*Lenovo*-video-index0 2>/dev/null | head -1)
-[[ $CAM == /dev/video* ]] || { echo "⛔ 아래 카메라(Lenovo) 없음 → USB 확인 (mobile_check)"; exit 1; }
-[ -e /dev/omx_follower ] || { echo "⛔ 팔(팔로워) 없음 → 12V·USB 확인 (mobile_check)"; exit 1; }
+[[ $CAM == /dev/video* ]] || { echo "안 됨: 아래 카메라(Lenovo) 없음 → USB 확인 (mobile_check)"; exit 1; }
+[ -e /dev/omx_follower ] || { echo "안 됨: 팔(팔로워) 없음 → 12V·USB 확인 (mobile_check)"; exit 1; }
 if pgrep -f "lib/robot_state_publisher/robot_state_publisher" >/dev/null && ! pgrep -f vicpinky_bringup >/dev/null; then
-  echo "⚠️ 노트북에 robot_state_publisher 가 떠 있음 (빅핑키 TF 를 덮어씀) → 끔"; pkill -INT -f "lib/robot_state_publisher/robot_state_publisher"; sleep 1
+  echo "주의: 노트북에 robot_state_publisher 가 떠 있음 (빅핑키 TF 를 덮어씀) → 끔"; pkill -INT -f "lib/robot_state_publisher/robot_state_publisher"; sleep 1
 fi
-[ -n "$MAIN_URL" ] || echo "⚠️ MAIN_URL 없음 → 화면 상판 칸은 '모름' (mobile_aliases.sh 맨 위에 5090 주소)"
+[ -n "$MAIN_URL" ] || echo "주의: MAIN_URL 없음 → 화면 상판 칸은 '모름' (mobile_aliases.sh 맨 위에 5090 주소)"
 
 start() {  # 이름, 명령 → 자기 프로세스 묶음으로 뒤에서 (끌 때 묶음째)
   setsid bash -c "$2" > $D/$1.log 2>&1 < /dev/null &
   echo "$1 $!" >> $P
 }
-echo "📁 기록: $D"
-echo "📷 아래 카메라 $CAM · 도메인 ${ROS_DOMAIN_ID:-?}"
-start robot "ros2 run mobile_robot_tools robot link:=true policy_slots:=1,2,3 arm_teleop:=true hand_give:=false follow:=true hmi:=true"
+echo "기록: $D"
+echo "아래 카메라 $CAM · 도메인 ${ROS_DOMAIN_ID:-?}"
+start robot "ros2 run mobile_robot_tools robot link:=true policy_slots:=1,2,3 arm_teleop:=true hand_give:=false follow:=$FOLLOW hmi:=true"
 sleep 4
 start docking "ros2 launch mobile_robot_docking docking.launch.xml mux:=false video_device:=$CAM"
 sleep 3
-start nav "ros2 launch mobile_robot_navigation navigation.launch.xml cmd_vel_out:=/cmd_vel_nav rviz:=True nav:=smac door_transit:=true"
+start nav "ros2 launch mobile_robot_navigation navigation.launch.xml cmd_vel_out:=/cmd_vel_nav rviz:=$RVIZ nav:=smac door_transit:=true"
+if $LITE; then echo "가볍게: 이리 와·정책 노드 끔 (부품 나르기만)"; else
 start exec "ros2 run mobile_robot_policy_executor policy_executor"
 S3=""
 [ -d ~/il_models/act_grasp_slot3/060000 ] && S3="--slot3-hammer $HOME/il_models/act_grasp_slot3/060000 --slot3-axe $HOME/il_models/act_grasp_slot3/060000"
@@ -39,9 +47,9 @@ S3=""
 start policy "source ~/venvs/il_ros/bin/activate && cd $S && export PYTHONPATH=$S/mobile_robot_arm:\$PYTHONPATH && \
   HF_HUB_OFFLINE=1 python3 -u $S/mobile_robot_arm/scripts/il_policy_node.py \
   --slot1 $HOME/il_models/act_grasp_slot1/060000 --slot2 $HOME/il_models/act_grasp/060000 $S3"
+fi
 
-echo "✅ 켜는 중 — 화면 http://localhost:8090 · 신호 보기: 다른 터미널 mobile_watch · 끄기: 여기서 Ctrl+C"
-trap 'trap "" INT TERM; echo; echo "⏳ 끄는 중 — 한 번만 누르면 됨"; bash $S/scripts/mobile_down.sh; exit 0' INT TERM
-# 화면엔 사람이 알아야 할 줄만: robot 은 이미 사건만 (event_console), 나머지는 준비·오류만
-tail -n +1 -F $D/robot.log $D/nav.log $D/docking.log $D/policy.log $D/exec.log 2>/dev/null | grep --line-buffered -vE "^==> " | \
-  grep --line-buffered -E "^[0-9]{2}:[0-9]{2}:[0-9]{2} |정책 노드 준비|go_area.*(준비|ready)|ERROR|FATAL|process has died|Traceback"
+echo "켜는 중 — 화면 http://localhost:8090 · 신호 보기: 다른 터미널 mobile_watch · 끄기: 여기서 Ctrl+C"
+trap 'trap "" INT TERM; echo; echo "끄는 중 — 한 번만 누르면 됨"; bash $S/scripts/mobile_down.sh; exit 0' INT TERM
+# 화면엔 사람이 알아야 할 줄만, 아이콘 없이 역할별 구분선 (12-20 log_pretty.py). 원래 기록은 $D 에 그대로
+tail -n +1 -F $D/robot.log $D/nav.log $D/docking.log $D/policy.log $D/exec.log 2>/dev/null | python3 -u $S/scripts/log_pretty.py

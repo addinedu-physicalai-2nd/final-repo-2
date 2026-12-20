@@ -147,6 +147,7 @@ controller_server:
 local_costmap:
   local_costmap:
     ros__parameters:
+      transform_tolerance: 1.0   # 12-19 smac 와 같이 (기본 0.3 s → map→odom 0.73 s 늦을 때 Nav2 포기)
       update_frequency: 10.0
       publish_frequency: 5.0
       global_frame: odom
@@ -190,6 +191,7 @@ local_costmap:
 global_costmap:
   global_costmap:
     ros__parameters:
+      transform_tolerance: 1.0   # 12-19 위와 같음
       update_frequency: 1.0
       publish_frequency: 1.0
       global_frame: map

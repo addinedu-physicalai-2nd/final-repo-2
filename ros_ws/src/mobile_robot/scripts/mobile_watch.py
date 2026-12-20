@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mobile_watch (12-19): 메인 ↔ 모바일 신호를 사람 말로 한 줄씩 (보기만, 아무것도 보내지 않음).
 
-  메인 → 모바일  /mobile/task/command  "▶ 메인: 망치 트레이에서 받기 (c-5)"
+  메인 → 모바일  /mobile/task/command  "명령  메인: 망치 트레이에서 받기 (c-5)"
   모바일 → 메인  /mobile/task/event    "  받음 / 공구 들고 트레이 치우길 기다림 / 성공 / 실패: 이유"
   모바일 상태    /mobile/state         바뀔 때만 "  상태: 기다리는 중 — 트레이에서 공구를 받아 들고 기다림"
 노드가 아직 없어도 기다림. 끄기: Ctrl+C
@@ -43,31 +43,34 @@ class Watch(Node):
         self.create_subscription(TaskEvent, '/mobile/task/event', self.on_ev, 10)
         self.create_subscription(ModuleState, '/mobile/state', self.on_st, latched)
         self.last = None
-        self.say('👀 메인 ↔ 모바일 신호 보는 중 (Ctrl+C 끄기)')
+        self.say('메인 ↔ 모바일 신호 보는 중 (Ctrl+C 끄기)')
 
     @staticmethod
     def say(t):
-        print(time.strftime('%H:%M:%S ') + t, flush=True)
+        print(time.strftime('%H:%M:%S  ') + t, flush=True)
 
     def on_cmd(self, c):
         who = '화면' if c.job_id == 'HMI' else '메인'
-        self.say(f'▶ {who}: {title(c)}  ({c.task_id})')
+        print(f'------------ {title(c)} ------------', flush=True)
+        self.say(f'명령  {who}: {title(c)}  ({c.task_id})')
 
     def on_ev(self, e):
         w = EV.get(e.state, str(e.state))
         code = e.message.isupper() and ' ' not in e.message
         if e.state == 1:
             if e.stage:
-                self.say(f'   · {e.stage}')
+                self.say(f'진행  {e.stage}')
             return
         msg = f': {e.message}' if e.message and not code and e.state >= 3 else ''
-        self.say(f'   {"✔" if e.state == 2 else "✖" if e.state >= 3 else "·"} {w}{msg}  ({e.task_id})')
+        self.say(f'{"결과" if e.state >= 2 else "진행"}  {w}{msg}  ({e.task_id})')
 
     def on_st(self, s):
         key = (s.state, s.message)
         if key != self.last:
             self.last = key
-            self.say(f'   상태: {ST.get(s.state, s.state)}' + (f' — {s.message}' if s.message else ''))
+            if s.state == 1:
+                return   # 작업 중 상태는 '진행' 줄과 같아서 안 냄
+            self.say(f'상태  {ST.get(s.state, s.state)}' + (f': {s.message}' if s.message else ''))
 
 
 def main():
