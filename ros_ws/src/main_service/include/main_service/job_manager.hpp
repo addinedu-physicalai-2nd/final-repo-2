@@ -72,6 +72,7 @@ struct JobConfig
   // 모바일 주차 시험: 모바일이 오픈암 앞에 세워져 있고 바퀴를 안 씀 (팔만). 켜면 모바일 위치 = openarm,
   // 공구 가져오기는 주슬롯에 넣으면 끝 (사람에게 가기·들어 주기 없음), 모바일을 움직이는 작업은 실패로 받지 않음
   bool mobile_parked = false;
+  bool tray_out = false;                    // 공구 집기 (yaml 기본 true): 오픈암 pick_tool 은 right_receive 까지, 모바일 도킹 뒤 tray_out 으로 모바일 쪽 (false = 예전 한 번에)
   // 트레이 받기: 오픈암 tray_home 이 이 stage 를 알리면 모바일에 confirm (트레이가 OMX 길에서 비켜난 때). "" = tray_home 이 끝난 뒤
   std::string take_confirm_stage = "";
 
@@ -79,7 +80,7 @@ struct JobConfig
   std::map<std::string, double> step_timeout_s = {   // type → 초. 0 = 제한 없음 (사람이 끝내는 일)
     {"go_area", 180.0}, {"come_to_person", 120.0}, {"store_tool", 120.0}, {"arm_home", 60.0},
     {"deliver", 180.0}, {"assemble", 0.0}, {"support_tray", 0.0},
-    {"pick_tool", 180.0}, {"tray_home", 120.0}, {"hang_tool", 180.0}, {"take_from_tray", 300.0}, {"move_to_aux", 90.0},
+    {"pick_tool", 180.0}, {"tray_out", 90.0}, {"tray_home", 120.0}, {"hang_tool", 180.0}, {"take_from_tray", 300.0}, {"move_to_aux", 90.0},
     {"fetch_tool", 120.0}};
   double default_step_timeout_s = 120.0;    // 표에 없는 type
   double module_silence_s = 5.0;            // 지금 단계 모듈의 ModuleState 가 이만큼 안 오면 실패 (꺼짐·끊김). 0 = 안 봄

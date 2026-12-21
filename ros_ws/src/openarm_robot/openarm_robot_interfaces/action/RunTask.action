@@ -1,9 +1,11 @@
 # main_service 작업 하나 실행 (link_node → task_runner). TaskCommand 하나 = goal 하나
-#   pick_tool : 왼팔 ACT 집기 ∥ 오른팔 트레이 집기 → 트레이에 놓기 → 트레이를 오른쪽(모바일 쪽, right_cart_omx)으로 빼고 대기
+#   pick_tool : 왼팔 ACT 집기 ∥ 오른팔 트레이 집기 → 트레이에 놓기 → 트레이 든 채 right_receive 에서 대기
+#               (task_runner pick_stop_receive: false 면 예전처럼 right_cart_omx 까지)
+#   tray_out  : right_receive → 트레이를 오른쪽(모바일 쪽, right_cart_omx)으로 빼고 대기 (main 이 모바일 도킹 뒤 보냄)
 #   tray_home : 카트 자세에서 빼기 → right_receive → 트레이 거치대에 놓기 → 그리퍼 열기 → right_standby
 #   hang_tool : 오른팔 ACT 로 모바일 보조슬롯(2) 공구 집기 → right_hang_start → 걸기 ACT → right_standby
 string task_id           # TaskCommand.task_id (로그용)
-string type              # pick_tool / tray_home / hang_tool
+string type              # pick_tool / tray_out / tray_home / hang_tool
 string tool              # 공구 id (driver / hammer / axe ...), tray_home 은 ""
 int32 slot -1            # 모바일 칸 (hang_tool = 2)
 ---

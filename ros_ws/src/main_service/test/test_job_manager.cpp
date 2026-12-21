@@ -866,6 +866,41 @@ TEST(JobManager, ProductAndToolParkedButLoaded)   // 주차돼 있어도 공구�
   EXPECT_EQ(plan[1].key, "deliver");
 }
 
+TEST(JobManager, FetchToolTrayOutAfterDocking)   // 12-21: 집기는 right_receive 까지 ∥ 도킹 → 도킹 끝나면 tray_out → 받기
+{
+  JobConfig cfg;
+  cfg.tray_out = true;
+  Rig r(cfg);
+  const std::string id = r.jm.submit(say("fetch", "hammer"), 0);
+  const auto & plan = r.jm.job(id)->plan;
+  ASSERT_GE(plan.size(), 3u);
+  EXPECT_EQ(plan[0].key, "pick");
+  EXPECT_EQ(plan[0].cmds.size(), 2u);                // pick_tool ∥ go_area(openarm)
+  EXPECT_EQ(plan[1].key, "tray_out");
+  EXPECT_EQ(plan[1].cmds[0].module_id, "openarm");
+  EXPECT_EQ(plan[1].cmds[0].type, "tray_out");
+  EXPECT_EQ(plan[1].cmds[0].tool, "hammer");
+  EXPECT_EQ(plan[2].key, "take");
+  EXPECT_EQ(r.types(2), "openarm pick_tool, mobile go_area");
+  r.ok_last(2);                                      // 둘 다 끝나야
+  EXPECT_EQ(r.types(1), "openarm tray_out");
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile take_from_tray");
+}
+
+TEST(JobManager, ProductAndToolTrayOut)   // 부품+공구도 같은 순서 (조립 셀 → 집기 ∥ 도킹 → tray_out → 받기)
+{
+  JobConfig cfg;
+  cfg.tray_out = true;
+  Rig r(cfg);
+  const std::string id = r.jm.submit(say("fetch_product", "hammer", 2), 0);
+  const auto & plan = r.jm.job(id)->plan;
+  ASSERT_EQ(plan.size(), 7u);
+  EXPECT_EQ(plan[2].key, "pick");
+  EXPECT_EQ(plan[3].key, "tray_out");
+  EXPECT_EQ(plan[4].key, "take");
+}
+
 TEST(JobManager, ProductAndToolAlreadyLoaded)   // 공구가 이미 실려 있으면 오픈암 안 거치고 조립 셀만 들름
 {
   Rig r;

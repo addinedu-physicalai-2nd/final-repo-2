@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """② 작업 실행층: link_node 의 RunTask goal → 실물에서 검증한 데모 스크립트를 subprocess 로 실행.
 
-  pick_tool(tool) : [oa_lerobot.sh left] scenario1_run.py <tool>  (왼팔 ACT ∥ 트레이 집기 → 놓기 → right_cart_omx 대기)
+  pick_tool(tool) : [oa_lerobot.sh left] scenario1_run.py <tool> --cart ''  (왼팔 ACT ∥ 트레이 집기 → 놓기 → right_receive 대기)
+  tray_out        : scenario1_run.py --cart-only --cart-exit ''   (right_receive → right_cart_omx, 모바일 도킹 뒤)
   tray_home       : scenario1_run.py --cart-only --tray-home      (빼기 → right_receive → 거치대에 놓기 → standby)
   hang_tool(tool) : hang_demo.py --take --auto --tool <model>    (보조슬롯 공구 take ACT → right_hang_start → 걸기 ACT)
 
@@ -39,7 +40,9 @@ class TaskRunner(Node):
         self.pick_tools = list(self.declare_parameter('pick_tools', ['hammer', 'axe', 'driver']).value)
         self.hang_tools = list(self.declare_parameter('hang_tools', ['hammer']).value)
         # 스크립트에 더 넘길 옵션 (예: pick_args "--policy-timeout 25")
-        self.args = {t: self.declare_parameter(f'{t}_args', '').value for t in ('pick_tool', 'tray_home', 'hang_tool')}
+        self.args = {t: self.declare_parameter(f'{t}_args', '').value for t in ('pick_tool', 'tray_out', 'tray_home', 'hang_tool')}
+        # true = pick_tool 은 트레이를 right_receive 까지만 (모바일 쪽으로 빼기는 tray_out). false = 예전처럼 한 번에 right_cart_omx
+        self.pick_stop_receive = bool(self.declare_parameter('pick_stop_receive', True).value)
         # pick_tool 전에 LeRobot 설정을 왼팔 프로필로 (hang_tool 이 오른팔 프로필로 바꿔 놓았을 수 있음). "" = 안 바꿈
         self.pick_profile = self.declare_parameter('pick_profile', 'left').value
         os.makedirs(self.log_dir, exist_ok=True)
@@ -56,7 +59,9 @@ class TaskRunner(Node):
         if g.type == 'pick_tool':
             if self.pick_tools and g.tool not in self.pick_tools:
                 return None, f'pick_tool 은 {self.pick_tools} 만 (받은 것 {g.tool})'
-            cmd = [self.python, 'scenario1_run.py', g.tool]
+            cmd = [self.python, 'scenario1_run.py', g.tool] + (['--cart', ''] if self.pick_stop_receive else [])
+        elif g.type == 'tray_out':
+            cmd = [self.python, 'scenario1_run.py', g.tool or 'hammer', '--cart-only', '--cart-exit', '']
         elif g.type == 'tray_home':
             cmd = [self.python, 'scenario1_run.py', 'hammer', '--cart-only', '--tray-home']
         elif g.type == 'hang_tool':

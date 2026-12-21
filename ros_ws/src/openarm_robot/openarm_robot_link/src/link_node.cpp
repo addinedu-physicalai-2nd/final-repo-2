@@ -1,6 +1,6 @@
 // ① 입구층: main_service ↔ 오픈암 모듈 (도메인 51, 밖으로는 factory_interfaces 만)
 //
-//  /openarm/task/command (TaskCommand) → type pick_tool / tray_home / hang_tool 이면 task_runner 의 RunTask action 으로
+//  /openarm/task/command (TaskCommand) → type pick_tool / tray_out / tray_home / hang_tool 이면 task_runner 의 RunTask action 으로
 //     (main_service job_manager 의 오픈암 명령. 예전 이름 load_tool 은 pick_tool 로 받음)
 //  /openarm/task/event   (TaskEvent)   ← ACCEPTED → RUNNING(stage 바뀔 때) → SUCCEEDED/FAILED/CANCELED
 //  /openarm/state        (ModuleState) ← state_period_s 마다 + 바뀔 때
@@ -30,7 +30,8 @@ namespace
 {
 // 받는 type 과 사람이 읽는 이름 (ModuleState.message)
 const std::map<std::string, std::string> kTypes = {
-  {"pick_tool", "집어서 트레이로"}, {"tray_home", "트레이 받침대로"}, {"hang_tool", "보조슬롯에서 집어 걸기"}};
+  {"pick_tool", "집어서 트레이로"}, {"tray_out", "트레이를 모바일 쪽으로"}, {"tray_home", "트레이 받침대로"},
+  {"hang_tool", "보조슬롯에서 집어 걸기"}};
 }  // namespace
 
 class LinkNode : public rclcpp::Node
@@ -110,7 +111,7 @@ private:
       event(c.task_id, TaskEvent::REJECTED, "", -1.0f, "모르는 type: " + c.type);
       return;
     }
-    if (cmd->tool.empty() && cmd->type != "tray_home") {
+    if (cmd->tool.empty() && cmd->type != "tray_home" && cmd->type != "tray_out") {
       event(c.task_id, TaskEvent::REJECTED, "", -1.0f, "tool 이 비었음");
       return;
     }

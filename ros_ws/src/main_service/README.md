@@ -26,7 +26,8 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 | 부품 두 개 가져와 | `fetch_product` (count) | mobile `go_area(assembly)` → assembly `deliver(count)` → mobile `come_to_person` |
 | 부품 세 개 작업장으로 갖다줘 | `fetch_product` (count, area=workspace) | … → mobile `go_area(workspace)` |
 | 망치 가져와 | `fetch` (tool) | ① 다른 공구가 실려 있으면 먼저 **반납** (아래) |
-| | | ② openarm `pick_tool(tool)` ∥ mobile `go_area(openarm)` (이미 도킹돼 있으면 pick 만) |
+| | | ② openarm `pick_tool(tool)` ∥ mobile `go_area(openarm)` (이미 도킹돼 있으면 pick 만). 집기는 트레이 든 채 `right_receive` 까지 |
+| | | ②' 둘 다 끝나면 (= 도킹 완료) openarm `tray_out` — 트레이를 모바일 쪽(`right_cart_omx`)으로 (12-21, `tray_out: true`) |
 | | | ③ mobile `take_from_tray(tool, slot=1)` — 트레이에서 집어 들고 기다림 → (WAIT_CLEAR) openarm `tray_home` → 끝나면 mobile `confirm` → 주슬롯에 넣음 |
 | | | ④ mobile `come_to_person` → ⑤ mobile `fetch_tool(tool, 1)` (사람 앞에서 주슬롯 공구를 들어 줌, 끝나면 칸 비움) |
 | 망치 작업장으로 가져와 | `fetch` (tool, area=workspace) | ①~③ 같음 → ④ mobile `go_area(workspace)` 로 끝 (그다음 "이리 와" = 사람에게 오기만) |

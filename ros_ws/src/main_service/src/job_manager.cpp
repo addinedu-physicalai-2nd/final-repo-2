@@ -447,6 +447,11 @@ bool JobManager::build_plan(Job & j, double now)
       }
       j.plan.push_back(line("pick", docked ? "오픈암: " + j.tool + " 집어 트레이로" :
         "오픈암: " + j.tool + " 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹", both, j.tool));
+      if (cfg_.tray_out) {                                       // 집기는 right_receive 까지, 도킹이 끝난 뒤 트레이를 모바일 쪽으로
+        Cmd o = tmpl("openarm", "tray_out");
+        o.tool = j.tool;
+        j.plan.push_back(line("tray_out", "오픈암: 트레이를 모바일 쪽으로", {o}, j.tool));
+      }
       Cmd t = tmpl("mobile", "take_from_tray");
       t.tool = j.tool;
       t.slot = 1;

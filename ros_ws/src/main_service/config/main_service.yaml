@@ -24,6 +24,7 @@ main_service:
       assemble: 0.0
       support_tray: 0.0
       pick_tool: 180.0              # 오픈암: 왼팔이 타공판에서 집어 → 오른팔 트레이 → 트레이를 오른쪽으로 빼고 대기
+      tray_out: 90.0                # 오픈암: right_receive → 트레이를 모바일 쪽(right_cart_omx)으로
       tray_home: 120.0              # 오픈암: 트레이를 몸 쪽으로 빼서 받침대에 놓고 standby
       hang_tool: 180.0              # 오픈암: 오른팔이 모바일 보조슬롯에서 집어 타공판에 걸기
       take_from_tray: 300.0         # 모바일: OMX 가 트레이에서 집어 들고 기다림 → (tray_home 끝) confirm → 주슬롯 (전체)
@@ -37,6 +38,9 @@ main_service:
     # 모바일 주차 시험: 모바일이 오픈암 앞에 세워져 있고 바퀴를 안 씀 (모바일 sys_up). 공구 가져오기 = 오픈암 집기 → 트레이 받기 → 주슬롯에서 끝
     # 모바일 이동이 있는 작업(부품·이리 와·구역)은 실패로 받지 않음. 켤 때만: ros2 launch ... mobile_parked:=true
     mobile_parked: false
+    # 공구 집기 (12-21): 오픈암은 모바일이 출발할 때 집기 시작해 트레이 든 채 right_receive 에서 대기,
+    # 모바일 도킹이 끝나면 tray_out 으로 트레이를 모바일 쪽으로. false = 예전처럼 pick_tool 하나로 카트 자세까지 (오픈암 pick_stop_receive 와 같이 바꿀 것)
+    tray_out: true
     module_silence_s: 5.0           # 지금 단계 모듈의 ModuleState(1 s 주기)가 이만큼 안 오면 실패. 0 = 안 봄
     # 기록 (DBManager): 5090 로컬 MySQL (db/setup_mysql.sh). 비밀번호는 환경변수 MAIN_DB_PASSWORD
     # MySQL 이 없거나 연결이 안 되면 로그만 남기고 기록 없이 계속 돈다
