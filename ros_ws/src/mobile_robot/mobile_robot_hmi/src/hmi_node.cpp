@@ -162,7 +162,8 @@ private:
       if (auto r = cli.Get("/api/state"); r && r->status == 200) {
         try {
           const Json j = Json::parse(r->body);
-          const Json & sl = j["slots"];
+          // 12-21: main 이 slots 를 jobs 안으로 옮김 ({"jobs": {"slots": [...]}}) → 둘 다 봄
+          const Json & sl = j["slots"].is_arr() ? j["slots"] : j["jobs"]["slots"];
           if (sl.is_arr()) {
             for (size_t i = 0; i < sl.size(); ++i) {slots.push_back(sl[i].is_str() ? sl[i].str() : "");}
             ok = true;
