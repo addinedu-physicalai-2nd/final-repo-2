@@ -483,10 +483,15 @@ bool JobManager::build_plan(Job & j, double now)
   }
   // simple: 한 줄
   const std::string module = j.title == "assemble" ? "assembly" : "mobile";
-  if (j.title == "store_tool" && j.slot <= 0) {             // 칸을 안 말했으면 빈 칸 (주슬롯 먼저)
-    j.slot = empty_slot();
-    if (j.slot > 0) {
-      log_("  " + j.id + ": 빈 칸 " + std::to_string(j.slot) + "번에 넣기");
+  if (j.title == "store_tool") {                           // 넣어줘·갖다놔 = 언제나 주슬롯. 보조슬롯은 반납(오픈암에 걸기) 전용
+    if (j.slot > 1) {
+      log_("  " + j.id + ": 보조슬롯은 반납용이라 주슬롯(1번)에 넣음");
+    }
+    j.slot = 1;
+    if (!slot_tool_.empty() && !slot_tool_[0].empty()) {
+      finish(j, JobStatus::Failed, "주슬롯에 " + slot_tool_[0] +
+        " 이 있음 (보조슬롯은 반납용). 먼저 가져가거나 반납해야 넣을 수 있음", now);
+      return false;
     }
   }
   Cmd c = tmpl(module, j.title);
@@ -634,18 +639,32 @@ void JobManager::step_done(Job & j, PlanStep & p)
       mobile_at_ = kPerson;
     }
   }
+  auto only_in = [this](int s, const std::string & t) {   // 공구는 하나뿐: 그 칸에 넣으면 다른 칸의 같은 공구는 지움 (장부 꼬임 방지)
+      if (t.empty() || t == "?") {
+        return;
+      }
+      for (size_t i = 0; i < slot_tool_.size(); ++i) {
+        if (static_cast<int>(i) + 1 != s && slot_tool_[i] == t) {
+          log_("  장부: " + std::to_string(i + 1) + "번 칸의 " + t + " 지움 (" + std::to_string(s) + "번 칸에 넣음)");
+          slot_tool_[i].clear();
+        }
+      }
+    };
   if (p.key == "move_aux") {
     set(1, "");
     set(2, p.tool);
+    only_in(2, p.tool);
   } else if (p.key == "hang") {
     set(2, "");
   } else if (p.key == "take") {
     set(1, p.tool);
+    only_in(1, p.tool);
   } else if (p.key == "hand") {                      // 사람이 받아 감 → 그 칸 비움
     set(j.slot, "");
   } else if (p.key == "store_tool") {                // 사람이 공구를 칸에 넣음 → 장부 갱신
     if (j.slot > 0 && j.slot <= static_cast<int>(slot_tool_.size())) {
       set(j.slot, j.tool.empty() ? "?" : j.tool);   // "?" = 뭔가 있음 (공구 모름) → 빈 칸으로 안 씀
+      only_in(j.slot, j.tool);
       log_("  장부: " + std::to_string(j.slot) + "번 칸 = " + slot_tool_[j.slot - 1]);
     } else if (!j.tool.empty()) {
       log_("  장부: " + j.tool + " 을 넣은 칸을 모름 (/mobile/slots 로 맞춰짐)");

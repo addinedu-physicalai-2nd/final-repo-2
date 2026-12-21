@@ -360,20 +360,22 @@ TEST(JobManager, PausedStopsTheClock)
   EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
 }
 
-TEST(JobManager, StoreUpdatesLedger)
+TEST(JobManager, StoreUpdatesLedger)             // 2번 칸을 말해도 주슬롯에 (보조슬롯은 반납용)
 {
   Rig r;
   Intent in = say("store", "driver");
   in.slot = 2;
   r.jm.submit(in, 0);
   EXPECT_EQ(r.last().type, "store_tool");
+  EXPECT_EQ(r.last().slot, 1);
   r.ok();
-  EXPECT_EQ(r.jm.slots()[1], "driver");
+  EXPECT_EQ(r.jm.slots()[0], "driver");
+  EXPECT_EQ(r.jm.slots()[1], "");
   r.jm.submit(say("fetch", "driver"), 1);          // 넣어 둔 걸 다시 달라 → 오픈암 안 거침, 사람에게 와서 들어 줌
   EXPECT_EQ(r.last().type, "come_to_person");
   r.ok();
   EXPECT_EQ(r.last().type, "fetch_tool");
-  EXPECT_EQ(r.last().slot, 2);
+  EXPECT_EQ(r.last().slot, 1);
 }
 
 TEST(JobManager, FetchToolEmptyMobile)          // 빈 모바일: 오픈암 집기 ∥ 모바일 도킹 → OMX 가 주슬롯 → 트레이 원위치 ∥ 작업장
@@ -639,22 +641,43 @@ TEST(JobManager, JobIdAndTaskId)                  // job_id: 종류 + 번호 (�
   EXPECT_EQ(r.jm.submit(say("fetch_product", "", 1), 0), "D42");
 }
 
-TEST(JobManager, StoreToolPicksEmptySlot)         // 칸을 안 말한 넣어줘: 장부의 빈 칸을 정해서 보내고, 끝나면 장부에 적음
+TEST(JobManager, StoreToolMainSlotOnly)           // 넣어줘: 언제나 주슬롯. 주슬롯이 차 있으면 보조슬롯에 넣지 않고 실패
 {
   JobConfig cfg;
   cfg.slots_init = {"driver", ""};
   Rig r(cfg);
-  r.jm.submit(say("store", "spanner"), 0);
-  EXPECT_EQ(r.last().type, "store_tool");
+  const size_t n0 = r.sent.size();
+  const std::string id = r.jm.submit(say("store", "spanner"), 0);
+  EXPECT_EQ(r.sent.size(), n0);                            // 안 보냄
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Failed);
+  EXPECT_EQ(r.jm.slots()[1], "");
+}
+
+TEST(JobManager, StoreClearsSameToolElsewhere)    // 공구는 하나뿐: 주슬롯에 넣으면 장부의 다른 칸 같은 공구는 지움 (반납이 두 번 걸기로 꼬이지 않게)
+{
+  JobConfig cfg;
+  cfg.slots_init = {"", "hammer"};
+  Rig r(cfg);
+  r.jm.submit(say("store", "hammer"), 0);
+  EXPECT_EQ(r.last().slot, 1);
+  r.ok();
+  EXPECT_EQ(r.jm.slots()[0], "hammer");
+  EXPECT_EQ(r.jm.slots()[1], "");
+  r.jm.submit(say("return", "hammer"), 1);                 // 도킹 → 주슬롯 → 보조슬롯 → 걸기 (걸기 한 번)
+  EXPECT_EQ(r.types(1), "mobile go_area");
+  r.ok();
+  EXPECT_EQ(r.last().type, "move_to_aux");
+  r.ok();
+  EXPECT_EQ(r.last().type, "hang_tool");
   EXPECT_EQ(r.last().slot, 2);
   r.ok();
-  EXPECT_EQ(r.jm.slots()[1], "spanner");
+  EXPECT_EQ(r.jm.job("TR1")->status, JobStatus::Succeeded);
 }
 
 TEST(JobManager, HoldWhileModulePaused)           // 멈춰 뒤 모바일 PAUSED: 새 작업은 보내지 않고 기다림, 제자리로는 바로, 풀리면 보냄
 {
   JobConfig cfg;
-  cfg.slots_init = {"driver", ""};
+  cfg.slots_init = {"", "driver"};
   Rig r(cfg);
   r.jm.on_module_state("mobile", 4, "", "멈춘 작업: confirm 또는 arm_home", 0);
   const size_t n0 = r.sent.size();
@@ -674,7 +697,7 @@ TEST(JobManager, HoldWhileModulePaused)           // 멈춰 뒤 모바일 PAUSED
   r.jm.tick(31.0);
   ASSERT_EQ(r.sent.size(), n0 + 2);
   EXPECT_EQ(r.last().type, "store_tool");
-  EXPECT_EQ(r.last().slot, 2);
+  EXPECT_EQ(r.last().slot, 1);
   r.ok(32.0);
   EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
 }
