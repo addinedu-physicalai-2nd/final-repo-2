@@ -178,7 +178,21 @@ std::string JobManager::submit(const Intent & in, double now)
       }
       return "";
     }
-    if (a == "fetch_product") {
+    if (a == "fetch_product" && !in.tool.empty()) {   // "부품 두 개랑 망치 가져와" → 공구 작업에 완성품을 얹어 한 번에
+      j.kind = "tool";
+      kind = "DT";
+      j.tool = in.tool;
+      j.product = std::clamp(in.count > 0 ? in.count : 1, 1, cfg_.max_count);
+      j.dest = cfg_.tool_dest;                     // 끝: 공구 가져오기와 같은 규칙 (작업장을 말하면 작업장까지만)
+      if (!in.area.empty()) {
+        if (std::find(cfg_.go_areas.begin(), cfg_.go_areas.end(), in.area) != cfg_.go_areas.end()) {
+          j.dest = in.area;
+        } else {
+          log_("가져갈 수 없는 구역이라 무시 (area \"" + in.area + "\")");
+        }
+      }
+      j.title = "부품 " + std::to_string(j.product) + "개 + " + in.tool + (j.dest.empty() ? " 가져오기" : " " + j.dest + " 로");
+    } else if (a == "fetch_product") {
       j.kind = "product";
       kind = "D";
       j.count = std::clamp(in.count > 0 ? in.count : 1, 1, cfg_.max_count);
@@ -398,6 +412,24 @@ bool JobManager::build_plan(Job & j, double now)
       log_("  " + j.tool + " 이 모바일 " + std::to_string(j.slot) + "번 칸에 있음 → 오픈암 안 거침");
       back.clear();
     }
+    // 부품 + 공구: 조립 셀 먼저. 돌려놓을 공구가 없으면 출발과 함께 오픈암이 공구를 집어 트레이에 두고 기다림
+    const bool early_pick = j.product > 0 && back.empty() && slot_of(j.tool) <= 0;
+    if (j.product > 0) {
+      Cmd g = tmpl("mobile", "go_area");
+      g.area = cfg_.assembly_area;
+      std::vector<Cmd> first = {g};
+      if (early_pick) {
+        Cmd p = tmpl("openarm", "pick_tool");
+        p.tool = j.tool;
+        first.push_back(p);
+      }
+      j.plan.push_back(line("go_assembly", early_pick ? "모바일: 조립 셀 앞 도킹 ∥ 오픈암: " + j.tool + " 집어 트레이로" :
+        "모바일: 조립 셀 앞 도킹", first, early_pick ? j.tool : ""));
+      Cmd d = tmpl("assembly", "deliver");
+      d.count = j.product;
+      j.plan.push_back(line("deliver", "조립 셀: 완성품 " + std::to_string(j.product) + "개 싣기", {d}));
+      docked = false;                                            // 조립 셀에 다녀오므로 오픈암 앞이 아님
+    }
     for (const auto & [t, s] : back) {
       add_return(j, t, s, docked);
     }
@@ -405,16 +437,22 @@ bool JobManager::build_plan(Job & j, double now)
       return true;
     }
     if (slot_of(j.tool) <= 0) {
-      Cmd p = tmpl("openarm", "pick_tool");
-      p.tool = j.tool;
-      std::vector<Cmd> both = {p};
-      if (!docked) {
+      if (early_pick) {                                          // 공구는 이미 트레이 위 → 모바일만 오픈암 앞으로
         Cmd g = tmpl("mobile", "go_area");
         g.area = cfg_.openarm_area;
-        both.push_back(g);
+        j.plan.push_back(line("go_openarm", "모바일: 오픈암 앞 도킹", {g}));
+      } else {
+        Cmd p = tmpl("openarm", "pick_tool");
+        p.tool = j.tool;
+        std::vector<Cmd> both = {p};
+        if (!docked) {
+          Cmd g = tmpl("mobile", "go_area");
+          g.area = cfg_.openarm_area;
+          both.push_back(g);
+        }
+        j.plan.push_back(line("pick", docked ? "오픈암: " + j.tool + " 집어 트레이로" :
+          "오픈암: " + j.tool + " 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹", both, j.tool));
       }
-      j.plan.push_back(line("pick", docked ? "오픈암: " + j.tool + " 집어 트레이로" :
-        "오픈암: " + j.tool + " 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹", both, j.tool));
       Cmd t = tmpl("mobile", "take_from_tray");
       t.tool = j.tool;
       t.slot = 1;
@@ -430,7 +468,7 @@ bool JobManager::build_plan(Job & j, double now)
     } else if (cfg_.mobile_parked) {
       log_("  주차 시험: " + j.tool + " 이 이미 모바일에 있어 할 일 없음");
       return true;
-    } else if (!(j.dest.empty() ? mobile_at_ == kPerson : mobile_at_ == j.dest)) {
+    } else if (j.product > 0 || !(j.dest.empty() ? mobile_at_ == kPerson : mobile_at_ == j.dest)) {   // 부품을 실었으면 꼭 이동
       j.plan.push_back(line(j.dest.empty() ? "come" : "go_dest", dest_label(j), {to_dest(j)}));
     }
     if (j.dest.empty()) {                                        // 사람 앞에서 OMX 가 주슬롯 공구를 들어 줌

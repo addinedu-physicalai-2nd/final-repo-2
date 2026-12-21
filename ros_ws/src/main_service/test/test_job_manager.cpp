@@ -769,3 +769,73 @@ TEST(JobManager, MobileParkedEndsAtSlot)        // 주차 시험: 도킹 안 보
   const std::string rt = r.jm.submit(say("return", "hammer"), 2);   // 반납은 도킹 없이 (주슬롯 → 보조 → 걸기)
   EXPECT_EQ(r.types(1), "mobile move_to_aux");
 }
+
+TEST(JobManager, ProductAndToolOneTrip)         // "부품 두 개랑 망치 가져와": 조립 셀 → 오픈암 → 사람, 한 작업
+{
+  Rig r;
+  const std::string id = r.jm.submit(say("fetch_product", "hammer", 2), 0);
+  ASSERT_FALSE(id.empty());
+  EXPECT_EQ(id.rfind("DT", 0), 0u);
+  ASSERT_EQ(r.sent.size(), 2u);                    // 출발과 함께 오픈암이 공구를 집어 둠
+  EXPECT_EQ(r.types(2), "mobile go_area, openarm pick_tool");
+  EXPECT_EQ(r.sent[0].area, "assembly");
+  EXPECT_EQ(r.sent[1].tool, "hammer");
+  r.ok_last(2);
+  EXPECT_EQ(r.types(1), "assembly deliver");
+  EXPECT_EQ(r.last().count, 2);
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile go_area");         // 작업장에 안 들르고 바로 오픈암 앞으로
+  EXPECT_EQ(r.last().area, "openarm");
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile take_from_tray");  // 공구는 이미 트레이 위 → pick_tool 다시 안 보냄
+  const Cmd take = r.last();
+  r.ev(take, ACCEPTED);
+  r.ev(take, RUNNING, "", "WAIT_CLEAR");
+  EXPECT_EQ(r.types(1), "openarm tray_home");
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile confirm");
+  r.ok();
+  r.ok_cmd(take);
+  EXPECT_EQ(r.jm.slots()[0], "hammer");
+  EXPECT_EQ(r.types(1), "mobile come_to_person");
+  r.ok();
+  EXPECT_EQ(r.types(1), "mobile fetch_tool");
+  r.ok();
+  EXPECT_EQ(r.jm.job(id)->status, JobStatus::Succeeded);
+  EXPECT_EQ(r.jm.job(id)->plan.size(), 6u);
+  int go_assembly = 0;
+  for (const auto & c : r.sent) {
+    go_assembly += c.type == "go_area" && c.area == "assembly";
+  }
+  EXPECT_EQ(go_assembly, 1);
+}
+
+TEST(JobManager, ProductAndToolToWorkspace)     // 작업장을 말하면 작업장까지만 (들어 주기 없음)
+{
+  Rig r;
+  Intent in = say("fetch_product", "hammer", 3);
+  in.area = "workspace";
+  const std::string id = r.jm.submit(in, 0);
+  const auto & plan = r.jm.job(id)->plan;
+  ASSERT_EQ(plan.size(), 5u);
+  EXPECT_EQ(plan[0].key, "go_assembly");
+  EXPECT_EQ(plan[1].key, "deliver");
+  EXPECT_EQ(plan[2].key, "go_openarm");
+  EXPECT_EQ(plan[3].key, "take");
+  EXPECT_EQ(plan[4].key, "go_dest");
+  EXPECT_EQ(plan[4].cmds[0].area, "workspace");
+}
+
+TEST(JobManager, ProductAndToolAlreadyLoaded)   // 공구가 이미 실려 있으면 오픈암 안 거치고 조립 셀만 들름
+{
+  Rig r;
+  r.jm.on_slots({"hammer", ""}, true, 0);
+  const std::string id = r.jm.submit(say("fetch_product", "hammer", 1), 0);
+  const auto & plan = r.jm.job(id)->plan;
+  ASSERT_EQ(plan.size(), 4u);
+  EXPECT_EQ(plan[0].key, "go_assembly");
+  EXPECT_EQ(plan[0].cmds.size(), 1u);              // pick_tool 없음
+  EXPECT_EQ(plan[1].key, "deliver");
+  EXPECT_EQ(plan[2].key, "come");                   // 사람에게 (이미 사람 앞이어도 부품 때문에 이동)
+  EXPECT_EQ(plan[3].key, "hand");
+}

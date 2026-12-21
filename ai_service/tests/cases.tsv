@@ -64,3 +64,5 @@ Pinky, 드라이브 가져다줘	{"module":"mobile","action":"fetch","tool":"dri
 핑키야 지금 모바일에 뭐 실려있어	{"module": "mobile", "action": "ask_load"}
 핑키야 뭐 싣고 있어?	{"module": "mobile", "action": "ask_load"}
 핑키야 망치 가져와	{"module": "mobile", "action": "fetch", "tool": "hammer"}
+핑키야 부품 두 개랑 망치 가져와	{"module": "mobile", "action": "fetch_product", "count": 2, "tool": "hammer"}
+핑키야 망치랑 부품 세 개 작업장으로 갖다줘	{"module": "mobile", "action": "fetch_product", "count": 3, "tool": "hammer", "area": "workspace"}

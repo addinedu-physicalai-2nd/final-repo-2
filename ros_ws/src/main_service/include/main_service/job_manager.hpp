@@ -130,6 +130,7 @@ struct Job
   std::string tool;
   int slot = -1;
   int count = 1;
+  int product = 0;                          // 공구와 같이 가져올 완성품 개수 (0 = 공구만). 있으면 조립 셀 → 오픈암 → dest 한 번에
   std::string dest;                         // 가져간 뒤 갈 곳. "" = 말한 사람에게 (come_to_person), "workspace" = 작업장 (go_area)
   std::vector<PlanStep> plan;               // 시작할 때 세움 (장부·모바일 위치 기준)
   std::vector<StepRun> cur;                 // 지금 줄에서 보낸 명령들 (비면 단계 없음)

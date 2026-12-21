@@ -49,10 +49,12 @@ def validate(it, text, module=None):
         return rules.intent('unknown')
     if a == 'fetch_product' and area is not None:                 # 부품 가져갈 곳: 말에 작업장이 있을 때만 (지어내기 방지)
         area = area if area == rules.find_dest(rules.norm(text)) else None
+    if a == 'fetch_product' and tool is not None:                 # 부품 + 공구: 말에 그 공구 이름이 있을 때만 (지어내기 방지)
+        tool = tool if tool == rules.find_tool(rules.norm(text)) else None
     if module and not rules.allowed(module, a):
         return rules.intent('unknown')
     keep = {'fetch': ('tool',), 'return': ('tool',), 'store': ('tool', 'slot'), 'go': ('area',), 'assemble': ('count',),
-            'fetch_product': ('count', 'area')}.get(a, ())
+            'fetch_product': ('count', 'area', 'tool')}.get(a, ())
     out = rules.intent(a)
     for k, v in (('tool', tool), ('slot', slot), ('area', area), ('count', count)):
         if k in keep:

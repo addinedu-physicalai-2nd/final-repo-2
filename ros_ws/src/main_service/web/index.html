@@ -242,6 +242,7 @@
       <div class="grp"><label>공구</label>
         <select id="c-tool"><option value="driver">드라이버</option><option value="hammer">망치</option><option value="axe">도끼</option><option value="wrench">스패너</option></select>
         <button class="primary" data-cmd="fetch">가져와</button><button data-cmd="fetch-ws">작업장으로</button><button data-cmd="return">반납</button></div>
+      <div class="grp" title="위에서 고른 부품 개수와 공구를 한 번에: 조립 셀 → 오픈암 → 목적지"><label>부품+공구</label><button data-cmd="combo">나에게</button><button data-cmd="combo-ws">작업장으로</button></div>
       <div class="grp"><label>모바일</label><button data-cmd="come">이리 와</button><button data-cmd="go">작업장으로</button><button data-cmd="home">팔 제자리</button><button data-cmd="done">됐어</button><button data-cmd="ask">뭐 실렸어?</button></div>
       <span class="cmdres" id="cmdres" aria-live="polite"></span>
     </div>
@@ -380,6 +381,8 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => {
     product: {action: 'fetch_product', count: n, area: 'workspace', text: `부품 ${n}개 작업장으로`},
     'product-me': {action: 'fetch_product', count: n, text: `부품 ${n}개 가져와`},
     fetch: {action: 'fetch', tool: t, text: `${ko(t)} 가져와`}, 'fetch-ws': {action: 'fetch', tool: t, area: 'workspace', text: `${ko(t)} 작업장으로 가져와`},
+    combo: {action: 'fetch_product', count: n, tool: t, text: `부품 ${n}개랑 ${ko(t)} 가져와`},
+    'combo-ws': {action: 'fetch_product', count: n, tool: t, area: 'workspace', text: `부품 ${n}개랑 ${ko(t)} 작업장으로`},
     'return': {action: 'return', tool: t, text: `${ko(t)} 반납해`},
     come: {action: 'come', text: '이리 와'}, go: {action: 'go', area: 'workspace', text: '작업장으로 가'},
     home: {action: 'home', text: '제자리로'}, ask: {action: 'ask_load', text: '지금 모바일에 뭐 실려 있어'}, done: {action: 'done', text: '됐어'}, stop: {action: 'stop', text: '멈춰'},

@@ -55,6 +55,10 @@ def test_validate_drops_made_up_slot_and_count():
         == rules.intent('fetch_product')
     assert validate({'action': 'fetch_product', 'tool': None, 'slot': None, 'area': None, 'count': 3}, '부품 두 개 가져와') \
         == rules.intent('fetch_product', count=2)
+    assert validate({'action': 'fetch_product', 'tool': 'hammer', 'slot': None, 'area': None, 'count': 2},
+                    '부품 두 개랑 망치 가져와') == rules.intent('fetch_product', tool='hammer', count=2)
+    assert validate({'action': 'fetch_product', 'tool': 'hammer', 'slot': None, 'area': None, 'count': 2},
+                    '부품 두 개 가져와') == rules.intent('fetch_product', count=2)          # 말에 없는 공구는 버림
     assert validate({'action': 'fly'}, 'x') is None
     assert validate({'action': 'fetch', 'tool': 'saw'}, '톱 가져와') is None
 
@@ -138,3 +142,11 @@ def test_bare_stop():
     for text in ['핑키야 그만', '핑키야 정지', '핑키야 스톱', '핑키야 멈춰']:
         m = p.interpret(text)
         assert m is not None and m['action'] == 'stop', (text, m)
+
+
+def test_parse_product_and_tool_together():
+    assert rules.parse('부품 두 개랑 망치 가져와') == rules.intent('fetch_product', tool='hammer', count=2)
+    assert rules.parse('망치랑 부품 세 개 작업장으로 갖다줘') == \
+        rules.intent('fetch_product', tool='hammer', count=3, area='workspace')
+    assert rules.parse('망치 가져와') == rules.intent('fetch', tool='hammer')                 # 공구만은 그대로
+    assert rules.parse('부품 두 개 가져와') == rules.intent('fetch_product', count=2)          # 부품만도 그대로

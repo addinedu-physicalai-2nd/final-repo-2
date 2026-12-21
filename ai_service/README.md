@@ -31,7 +31,7 @@ main_service ◀─────────────────────�
 | `module` | 호출어로 정한 로봇. 지금은 `mobile` 만 (`--module` 시험용으로 `assembly` `openarm`) |
 | `text` | 받아 적은 문장 전체 (호출어 포함, 기록용) |
 | `action` | `stop` `fetch` `fetch_product` `store` `support` `done` `home` `come` `go` `return` `ask_load` `assemble` `cancel` `unknown` |
-| `tool` | `driver` `hammer` `axe` `wrench` / 없음 `""` |
+| `tool` | `driver` `hammer` `axe` `wrench` / 없음 `""` (fetch_product 에 있으면 "부품 두 개랑 망치 가져와" = 부품 + 공구 한 번에) |
 | `slot` | `1` `2` / 없음 `-1` (사람이 말한 경우만) |
 | `area` | `workspace` (go, 또는 fetch_product 를 작업장으로) / 없음 `""` |
 | `count` | 개수 / 없음 `0` (main_service 가 1로) |

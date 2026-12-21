@@ -37,6 +37,7 @@ MAX_COUNT = 10
 
 # 모바일: "부품 두 개 가져와" → 조립 셀 완성품을 실어 와서 사람에게 (main_service: 조립 셀 도킹 → 적재 → 사람에게)
 #       "부품 세 개 작업장으로 갖다줘" → 마지막에 사람 대신 작업장(area workspace)으로
+#       "부품 두 개랑 망치 가져와" → fetch_product + tool (main_service: 조립 셀 → 오픈암 → 사람, 한 작업)
 RETURN_WORDS = ('반납', '돌려줘', '돌려보내', '갖다걸어', '걸어놔', '걸어줘')   # 오픈암 타공판에 다시 걸기 (공구 없으면 실린 것)
 ASK_LOAD_WORDS = ('실려있', '실렸', '뭐실었', '뭐싣고', '뭐들고있', '뭐가있어', '뭐있어', '뭐가실', '뭐실')   # "지금 모바일에 뭐 실려 있어"
 PRODUCT_WORDS = ('부품', '완성품', '조립품', '제품', '결합품')
@@ -124,6 +125,9 @@ def parse(text):
         slot = find_slot(t)
         if slot or tool:
             return intent('store', tool=tool, slot=slot)
+    if tool and any(w in t for w in PRODUCT_WORDS) and any(w in t for w in FETCH_WORDS):   # '부품 두 개랑 망치 가져와' → 한 번에
+        n = find_count(t)                          # main_service: 조립 셀 → 오픈암 → 사람(또는 작업장) 한 작업
+        return intent('fetch_product', tool=tool, count=min(n, MAX_COUNT) if n else None, area=find_dest(t))
     if tool and any(w in t for w in FETCH_WORDS):  # '와줘' 겹침 → 이리 와 보다 먼저
         return intent('fetch', tool=tool)
     if not tool and any(w in t for w in PRODUCT_WORDS) and any(w in t for w in FETCH_WORDS):   # '조립품' → 조립보다 먼저
