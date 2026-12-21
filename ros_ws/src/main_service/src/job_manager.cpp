@@ -412,19 +412,11 @@ bool JobManager::build_plan(Job & j, double now)
       log_("  " + j.tool + " 이 모바일 " + std::to_string(j.slot) + "번 칸에 있음 → 오픈암 안 거침");
       back.clear();
     }
-    // 부품 + 공구: 조립 셀 먼저. 돌려놓을 공구가 없으면 출발과 함께 오픈암이 공구를 집어 트레이에 두고 기다림
-    const bool early_pick = j.product > 0 && back.empty() && slot_of(j.tool) <= 0;
+    // 부품 + 공구: 조립 셀 먼저 → 적재가 끝나 모바일이 오픈암으로 출발할 때 오픈암도 공구를 집음 (아래 pick ∥ 도킹)
     if (j.product > 0) {
       Cmd g = tmpl("mobile", "go_area");
       g.area = cfg_.assembly_area;
-      std::vector<Cmd> first = {g};
-      if (early_pick) {
-        Cmd p = tmpl("openarm", "pick_tool");
-        p.tool = j.tool;
-        first.push_back(p);
-      }
-      j.plan.push_back(line("go_assembly", early_pick ? "모바일: 조립 셀 앞 도킹 ∥ 오픈암: " + j.tool + " 집어 트레이로" :
-        "모바일: 조립 셀 앞 도킹", first, early_pick ? j.tool : ""));
+      j.plan.push_back(line("go_assembly", "모바일: 조립 셀 앞 도킹", {g}));
       Cmd d = tmpl("assembly", "deliver");
       d.count = j.product;
       j.plan.push_back(line("deliver", "조립 셀: 완성품 " + std::to_string(j.product) + "개 싣기", {d}));
@@ -437,22 +429,16 @@ bool JobManager::build_plan(Job & j, double now)
       return true;
     }
     if (slot_of(j.tool) <= 0) {
-      if (early_pick) {                                          // 공구는 이미 트레이 위 → 모바일만 오픈암 앞으로
+      Cmd p = tmpl("openarm", "pick_tool");
+      p.tool = j.tool;
+      std::vector<Cmd> both = {p};
+      if (!docked) {
         Cmd g = tmpl("mobile", "go_area");
         g.area = cfg_.openarm_area;
-        j.plan.push_back(line("go_openarm", "모바일: 오픈암 앞 도킹", {g}));
-      } else {
-        Cmd p = tmpl("openarm", "pick_tool");
-        p.tool = j.tool;
-        std::vector<Cmd> both = {p};
-        if (!docked) {
-          Cmd g = tmpl("mobile", "go_area");
-          g.area = cfg_.openarm_area;
-          both.push_back(g);
-        }
-        j.plan.push_back(line("pick", docked ? "오픈암: " + j.tool + " 집어 트레이로" :
-          "오픈암: " + j.tool + " 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹", both, j.tool));
+        both.push_back(g);
       }
+      j.plan.push_back(line("pick", docked ? "오픈암: " + j.tool + " 집어 트레이로" :
+        "오픈암: " + j.tool + " 집어 트레이로 ∥ 모바일: 오픈암 앞 도킹", both, j.tool));
       Cmd t = tmpl("mobile", "take_from_tray");
       t.tool = j.tool;
       t.slot = 1;

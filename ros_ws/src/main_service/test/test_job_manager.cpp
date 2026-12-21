@@ -776,18 +776,19 @@ TEST(JobManager, ProductAndToolOneTrip)         // "부품 두 개랑 망치 가
   const std::string id = r.jm.submit(say("fetch_product", "hammer", 2), 0);
   ASSERT_FALSE(id.empty());
   EXPECT_EQ(id.rfind("DT", 0), 0u);
-  ASSERT_EQ(r.sent.size(), 2u);                    // 출발과 함께 오픈암이 공구를 집어 둠
-  EXPECT_EQ(r.types(2), "mobile go_area, openarm pick_tool");
-  EXPECT_EQ(r.sent[0].area, "assembly");
-  EXPECT_EQ(r.sent[1].tool, "hammer");
-  r.ok_last(2);
+  ASSERT_EQ(r.sent.size(), 1u);                    // 처음엔 모바일만 조립 셀로 (오픈암은 아직 안 집음)
+  EXPECT_EQ(r.types(1), "mobile go_area");
+  EXPECT_EQ(r.last().area, "assembly");
+  r.ok();
   EXPECT_EQ(r.types(1), "assembly deliver");
   EXPECT_EQ(r.last().count, 2);
   r.ok();
-  EXPECT_EQ(r.types(1), "mobile go_area");         // 작업장에 안 들르고 바로 오픈암 앞으로
-  EXPECT_EQ(r.last().area, "openarm");
-  r.ok();
-  EXPECT_EQ(r.types(1), "mobile take_from_tray");  // 공구는 이미 트레이 위 → pick_tool 다시 안 보냄
+  ASSERT_EQ(r.sent.size(), 4u);                    // 모바일이 오픈암으로 출발할 때 오픈암도 공구를 집음
+  EXPECT_EQ(r.types(2), "openarm pick_tool, mobile go_area");
+  EXPECT_EQ(r.sent[2].tool, "hammer");
+  EXPECT_EQ(r.sent[3].area, "openarm");
+  r.ok_last(2);
+  EXPECT_EQ(r.types(1), "mobile take_from_tray");
   const Cmd take = r.last();
   r.ev(take, ACCEPTED);
   r.ev(take, RUNNING, "", "WAIT_CLEAR");
@@ -820,7 +821,8 @@ TEST(JobManager, ProductAndToolToWorkspace)     // 작업장을 말하면 작업
   ASSERT_EQ(plan.size(), 5u);
   EXPECT_EQ(plan[0].key, "go_assembly");
   EXPECT_EQ(plan[1].key, "deliver");
-  EXPECT_EQ(plan[2].key, "go_openarm");
+  EXPECT_EQ(plan[2].key, "pick");                    // pick_tool ∥ go_area(openarm)
+  EXPECT_EQ(plan[2].cmds.size(), 2u);
   EXPECT_EQ(plan[3].key, "take");
   EXPECT_EQ(plan[4].key, "go_dest");
   EXPECT_EQ(plan[4].cmds[0].area, "workspace");
@@ -834,7 +836,7 @@ TEST(JobManager, ProductAndToolAlreadyLoaded)   // 공구가 이미 실려 있�
   const auto & plan = r.jm.job(id)->plan;
   ASSERT_EQ(plan.size(), 4u);
   EXPECT_EQ(plan[0].key, "go_assembly");
-  EXPECT_EQ(plan[0].cmds.size(), 1u);              // pick_tool 없음
+  EXPECT_EQ(plan[0].cmds.size(), 1u);
   EXPECT_EQ(plan[1].key, "deliver");
   EXPECT_EQ(plan[2].key, "come");                   // 사람에게 (이미 사람 앞이어도 부품 때문에 이동)
   EXPECT_EQ(plan[3].key, "hand");
