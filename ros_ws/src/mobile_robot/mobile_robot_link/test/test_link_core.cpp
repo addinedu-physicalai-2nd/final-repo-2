@@ -138,6 +138,7 @@ TEST(LinkCore, ConfirmIsInstant)
   lk::LinkCore idle;
   auto d = idle.on_command(cmd("t-1", "confirm"));                                             // 임무 없음 = 트레이 정리
   EXPECT_TRUE(has_action(d, lk::Action::ARM, "done"));
+  EXPECT_TRUE(d.says.empty());                                                                  // 받친 트레이가 없으면 말 안 함 (팔이 거절 말)
 }
 
 TEST(LinkCore, SupportTrayUsesArmState)
@@ -145,6 +146,8 @@ TEST(LinkCore, SupportTrayUsesArmState)
   lk::LinkCore c;
   auto a = c.on_command(cmd("t-1", "support_tray"));
   EXPECT_TRUE(has_action(a, lk::Action::ARM, "support"));
+  ASSERT_EQ(a.says.size(), 1u);
+  EXPECT_EQ(a.says[0], "받쳐 드릴게요");                                         // 12-22 대답 (모바일 스피커)
   EXPECT_TRUE(c.on_service("support", true, "moving_support 시작").events.empty());
   EXPECT_EQ(last_state(c.on_arm_state("moving_support")), lk::ev::RUNNING);
   EXPECT_EQ(last_state(c.on_arm_state("supporting")), lk::ev::RUNNING);       // 받치는 동안은 작업 중 (사람이 끝냄)
@@ -152,6 +155,8 @@ TEST(LinkCore, SupportTrayUsesArmState)
   EXPECT_EQ(last_state(c.on_command(cmd("t-2", "fetch_tool", "driver", 1))), lk::ev::REJECTED);   // 트레이 든 채 다른 일 안 받음
   auto d = c.on_command(cmd("t-3", "confirm"));                                // 됐어 → 트레이 정리
   EXPECT_TRUE(has_action(d, lk::Action::ARM, "done"));
+  ASSERT_EQ(d.says.size(), 1u);
+  EXPECT_EQ(d.says[0], "트레이 정리할게요");
   EXPECT_EQ(last_state(d), lk::ev::SUCCEEDED);                                  // confirm 명령 자체는 바로 끝
   EXPECT_EQ(last_state(c.on_arm_state("moving_done")), lk::ev::RUNNING);
   auto f = c.on_arm_state("idle");
@@ -172,6 +177,8 @@ TEST(LinkCore, ComeToPersonSelectThenFollow)
   lk::LinkCore c;
   auto a = c.on_command(cmd("t-1", "come_to_person"));
   EXPECT_TRUE(has_action(a, lk::Action::SELECT));
+  ASSERT_EQ(a.says.size(), 1u);
+  EXPECT_EQ(a.says[0], "갈게요, 손을 들어주세요");
   auto s = c.on_service("select", true, "");
   EXPECT_TRUE(has_action(s, lk::Action::FOLLOW, "", 1));
   EXPECT_EQ(last_state(c.on_service("follow", true, "")), lk::ev::RUNNING);

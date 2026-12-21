@@ -110,6 +110,7 @@ Out LinkCore::on_command(const Command & c)
       o.events.back() = make(c.task_id, ev::REJECTED, "", -1.0f, "지금(" + mission_ + ")은 됐어를 받을 수 없음");
     } else {
       o.actions.push_back(arm("done"));                                 // 받쳐 주던 트레이 정리
+      if (arm_ == "supporting" || arm_ == "moving_support") {o.says.push_back("트레이 정리할게요");}   // 받친 트레이가 없으면 팔이 거절 말을 함
       o.events.push_back(make(c.task_id, ev::SUCCEEDED, "", 1.0f, "트레이 정리 요청"));
     }
     return o;
@@ -171,9 +172,11 @@ Out LinkCore::on_command(const Command & c)
     o.actions.push_back(mission(r));
   } else if (c.type == "support_tray") {
     o.actions.push_back(arm("support"));
+    o.says.push_back("받쳐 드릴게요");
   } else if (c.type == "come_to_person") {
     o.actions.push_back(lock(false));
     o.actions.push_back(Action{Action::SELECT, "", false});
+    o.says.push_back("갈게요, 손을 들어주세요");
   } else if (c.type == "go_area") {
     if (c.area.empty()) {return reject("area 없음");}
     if (mission_busy()) {return reject("임무 중(" + mission_ + ")");}
