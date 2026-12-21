@@ -31,10 +31,12 @@ gongubot_mobile_robot/
 ```bash
 python3 -m venv --system-site-packages ~/venvs/mobile_robot
 source ~/venvs/mobile_robot/bin/activate
-cd ~/vicpinky_ws/src/vicpinky_voice     # 이 저장소를 받은 폴더
-pip install -r mobile_robot_voice/requirements.txt -r mobile_robot_voice/requirements-gpu.txt
+cd ~/vicpinky_ws/src/vicpinky_voice     # 내 저장소. 팀 저장소로 받았으면 final-repo-2/ros_ws/src/mobile_robot
+pip install -r mobile_robot_voice/requirements.txt
 pip install -r mobile_robot_perception/requirements.txt
 ```
+팔 학습 모델(정책)은 따로 `~/venvs/il_ros` 에서 돕니다. LeRobot 소스(`~/il_ws/src/lerobot`, v0.4.4)를 먼저 받은 뒤
+`bash mobile_robot_arm/scripts/setup_il_ros_env.sh` 로 만듭니다. 이 노트북 한 대(빅핑키에 USB로 연결)에서만 실행하는 구조입니다.
 
 ## 빌드
 `sudo apt install ros-jazzy-twist-mux` 와 팔 드라이버 설치([`mobile_robot_arm_control/README.md`](mobile_robot_arm_control/README.md) '설치', 패치 포함)가 필요합니다.
