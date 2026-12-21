@@ -2,7 +2,8 @@
 """LeRobot policy 상주 서버 — 카메라를 한 곳에서 열어 두고, ROS 명령으로 모델을 실행·정지한다 (Enter 없음).
 
 교안 policy(openarm_lerobot/policy.py)와 추론은 같다 (load_policy · predict_action 그대로 씀). 다른 점:
-  - 카메라를 이 프로세스가 전부 열고 계속 들고 있음. 같은 장치(top 등)는 한 번만 열어서 왼팔·오른팔 모델이 같이 씀
+  - 카메라를 이 프로세스가 관리. 지금 모델에 필요한 것만 열어 둠 (같은 장치 top 은 그대로 두고 손목만 바꿔 끼움)
+    → 카메라 3개가 한 USB 허브라 동시에 다 열면 대역폭 부족으로 하나가 안 열림
   - 모델은 미리 올려 둠(preload) + 처음 쓰일 때 올림. 실행할 때마다 다시 로딩 안 함
   - 시작·정지는 터미널 Enter 대신 토픽 /policy_server/cmd (std_msgs/String, JSON)
   - 입력(/joint_states·카메라)이 아직 없으면 거부하지 않고 wait_inputs_s 까지 기다렸다가 시작
@@ -157,6 +158,20 @@ class Server:
         self.log.info(f'카메라 열림: {dev} → {key} {w}x{h}@{fps}')
         return cam
 
+    def use_cams(self, prof):
+        """이 프로필 카메라만 열어 둠: 필요 없는 건 닫고(대역폭), 없는 건 엶. 같은 장치·설정이면 그대로."""
+        want = {os.path.realpath(str(d)) for d in prof['cameras'].values()}
+        for key in [k for k in self.cams if k not in want]:
+            cam, _ = self.cams.pop(key)
+            try:
+                if cam.is_connected:
+                    cam.disconnect()
+                self.log.info(f'카메라 닫음 (지금 모델에 안 씀): {key}')
+            except Exception as e:  # noqa: BLE001
+                self.log.warn(f'카메라 닫기 실패 {key}: {e}')
+        for dev in prof['cameras'].values():
+            self.camera(dev, prof['image_width'], prof['image_height'], prof['fps'])
+
     def release(self):
         for cam, _ in self.cams.values():
             try:
@@ -172,8 +187,8 @@ class Server:
             p = os.path.join(self.ws, p)
         return os.path.realpath(p)
 
-    def get(self, model, prof_name):
-        """모델(+그 프로필 카메라) 준비. 이미 올라가 있으면 그대로."""
+    def get(self, model, prof_name, cams=True):
+        """모델(+cams 면 그 프로필 카메라) 준비. 이미 올라가 있으면 그대로."""
         import torch
         from openarm_lerobot.policy import load_policy
         key = self.model_path(model)
@@ -206,8 +221,8 @@ class Server:
                 info = (f' (chunk {policy.config.chunk_size} 중 {policy.config.n_action_steps} 사용, '
                         f'ensembling {policy.config.temporal_ensemble_coeff})')
             self.log.info(f'모델 올림 {time.time() - t0:.1f}s: {key} [{prof_name or "lerobot.yaml"}, {prof["arm"]}, {device}]{info}')
-        for name, dev in prof['cameras'].items():
-            self.camera(dev, prof['image_width'], prof['image_height'], prof['fps'])
+        if cams:
+            self.use_cams(prof)
         m['used'] = time.time()
         return key, m
 
@@ -337,15 +352,23 @@ class Server:
         return stop
 
     def preload(self):
+        """모델만 올려 둠 (카메라는 start 때 그 모델 것만). 첫 번째 것의 카메라는 미리 열어 둠."""
+        first = None
         for item in self.cfg.get('preload') or []:
             model, prof = item.get('model', ''), item.get('profile', '')
             if not os.path.isdir(self.model_path(model)):
                 self.log.info(f'preload 건너뜀 (모델 없음): {model}')
                 continue
             try:
-                self.get(model, prof)
+                self.get(model, prof, cams=False)
+                first = first or self.models[self.model_path(model)]['prof']
             except Exception as e:  # noqa: BLE001
                 self.log.warn(f'preload 실패 {model} [{prof}]: {e}')
+        if first:
+            try:
+                self.use_cams(first)
+            except Exception as e:  # noqa: BLE001
+                self.log.warn(f'카메라 미리 열기 실패: {e}')
         self.set('idle', f'준비됨: 모델 {len(self.models)}개, 카메라 {len(self.cams)}개')
 
     def loop(self, stop):
