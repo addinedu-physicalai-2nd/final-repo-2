@@ -60,7 +60,10 @@ p.add_argument('--approach-dir', default='down', help='before 로 들어가는 �
 p.add_argument('--lift-cm', type=float, default=8.0, help='lift/fwd/cart 후보: 먼저 위로 올릴 거리')
 p.add_argument('--fwd-cm', type=float, default=5.0, help='fwd 후보: 위로 올리면서 앞(+back-axis 반대)으로 갈 거리')
 p.add_argument('--order', default='joint,lift,fwd,cart', help='접근점 → hang_start 후보 순서 (통과한 첫 번째 사용)')
-p.add_argument('--go-order', default='lift,cart,fwd,joint', help='hang_start → 접근점 후보 순서 (기본: 먼저 들어 올리는 경로 우선)')
+p.add_argument('--go-order', default='cart,lift,fwd,joint',
+               help='hang_start → 접근점 후보 순서. cart = 위로 들고 → 그 높이로 수평 이동 → 접근점으로 내려감 (12-21 기본: AMR 안 부딪치게)')
+p.add_argument('--go-dip-cm', type=float, default=1.0,
+               help='hang_start → 접근점: 손끝이 출발·접근점 중 낮은 쪽보다 이만큼 넘게 내려가는 경로는 버림 (AMR 쪽으로 낮게 휘는 것 방지)')
 p.add_argument('--grasp-dx', type=float, default=4.0, help='잡는 자리: 저장한 before 손끝에서 베이스 x 이동 (cm) [12-20]')
 p.add_argument('--grasp-dy', type=float, default=0.0)
 p.add_argument('--grasp-dz', type=float, default=-1.0, help='잡는 자리 z 이동 (cm, - = 아래) [12-20]')
@@ -357,7 +360,7 @@ def limits(arm, q_a, q_b):
     return lim
 
 
-def plan(arm, q_a, p_a, q_b, p_b, label, order):
+def plan(arm, q_a, p_a, q_b, p_b, label, order, dip_cm=None):
     """q_a → q_b 후보 경로를 만들고 검사. (선택 이름, 단계 목록) — 단계: ('cart', waypoints) | ('joint', q)"""
     lim = limits(arm, q_a, q_b)
     up = pvec(p_a) + np.array([0, 0, a.lift_cm / 100])
@@ -393,7 +396,12 @@ def plan(arm, q_a, p_a, q_b, p_b, label, order):
             cands[name] = (False, str(e), None)
             continue
         ok, over, ln, zmin = check_path(arm, qs, lim, name)
-        cands[name] = (ok, f'뒤로 넘침 최대 {over:+.1f} cm ({ln}), 손끝 최저 z {zmin:.3f}', segs)
+        msg = f'뒤로 넘침 최대 {over:+.1f} cm ({ln}), 손끝 최저 z {zmin:.3f}'
+        if dip_cm is not None:
+            zlow = min(pvec(p_a)[2], pvec(p_b)[2]) - dip_cm / 100
+            if zmin < zlow:
+                ok, msg = False, msg + f' — 낮게 휨 (최저 {zmin:.3f} < {zlow:.3f})'
+        cands[name] = (ok, msg, segs)
     print(f'[경로 {label}] 뒤 = {a.back_axis}, 허용 = 출발/도착보다 {a.back_tol_cm} cm'
           + (f', 절대 한계 {a.back_limit} m' if a.back_limit is not None else ''))
     chosen = None
@@ -482,7 +490,7 @@ def main():
     print(f'[접근점]    잡기 자세에서 dx {dp[0]:+.1f} dy {dp[1]:+.1f} dz {dp[2]:+.1f} cm '
           f'(관절 변화 최대 {math.degrees(float(np.max(np.abs(q_p - q_b)))):.1f}°)')
 
-    go_name, go = plan(arm, q_s, ps, q_p, pp, f'{ns} → 접근점', a.go_order)
+    go_name, go = plan(arm, q_s, ps, q_p, pp, f'{ns} → 접근점', a.go_order, dip_cm=a.go_dip_cm)
     back_name, back = plan(arm, q_p, pp, q_s, ps, f'접근점 → {ns}', a.order)
 
     if a.dry_run:
