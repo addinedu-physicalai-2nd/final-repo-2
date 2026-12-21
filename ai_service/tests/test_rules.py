@@ -129,6 +129,16 @@ def test_fetch_product_to_workspace():
                     '부품 두 개 작업장으로 가져와') == rules.intent('fetch_product', count=2, area='workspace')
 
 
+def test_fetch_tool_to_workspace():
+    assert rules.parse('핑키야, 작업장으로 망치 가져다줘.') == rules.intent('fetch', tool='hammer', area='workspace')
+    assert rules.parse('망치 가져와') == rules.intent('fetch', tool='hammer')
+    # LLM 이 작업장을 지어내면 버림, 말에 있으면 유지
+    assert validate({'action': 'fetch', 'tool': 'hammer', 'slot': None, 'area': 'workspace', 'count': None},
+                    '망치 가져와') == rules.intent('fetch', tool='hammer')
+    assert validate({'action': 'fetch', 'tool': 'hammer', 'slot': None, 'area': 'workspace', 'count': None},
+                    '망치 작업장으로 가져와') == rules.intent('fetch', tool='hammer', area='workspace')
+
+
 def test_bare_stop():
     """호출어 없이는 '멈춰' 하나만 (모바일). 그만·정지·스톱·조립 멈춰는 호출어가 있어야 함"""
     p = Interpreter(llm=None, station_id='ws1', log=lambda m: None)

@@ -129,7 +129,7 @@ def parse(text):
         n = find_count(t)                          # main_service: 조립 셀 → 오픈암 → 사람(또는 작업장) 한 작업
         return intent('fetch_product', tool=tool, count=min(n, MAX_COUNT) if n else None, area=find_dest(t))
     if tool and any(w in t for w in FETCH_WORDS):  # '와줘' 겹침 → 이리 와 보다 먼저
-        return intent('fetch', tool=tool)
+        return intent('fetch', tool=tool, area=find_dest(t))   # '망치 작업장으로 가져다줘' → 사람 말고 작업장으로
     if not tool and any(w in t for w in PRODUCT_WORDS) and any(w in t for w in FETCH_WORDS):   # '조립품' → 조립보다 먼저
         n = find_count(t)                          # '부품 세 개 작업장으로 갖다줘' → 사람 말고 작업장으로 (area)
         return intent('fetch_product', count=min(n, MAX_COUNT) if n else None, area=find_dest(t))
