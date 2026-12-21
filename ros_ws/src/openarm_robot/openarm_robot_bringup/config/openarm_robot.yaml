@@ -79,7 +79,9 @@ policy_node:
     still_rad: 0.03
     closed_min: 0.002
     closed_max: 0.015
-    start_delay_s: 15.0                   # policy 를 켠 뒤 Enter(시작)를 보낼 때까지
+    start_delay_s: 40.0                   # 'Enter: 실행' 안내가 이만큼 안 나오면 그냥 Enter (보통은 안내 보고 누름)
+    enter_grace_s: 1.0                    # 안내 뒤 Enter 까지
+    enter_retry: 10                       # '실행할 수 없습니다'(topic 아직 못 받음)면 다시 누를 횟수
     poses_file: ~/openarm_poses.yaml     # ← 여기부터 4줄 추가
     end_pose_prefix: left_pick_end_
     end_tol_deg: 8.0

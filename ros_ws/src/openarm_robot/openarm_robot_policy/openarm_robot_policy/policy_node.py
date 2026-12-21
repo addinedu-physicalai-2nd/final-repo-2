@@ -3,6 +3,9 @@
 추론은 교안 패키지 그대로: `ros2 run openarm_lerobot policy <model>` 를 LeRobot 가상환경(venv) 안에서 실행.
   - 이 노드는 시스템 파이썬, policy 는 venv → 프로세스를 나눠서 환경 충돌 없음
   - policy 는 Enter 로 시작, 'q' + Enter 로 정지 → stdin 으로 보냄
+  - Enter 는 policy 가 'Enter: 실행' 안내를 낸 뒤 enter_grace_s 뒤에 보냄 (출력을 읽어서 판단).
+    '실행할 수 없습니다'(아직 /joint_states 등 못 받음)면 1s 뒤 다시 Enter, 최대 enter_retry 번.
+    안내가 start_delay_s 안에 안 나오면 예전처럼 그냥 보냄
   - safety_filter 는 매번 새로 켰다 끔 (own_safety_filter). 컨트롤러 전환 뒤 예전 명령을 붙잡고 있는 문제 방지
   - 왼팔은 forward_position_controller 여야 함 (mission 이 arm_node mode 로 먼저 전환)
 자동 정지 (시작 min_run_s 뒤):
@@ -40,7 +43,9 @@ class PolicyNode(Node):
         self.venv = os.path.expanduser(P('venv', '~/dev_ws/edu_openarm/.venv_lerobot'))
         self.models = P('models_dir', 'outputs/train')
         self.timeout = P('timeout_s', 60.0)
-        self.start_delay = P('start_delay_s', 3.0)    # policy 가 모델·카메라를 연 뒤 Enter 를 보낼 때까지
+        self.start_delay = P('start_delay_s', 3.0)    # 'Enter: 실행' 안내가 이 시간 안에 안 나오면 그냥 Enter
+        self.enter_grace = P('enter_grace_s', 1.0)    # 안내가 나온 뒤 Enter 까지 (구독 연결 여유)
+        self.enter_retry = P('enter_retry', 10)       # '실행할 수 없습니다' 면 다시 누를 횟수
         self.min_run = P('min_run_s', 4.0)
         self.still_s = P('still_s', 1.5)
         self.still_rad = P('still_rad', 0.01)
@@ -92,7 +97,21 @@ class PolicyNode(Node):
         # PYTHONUNBUFFERED: 파이프로 받아도 policy 출력(시작 안내 등)이 바로 찍히게
         sh = f'source "{self.venv}/bin/activate" && source "{self.ws}/install/setup.bash" && exec env PYTHONUNBUFFERED=1 {cmd}'
         return subprocess.Popen(['bash', '-c', sh], cwd=self.ws, text=True, start_new_session=True,
-                                stdin=subprocess.PIPE if stdin else None)
+                                stdin=subprocess.PIPE if stdin else None,
+                                stdout=subprocess.PIPE if stdin else None,
+                                stderr=subprocess.STDOUT if stdin else None)
+
+    @staticmethod
+    def _watch(p, flags):
+        """policy 출력을 그대로 찍으면서 상태 표시: ready(Enter 안내) / running(실행 중) / refused(실행할 수 없음)"""
+        for line in p.stdout:
+            print(line.rstrip(), flush=True)
+            if 'Enter: 실행' in line:
+                flags['ready'] = flags.get('ready') or time.time()
+            if '실행할 수 없' in line:
+                flags['refused'] = True
+            elif '실행 중' in line:
+                flags['running'] = True
  
     @staticmethod
     def _kill(p, t=5):
@@ -156,8 +175,11 @@ class PolicyNode(Node):
                 time.sleep(2.0)
             self.get_logger().info(f'policy {model}')
             p = self._bash(f'ros2 run openarm_lerobot policy "{model}"', stdin=True)
+            flags = {}
+            threading.Thread(target=self._watch, args=(p, flags), daemon=True).start()
             t0 = time.time()
             started, t_start, hist, grip_since = False, None, [], None
+            pressed, n_press = None, 0
             while p.poll() is None:
                 now = time.time()
                 f = self.state.get(FINGER, float('nan'))
@@ -167,10 +189,30 @@ class PolicyNode(Node):
                 if gh.is_cancel_requested:
                     state, msg = 'stopped', '취소'
                     break
-                if not started and now - t0 > self.start_delay:
-                    p.stdin.write('\n')
-                    p.stdin.flush()
-                    started, t_start = True, now
+                if not started:
+                    if pressed is None:
+                        rd = flags.get('ready')
+                        if (rd and now - rd > self.enter_grace) or (not rd and now - t0 > self.start_delay):
+                            if not rd:
+                                self.get_logger().warn(f"{self.start_delay:.0f}s 안에 'Enter: 실행' 안내 없음 → 그냥 Enter")
+                            p.stdin.write('\n')
+                            p.stdin.flush()
+                            pressed, n_press = now, n_press + 1
+                            flags['refused'] = False
+                    elif flags.get('running'):
+                        started, t_start = True, now
+                        self.get_logger().info(f'policy 실행 시작 (Enter {n_press}번)')
+                    elif flags.get('refused'):
+                        if n_press > self.enter_retry:
+                            state, msg = 'failed', f'policy 가 실행을 거부함 (Enter {n_press}번, 위 출력 확인)'
+                            break
+                        if now - pressed > 1.0:
+                            self.get_logger().warn(f'policy 가 아직 실행 못 함 → 1s 뒤 Enter 다시 ({n_press}/{self.enter_retry})')
+                            pressed = None
+                    elif now - pressed > 3.0:
+                        # '실행 중' 문구가 없는 버전 대비: 거부도 없으면 시작한 것으로
+                        started, t_start = True, pressed
+                    time.sleep(0.03)
                     continue
                 if started and now - t_start > timeout:
                     # auto_stop 끄면 timeout 까지 돌리는 게 정상 끝
