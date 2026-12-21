@@ -16,6 +16,7 @@
 import argparse
 import csv
 import datetime
+import json
 import math
 import os
 import signal
@@ -30,6 +31,7 @@ import yaml
 from controller_manager_msgs.srv import ListControllers, SwitchController
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
+from std_msgs.msg import String
 
 p = argparse.ArgumentParser()
 p.add_argument('--tool', default='hammer')
@@ -72,6 +74,7 @@ p.add_argument('--squeeze', type=float, default=0.004, help='집은 뒤 붙잡�
 p.add_argument('--keep-profile', action='store_true')
 p.add_argument('--auto', action='store_true', help='main 명령 hang_tool: 묻는 것 없이 한 번 (고리 상황 0, take 실패면 걸기 안 함), 성공이면 exit 0')
 p.add_argument('--take-profile', default='right', help='take 단계 LeRobot 프로필 (lerobot_profiles/<이름>.yaml, top=ABKO). 없으면 안 바꿈')
+p.add_argument('--no-server', action='store_true', help='policy_server 안 쓰고 예전처럼 policy 를 새로 켜서 Enter')
 p.add_argument('--hang-profile', default='right_hang', help='hang 단계 LeRobot 프로필 (top=HCAM). 없으면 안 바꿈')
 a = p.parse_args()
 
@@ -262,6 +265,113 @@ class Policy:
                 self.p.wait(timeout=10)
             except Exception:  # noqa: BLE001
                 kill(self.p)
+
+
+class ServerPolicy:
+    """policy_server 로 실행·정지 (Enter 없음, 카메라·모델은 서버가 들고 있음). Policy 와 같은 모양."""
+    st, st_t, pub, node = {}, 0.0, None, None
+
+    @classmethod
+    def _init(cls):
+        if cls.node is not None:
+            return
+        from rclpy.executors import SingleThreadedExecutor
+        n = rclpy.create_node('hang_demo_ps')
+
+        def cb(m):
+            try:
+                d = json.loads(m.data)
+            except ValueError:
+                return
+            if d.get('msg') and d.get('msg') != cls.st.get('msg'):
+                print(f'    [policy_server] {d.get("state")}: {d.get("msg")}', flush=True)
+            cls.st, cls.st_t = d, time.time()
+        n.create_subscription(String, '/policy_server/status', cb, 5)
+        cls.pub = n.create_publisher(String, '/policy_server/cmd', 50)
+        ex = SingleThreadedExecutor()
+        ex.add_node(n)
+        threading.Thread(target=ex.spin, daemon=True).start()
+        cls.node = n
+
+    @classmethod
+    def available(cls, wait=2.0):
+        cls._init()
+        t0 = time.time()
+        while time.time() - t0 < wait:
+            if time.time() - cls.st_t < 1.0:
+                return True
+            time.sleep(0.05)
+        return False
+
+    @classmethod
+    def send(cls, **c):
+        cls.pub.publish(String(data=json.dumps(c)))
+
+    def __init__(self, model, profile):
+        self.model, self.profile = model, profile
+        self.key = os.path.realpath(model)
+        self.run, self.closed = '', False
+        self.p = type('P', (), {'returncode': 'policy_server'})()
+        print(f'  policy_server: {model} [{profile or "lerobot.yaml"}] 준비 요청')
+        self.send(cmd='load', model=model, profile=profile)
+        threading.Thread(target=self._alive_loop, daemon=True).start()
+
+    def _alive_loop(self):
+        while not self.closed:
+            if self.run:
+                self.send(cmd='alive', run=self.run)
+            time.sleep(0.3)
+
+    @property
+    def ready(self):
+        return self.key in self.st.get('loaded', [])
+
+    @property
+    def running(self):
+        return bool(self.run) and self.st.get('run') == self.run and self.st.get('state') == 'running'
+
+    def alive(self):
+        return time.time() - self.st_t < 2.0
+
+    def press(self):
+        if self.running:
+            self.send(cmd='stop', run=self.run)
+            self.run = ''
+        else:
+            self.run = f'hd{int(time.time() * 1000) % 10**9}'
+            self.send(cmd='start', model=self.model, profile=self.profile, run=self.run)
+
+    def wait_state(self, running, t=3.0):
+        t = max(t, 20.0) if running else t
+        t0 = t_sent = time.time()
+        while time.time() - t0 < t and self.alive():
+            if self.running == running:
+                return True
+            if running:
+                if self.st.get('last_run') == self.run and self.st.get('run') != self.run:
+                    return False                          # 서버가 거부 (메시지는 위 [policy_server])
+                if self.st.get('last_run') != self.run and time.time() - t_sent > 2.0:
+                    self.send(cmd='start', model=self.model, profile=self.profile, run=self.run)
+                    t_sent = time.time()
+            time.sleep(0.02)
+        return self.running == running
+
+    def quit(self):
+        if self.run:
+            for _ in range(3):
+                self.send(cmd='stop', run=self.run)
+                time.sleep(0.05)
+        self.run, self.closed = '', True
+
+
+def make_policy(model, profile):
+    """policy_server 가 떠 있으면 그걸로 (Enter 없음), 아니면 예전처럼 policy 를 새로 띄움."""
+    if not a.no_server and ServerPolicy.available():
+        prof = profile if profile and os.path.exists(f'{WS}/lerobot_profiles/{profile}.yaml') else ''
+        return ServerPolicy(model, prof)
+    if not a.no_server:
+        print('  policy_server 상태가 안 보임 → 예전 방식 (policy 새로 켜고 Enter)')
+    return Policy(model)
 
 
 def run_once(n, pol, refs):
@@ -455,7 +565,7 @@ def main():
         n.hold_here()                                   # 필터가 뜨자마자 지금 자세를 받게
         sf = subprocess.Popen(['bash', '-c', f'source "{WS}/install/setup.bash" && exec {a.sf_cmd}'],
                               cwd=WS, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-        pol = None if a.take else Policy(model)        # 로딩은 뒤에서 (사이클 내내 재사용)
+        pol = None if a.take else make_policy(model, a.hang_profile)        # 로딩은 뒤에서 (사이클 내내 재사용)
         time.sleep(2.0)
         n.ensure('left', 'jtc')
         n.hold_here()
@@ -562,7 +672,7 @@ def take_cycles(n, hang_model, start_name, start_q, refs, results):
     via_name, via_q = pose_tool(a.via)
     print(f'take 모델 {take_model}\ntake 시작 {ts_name}, 끝 판정 {te_name or "잡고 멈춤"}, 경유 {via_name or "없음"} → {start_name}')
     use_profile(a.take_profile)
-    n.cur_pol = Policy(take_model)
+    n.cur_pol = make_policy(take_model, a.take_profile)
     for c in range(1, a.cycles + 1):
         print(f'\n=== 사이클 {c}/{a.cycles} (take → hang) ===')
         n.grip(a.open, '열기')
@@ -572,7 +682,7 @@ def take_cycles(n, hang_model, start_name, start_q, refs, results):
         ask(f'  AMR 칸에 {a.tool} 놓고 Enter → take 실행 (실행 중 Ctrl+C = 중단) ')
         if n.cur_pol is None:
             use_profile(a.take_profile)
-            n.cur_pol = Policy(take_model)
+            n.cur_pol = make_policy(take_model, a.take_profile)
         wait_ready(n, n.cur_pol, 'take')
         stage('take', 0.2)
         tok, tmsg, tdur = run_take(n, n.cur_pol, ts_q, te_q)
@@ -583,7 +693,7 @@ def take_cycles(n, hang_model, start_name, start_q, refs, results):
         if tok or ask('  take 실패. 그래도 걸기 할까? (y/N): ', 'n').strip().lower() == 'y':
             stage('to_hang_start', 0.5)
             use_profile(a.hang_profile)
-            n.cur_pol = Policy(hang_model)              # 옮기는 동안 로딩
+            n.cur_pol = make_policy(hang_model, a.hang_profile)              # 옮기는 동안 로딩
             f_hold = n.hold_f
             if via_q is not None:
                 n.move(via_q, f_hold, via_name)
@@ -603,7 +713,7 @@ def take_cycles(n, hang_model, start_name, start_q, refs, results):
         results.append((good, tdur + hdur))
         if c < a.cycles:
             use_profile(a.take_profile)
-            n.cur_pol = Policy(take_model)              # 다음 사이클 take 미리 로딩
+            n.cur_pol = make_policy(take_model, a.take_profile)              # 다음 사이클 take 미리 로딩
 
 
 if __name__ == '__main__':

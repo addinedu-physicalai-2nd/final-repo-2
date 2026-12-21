@@ -1,0 +1,12 @@
+# policy_server 설정 (~/dev_ws/edu_openarm/policy_server.yaml)
+# preload: 켜질 때 미리 올릴 모델 (없는 모델은 건너뜀). 여기 없는 모델도 처음 쓰일 때 올라감
+#   profile = lerobot_profiles/<이름>.yaml 의 arm·cameras 로 실행 (left = 왼팔 top+왼손목, right_hang = 오른팔 top+오른손목)
+preload:
+  - {model: outputs/train/act_pick_hammer/checkpoints/last/pretrained_model, profile: left}
+  - {model: outputs/train/act_pick_axe/checkpoints/last/pretrained_model, profile: left}
+  - {model: outputs/train/act_pick_screwdriver/checkpoints/last/pretrained_model, profile: left}
+  - {model: outputs/train/act_hang_hammer/checkpoints/last/pretrained_model, profile: right_hang}
+  - {model: outputs/train/act_hang_hammer_v2/checkpoints/last/pretrained_model, profile: right_hang}
+max_models: 8          # 이보다 많으면 제일 오래 안 쓴 것 내림
+wait_inputs_s: 10.0    # start 때 /joint_states·카메라가 아직 없으면 이만큼 기다림
+keepalive_s: 1.5       # 보낸 쪽 alive 가 이만큼 끊기면 멈춤

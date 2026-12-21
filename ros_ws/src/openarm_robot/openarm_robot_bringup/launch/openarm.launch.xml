@@ -2,12 +2,14 @@
        ros2 launch openarm_robot_bringup devices.launch.py
      장치 launch 를 끄면 팔 토크가 풀림 → 이 launch 만 껐다 켜기
      main_service 명령 (pick_tool / tray_home / hang_tool): link_node → task_runner → 데모 스크립트 (edu_openarm)
+     policy_server: 카메라 전부 + ACT 모델을 들고 있고 /policy_server/cmd 로 실행 (policy_node·hang_demo 가 보냄)
      link_node 는 5090 domain_bridge 와 만나야 해서 discovery 를 SUBNET 으로 (교안 bashrc 의 LOCALHOST 는 같은 PC 만 찾음) -->
 <launch>
   <arg name="params" default="$(find-pkg-share openarm_robot_bringup)/config/openarm_robot.yaml"/>
   <arg name="domain" default="51"/>
   <arg name="perception" default="false" description="외부 top 캠 노드 (아직 영상만 내보냄)"/>
   <arg name="mission" default="false" description="예전 C++ mission_node (load_tool). main 명령은 이제 task_runner 가 받음"/>
+  <arg name="policy_server" default="true" description="LeRobot policy 상주 서버 (카메라·모델 들고 있음, 토픽으로 실행. Enter 없음)"/>
   <arg name="discovery" default="SUBNET" description="link_node 의 ROS_AUTOMATIC_DISCOVERY_RANGE (5090 과 다른 PC 라 SUBNET)"/>
   <set_env name="ROS_DOMAIN_ID" value="$(var domain)"/>
 
@@ -27,6 +29,8 @@
   <node pkg="openarm_robot_policy" exec="policy_node" name="policy_node" output="screen">
     <param from="$(var params)"/>
   </node>
+  <executable cmd="bash $(env HOME)/dev_ws/edu_openarm/oa_policy_server.sh" name="policy_server" output="screen"
+              if="$(var policy_server)"/>
   <node pkg="openarm_robot_perception" exec="perception_node" name="perception_node" if="$(var perception)">
     <param from="$(var params)"/>
   </node>
