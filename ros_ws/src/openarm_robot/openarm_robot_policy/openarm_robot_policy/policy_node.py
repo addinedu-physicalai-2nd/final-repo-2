@@ -1,8 +1,13 @@
 """③ 기술층: 왼팔 ACT 집기 (PolicyRun action 서버 ~/run). orchestrator.py 의 Robot.pick 이식.
  
-추론은 교안 패키지 그대로: `ros2 run openarm_lerobot policy <model>` 를 LeRobot 가상환경(venv) 안에서 실행.
+추론: policy_server (edu_openarm/policy_server.py, oa_nodes 가 같이 띄움) 에 토픽으로 시작/정지 → Enter 없음.
+  서버가 카메라·모델을 들고 있어서 매번 로딩 안 함. 서버 상태가 안 보이면(use_server false 이거나 안 떠 있음) 예전 방식:
+교안 패키지 그대로: `ros2 run openarm_lerobot policy <model>` 를 LeRobot 가상환경(venv) 안에서 실행.
   - 이 노드는 시스템 파이썬, policy 는 venv → 프로세스를 나눠서 환경 충돌 없음
   - policy 는 Enter 로 시작, 'q' + Enter 로 정지 → stdin 으로 보냄
+  - Enter 는 policy 가 'Enter: 실행' 안내를 낸 뒤 enter_grace_s 뒤에 보냄 (출력을 읽어서 판단).
+    '실행할 수 없습니다'(아직 /joint_states 등 못 받음)면 1s 뒤 다시 Enter, 최대 enter_retry 번.
+    안내가 start_delay_s 안에 안 나오면 예전처럼 그냥 보냄
   - safety_filter 는 매번 새로 켰다 끔 (own_safety_filter). 컨트롤러 전환 뒤 예전 명령을 붙잡고 있는 문제 방지
   - 왼팔은 forward_position_controller 여야 함 (mission 이 arm_node mode 로 먼저 전환)
 자동 정지 (시작 min_run_s 뒤):
@@ -11,6 +16,7 @@
     (그리퍼는 고리에서 빼기 전에 닫히므로 "뺀 자세 도착"을 같이 봄. ACT 끝의 미세 떨림과 무관)
   - 없으면: 팔이 still_s 동안 still_rad 안에서 멈추고 그리퍼 값이 closed_min~max 이면 정지
 """
+import json
 import os
 import signal
 import subprocess
@@ -25,6 +31,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
+from std_msgs.msg import String
  
 from openarm_robot_interfaces.action import PolicyRun
  
@@ -40,7 +47,9 @@ class PolicyNode(Node):
         self.venv = os.path.expanduser(P('venv', '~/dev_ws/edu_openarm/.venv_lerobot'))
         self.models = P('models_dir', 'outputs/train')
         self.timeout = P('timeout_s', 60.0)
-        self.start_delay = P('start_delay_s', 3.0)    # policy 가 모델·카메라를 연 뒤 Enter 를 보낼 때까지
+        self.start_delay = P('start_delay_s', 3.0)    # 'Enter: 실행' 안내가 이 시간 안에 안 나오면 그냥 Enter
+        self.enter_grace = P('enter_grace_s', 1.0)    # 안내가 나온 뒤 Enter 까지 (구독 연결 여유)
+        self.enter_retry = P('enter_retry', 10)       # '실행할 수 없습니다' 면 다시 누를 횟수
         self.min_run = P('min_run_s', 4.0)
         self.still_s = P('still_s', 1.5)
         self.still_rad = P('still_rad', 0.01)
@@ -63,8 +72,15 @@ class PolicyNode(Node):
         P('ee_x_full', -1.0)
         P('ee_shift_script', '~/dev_ws/edu_openarm/ee_shift.py')
  
+        self.use_server = P('use_server', True)               # policy_server 로 실행 (Enter 없음)
+        self.server_profile = P('server_profile', 'left')     # lerobot_profiles/<이름>.yaml (왼팔 top+손목)
+        self.server_start_timeout = P('server_start_timeout_s', 60.0)  # 모델이 안 올라가 있으면 올리는 시간 포함
+
         self.cb = ReentrantCallbackGroup()
         self.state = {}
+        self.ps, self.ps_t = {}, 0.0
+        self.create_subscription(String, '/policy_server/status', self._ps_status, 5, callback_group=self.cb)
+        self.ps_pub = self.create_publisher(String, '/policy_server/cmd', 50)
         self.create_subscription(JointState, '/joint_states', self._js, 10, callback_group=self.cb)
         self.busy = threading.Lock()
         ActionServer(self, PolicyRun, '~/run', self.execute, callback_group=self.cb,
@@ -72,6 +88,23 @@ class PolicyNode(Node):
                      cancel_callback=lambda _: CancelResponse.ACCEPT)
         self.get_logger().info(f'policy_node 준비 (ws {self.ws}, venv {self.venv})')
  
+    def _ps_status(self, m):
+        try:
+            self.ps, self.ps_t = json.loads(m.data), time.time()
+        except ValueError:
+            pass
+
+    def _ps_send(self, **c):
+        self.ps_pub.publish(String(data=json.dumps(c)))
+
+    def _ps_ok(self, wait=2.0):
+        t0 = time.time()
+        while time.time() - t0 < wait:
+            if time.time() - self.ps_t < 1.0:
+                return True
+            time.sleep(0.05)
+        return False
+
     def _js(self, m):
         for i, n in enumerate(m.name):
             self.state[n] = m.position[i]
@@ -92,7 +125,21 @@ class PolicyNode(Node):
         # PYTHONUNBUFFERED: 파이프로 받아도 policy 출력(시작 안내 등)이 바로 찍히게
         sh = f'source "{self.venv}/bin/activate" && source "{self.ws}/install/setup.bash" && exec env PYTHONUNBUFFERED=1 {cmd}'
         return subprocess.Popen(['bash', '-c', sh], cwd=self.ws, text=True, start_new_session=True,
-                                stdin=subprocess.PIPE if stdin else None)
+                                stdin=subprocess.PIPE if stdin else None,
+                                stdout=subprocess.PIPE if stdin else None,
+                                stderr=subprocess.STDOUT if stdin else None)
+
+    @staticmethod
+    def _watch(p, flags):
+        """policy 출력을 그대로 찍으면서 상태 표시: ready(Enter 안내) / running(실행 중) / refused(실행할 수 없음)"""
+        for line in p.stdout:
+            print(line.rstrip(), flush=True)
+            if 'Enter: 실행' in line:
+                flags['ready'] = flags.get('ready') or time.time()
+            if '실행할 수 없' in line:
+                flags['refused'] = True
+            elif '실행 중' in line:
+                flags['running'] = True
  
     @staticmethod
     def _kill(p, t=5):
@@ -126,6 +173,7 @@ class PolicyNode(Node):
             if end_q is not None else f'자동 정지: {end_name} 없음 → 팔 멈춤 판정 (still_rad {self.still_rad})')
         fb = PolicyRun.Feedback()
         sf = p = ee = None
+        srv = False
         state, msg = 'done', ''
         try:
             gp = lambda k: self.get_parameter(k).value  # noqa: E731
@@ -154,12 +202,27 @@ class PolicyNode(Node):
                 sf = subprocess.Popen(['bash', '-c', f'source "{self.ws}/install/setup.bash" && exec {self.sf_cmd}'],
                                       start_new_session=True)
                 time.sleep(2.0)
-            self.get_logger().info(f'policy {model}')
-            p = self._bash(f'ros2 run openarm_lerobot policy "{model}"', stdin=True)
+            srv = self.use_server and self._ps_ok()
+            run_id = f'pn{int(time.time() * 1000) % 10**9}'
+            if srv:
+                self.get_logger().info(f'policy_server 로 실행: {model} [{self.server_profile}] run {run_id}')
+                self._ps_send(cmd='start', model=os.path.join(self.ws, model), profile=self.server_profile, run=run_id)
+            else:
+                if self.use_server:
+                    self.get_logger().warn('policy_server 상태가 안 보임 → 예전 방식 (policy 새로 켜고 Enter)')
+                self.get_logger().info(f'policy {model}')
+                p = self._bash(f'ros2 run openarm_lerobot policy "{model}"', stdin=True)
+                flags = {}
+                threading.Thread(target=self._watch, args=(p, flags), daemon=True).start()
             t0 = time.time()
+            t_alive = t_sent = t0
             started, t_start, hist, grip_since = False, None, [], None
-            while p.poll() is None:
+            pressed, n_press = None, 0
+            while (time.time() - self.ps_t < 2.0) if srv else (p.poll() is None):
                 now = time.time()
+                if srv and now - t_alive > 0.3:
+                    self._ps_send(cmd='alive', run=run_id)
+                    t_alive = now
                 f = self.state.get(FINGER, float('nan'))
                 fb.elapsed_sec, fb.finger = float(now - t0), float(f)
                 fb.phase = 'running' if started else 'starting'
@@ -167,10 +230,52 @@ class PolicyNode(Node):
                 if gh.is_cancel_requested:
                     state, msg = 'stopped', '취소'
                     break
-                if not started and now - t0 > self.start_delay:
-                    p.stdin.write('\n')
-                    p.stdin.flush()
-                    started, t_start = True, now
+                if srv:
+                    ps = self.ps
+                    mine = ps.get('run') == run_id
+                    if not started:
+                        got = ps.get('last_run') == run_id
+                        if mine and ps.get('state') == 'running':
+                            started, t_start = True, now
+                            self.get_logger().info(f'policy 실행 시작 ({now - t0:.1f}s): {ps.get("msg", "")}')
+                        elif got and not mine:
+                            state, msg = 'failed', f'policy_server 가 시작 안 함: {ps.get("msg", "")}'
+                            break
+                        elif not got and now - t_sent > 2.0:     # 아직 못 받음 (앞 작업 중일 수도) → 다시 보냄
+                            self._ps_send(cmd='start', model=os.path.join(self.ws, model), profile=self.server_profile, run=run_id)
+                            t_sent = now
+                        if not started and now - t0 > self.server_start_timeout:
+                            state, msg = 'failed', f'policy_server 시작 {self.server_start_timeout:.0f}s 초과 ({ps.get("state")}: {ps.get("msg", "")})'
+                            break
+                        time.sleep(0.03)
+                        continue
+                    if not (mine and ps.get('state') == 'running'):
+                        state, msg = 'failed', f'policy_server 가 멈춤: {ps.get("msg", "")}'
+                        break
+                elif not started:
+                    if pressed is None:
+                        rd = flags.get('ready')
+                        if (rd and now - rd > self.enter_grace) or (not rd and now - t0 > self.start_delay):
+                            if not rd:
+                                self.get_logger().warn(f"{self.start_delay:.0f}s 안에 'Enter: 실행' 안내 없음 → 그냥 Enter")
+                            p.stdin.write('\n')
+                            p.stdin.flush()
+                            pressed, n_press = now, n_press + 1
+                            flags['refused'] = False
+                    elif flags.get('running'):
+                        started, t_start = True, now
+                        self.get_logger().info(f'policy 실행 시작 (Enter {n_press}번)')
+                    elif flags.get('refused'):
+                        if n_press > self.enter_retry:
+                            state, msg = 'failed', f'policy 가 실행을 거부함 (Enter {n_press}번, 위 출력 확인)'
+                            break
+                        if now - pressed > 1.0:
+                            self.get_logger().warn(f'policy 가 아직 실행 못 함 → 1s 뒤 Enter 다시 ({n_press}/{self.enter_retry})')
+                            pressed = None
+                    elif now - pressed > 3.0:
+                        # '실행 중' 문구가 없는 버전 대비: 거부도 없으면 시작한 것으로
+                        started, t_start = True, pressed
+                    time.sleep(0.03)
                     continue
                 if started and now - t_start > timeout:
                     # auto_stop 끄면 timeout 까지 돌리는 게 정상 끝
@@ -206,8 +311,15 @@ class PolicyNode(Node):
                             break
                 time.sleep(0.03)
             else:
-                state, msg = 'failed', f'policy 가 먼저 끝남 (exit {p.returncode})'
+                state, msg = 'failed', ('policy_server 상태 끊김 (꺼졌나?)' if srv
+                                        else f'policy 가 먼저 끝남 (exit {p.returncode})')
         finally:
+            if srv:
+                fb.phase = 'stopping'
+                gh.publish_feedback(fb)
+                for _ in range(3):
+                    self._ps_send(cmd='stop', run=run_id)
+                    time.sleep(0.05)
             if p and p.poll() is None:
                 try:
                     fb.phase = 'stopping'

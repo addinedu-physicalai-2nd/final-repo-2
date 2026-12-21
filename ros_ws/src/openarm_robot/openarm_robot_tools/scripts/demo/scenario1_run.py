@@ -60,7 +60,7 @@ from openarm_robot_interfaces.action import ArmMove, PolicyRun
 p = argparse.ArgumentParser()
 p.add_argument('tool')
 p.add_argument('--ckpt', default='last')
-p.add_argument('--policy-timeout', type=float, default=60.0)
+p.add_argument('--policy-timeout', type=float, default=30.0, help='[12-19 60 → 30] 왼팔 ACT 최대 시간 (s)')
 p.add_argument('--grip-ok-min', type=float, default=0.001, help='ACT 가 실패로 끝나도 finger 가 이 사이면 잡은 걸로 보고 계속')
 p.add_argument('--grip-ok-max', type=float, default=0.015)
 p.add_argument('--tray-level-ref', default='right_grap', help='이 저장 자세(트레이가 책상 위)의 손끝 방향을 수평 기준으로')
@@ -92,6 +92,10 @@ p.add_argument('--left-delay', type=float, default=0.5, help='동시 이동 때 
 p.add_argument('--early-stop', type=int, default=1, help='1 = 트레이 준비 + 왼팔이 잡고 끝 자세 근처면 ACT 일찍 끝냄')
 p.add_argument('--early-end-deg', type=float, default=20.0, help='early-stop: left_pick_end_<공구> 까지 관절 최대 차')
 p.add_argument('--early-grip-s', type=float, default=2.0, help='early-stop: 잡은 상태 유지 시간')
+p.add_argument('--early-back-cm', type=float, default=6.0, help='early-stop (끝 자세 없이): 잡은 자리에서 손끝이 이만큼 뒤(-x)로 빠지고')
+p.add_argument('--early-still-s', type=float, default=1.5, help='  그 뒤 이 시간 동안 관절 변화 --early-still-deg 안이면 끝 (공구마다 끝 자세가 달라도 됨)')
+p.add_argument('--early-still-deg', type=float, default=1.5)
+p.add_argument('--pose-tool', default='hammer', help="왼팔 공구별 자세(left_handover_ · left_release_exit_ · left_pick_end_<공구>)를 이 공구 것으로 통일. '' = 공구마다 자기 자세 [12-19]")
 p.add_argument('--tray-args', default='', help='tray_grasp_demo.py 에 더 넘길 옵션 (따옴표로)')
 p.add_argument('--tray-timeout', type=float, default=120.0)
 p.add_argument('--release-open', type=float, default=0.04)
@@ -876,8 +880,11 @@ class Run(Node):
         return self.arm_do(t=5.0, skill='has_pose', pose=name).ok
 
     def per_tool(self, base):
-        n = f'{base}_{MODEL}'
-        return n if self.has_pose(n) else (base if self.has_pose(base) else None)
+        # --pose-tool 이 있으면 모든 공구가 그 공구 자세를 같이 씀 (12-19: 공구 자세 통일, 기본 hammer)
+        for n in ([f'{base}_{a.pose_tool}'] if a.pose_tool else []) + [f'{base}_{MODEL}', base]:
+            if self.has_pose(n):
+                return n
+        return None
 
 
 def resolve_cart():
@@ -1123,25 +1130,49 @@ def main():
             # 둘 다 끝날 때까지
             pol_t, said = None, False
             pz_all = yaml.safe_load(open(os.path.expanduser('~/openarm_poses.yaml')))
-            pe = pz_all.get(f'left_pick_end_{MODEL}')
+            pe_name = next((k for k in ([f'left_pick_end_{a.pose_tool}'] if a.pose_tool else []) + [f'left_pick_end_{MODEL}']
+                            if (pz_all.get(k) or {}).get('arm', 'left') == 'left' and k in pz_all), f'left_pick_end_{MODEL}')
+            pe = pz_all.get(pe_name)
             q_end = np.array(pe['positions'][:7], dtype=float) if pe and pe.get('arm', 'left') == 'left' else None
             if a.early_stop and q_end is None:
-                log(f'  early-stop 끔: left_pick_end_{MODEL} (왼팔) 저장 자세 없음')
+                log(f'  early-stop: {pe_name} (왼팔) 저장 자세 없음 → 뒤로 빠져 멈춤 조건만')
             grip_since, early_sent, last_chk = None, False, 0.0
+            x_grip, still_hist = None, []
             while True:
                 rclpy.spin_once(n, timeout_sec=0.05)
                 # 트레이가 준비됐는데 왼팔이 이미 잡고 끝 자세 근처면 정책을 일찍 끝냄 (정책 자동정지가 늦을 때 공백 줄이기)
-                if a.early_stop and q_end is not None and pol_t is None and not early_sent and time.time() - last_chk > 0.2:
+                if a.early_stop and pol_t is None and not early_sent and time.time() - last_chk > 0.2:
                     last_chk = time.time()
                     f = n.q.get('openarm_left_finger_joint1')
                     gripped = f is not None and a.grip_ok_min < f < a.grip_ok_max
+                    ql = n.cur('left')
+                    if gripped and grip_since is None:
+                        try:
+                            x_grip = n.fk_pose('left', ql).position.x          # 잡은 자리 손끝 x
+                        except Exception:  # noqa: BLE001
+                            x_grip = None
                     grip_since = (grip_since or time.time()) if gripped else None
+                    if not gripped:
+                        x_grip = None
+                    still_hist = [(t_, q_) for t_, q_ in still_hist if time.time() - t_ <= a.early_still_s] + [(time.time(), ql)]
                     if 't' in tray_done and grip_since and time.time() - grip_since > a.early_grip_s:
-                        err = math.degrees(float(np.max(np.abs(n.cur('left') - q_end))))
+                        err = math.degrees(float(np.max(np.abs(ql - q_end)))) if q_end is not None else 999.0
                         if err < a.early_end_deg:
-                            log(f'왼팔 잡은 채 left_pick_end_{MODEL} 까지 {err:.0f}° (finger {f:.4f}) + 트레이 준비 → ACT 일찍 끝냄')
+                            log(f'왼팔 잡은 채 {pe_name} 까지 {err:.0f}° (finger {f:.4f}) + 트레이 준비 → ACT 일찍 끝냄')
                             pol_gh.cancel_goal_async()
                             early_sent = True
+                        elif x_grip is not None and time.time() - still_hist[0][0] >= a.early_still_s * 0.9:
+                            # 끝 자세와 달라도: 잡은 자리에서 충분히 뒤로 빠졌고 멈춰 있으면 끝 (12-19: 끝 자세 50° 차이로 60s 기다림)
+                            mv = math.degrees(max(float(np.max(np.abs(q_ - ql))) for _, q_ in still_hist))
+                            try:
+                                back = (x_grip - n.fk_pose('left', ql).position.x) * 100
+                            except Exception:  # noqa: BLE001
+                                back = 0.0
+                            if back >= a.early_back_cm and mv < a.early_still_deg:
+                                log(f'왼팔 잡은 채 {back:.1f} cm 뒤로 빠져 {a.early_still_s:.1f}s 멈춤 (끝 자세 차 {err:.0f}°, finger {f:.4f}) '
+                                    f'+ 트레이 준비 → ACT 일찍 끝냄')
+                                pol_gh.cancel_goal_async()
+                                early_sent = True
                 if pol_t is None and pol_fut.done():
                     pol_t = time.time() - t0
                     pr = pol_fut.result().result
