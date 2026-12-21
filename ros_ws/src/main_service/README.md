@@ -30,7 +30,7 @@ ai_service ──HTTP POST :8090/voice_intent──▶ main_node ──▶ JobMa
 | | | ③ mobile `take_from_tray(tool, slot=1)` — 트레이에서 집어 들고 기다림 → (WAIT_CLEAR) openarm `tray_home` → 끝나면 mobile `confirm` → 주슬롯에 넣음 |
 | | | ④ mobile `come_to_person` → ⑤ mobile `fetch_tool(tool, 1)` (사람 앞에서 주슬롯 공구를 들어 줌, 끝나면 칸 비움) |
 | 망치 작업장으로 가져와 | `fetch` (tool, area=workspace) | ①~③ 같음 → ④ mobile `go_area(workspace)` 로 끝 (그다음 "이리 와" = 사람에게 오기만) |
-| 부품 두 개랑 망치 가져와 | `fetch_product` (count, **tool**) | 한 작업 `DT`: ① mobile `go_area(assembly)` → ② assembly `deliver(count)` → ③ openarm `pick_tool(tool)` ∥ mobile `go_area(openarm)` (모바일이 오픈암으로 출발할 때 집기 시작) → ④ `take_from_tray` (위 ③과 같음) → ⑤ 사람에게 + `fetch_tool` (작업장을 말하면 `go_area(workspace)` 로 끝) |
+| 부품 두 개랑 망치 가져와 | `fetch_product` (count, **tool**) | 한 작업 `DT`: ① mobile `go_area(assembly)` → ② assembly `deliver(count)` → ③ openarm `pick_tool(tool)` ∥ mobile `go_area(openarm)` (모바일이 오픈암으로 출발할 때 집기 시작) → ④ `take_from_tray` (위 ③과 같음) → ⑤ 사람에게 + `fetch_tool` (작업장을 말하면 `go_area(workspace)` 로 끝). 단, 모바일이 오픈암 칸에 주차돼 있고 공구가 안 실려 있으면 **오픈암 먼저**: `pick_tool` → `take_from_tray` → `go_area(assembly)` → `deliver` → ⑤ (나가는 길이 조립 셀을 지나서 약 2.7 m 짧고 도킹 한 번 줄어) |
 | | | 다른 공구 반납이 필요하면 ② 뒤에 도킹 → 반납 → pick 순서 (공구만일 때와 같음). 공구가 이미 실려 있으면 오픈암을 거치지 않음 |
 | | | 이미 그 공구가 실려 있으면 오픈암 안 거침: `come_to_person`(이미 사람 앞이면 생략) → `fetch_tool`, 구역을 말했으면 `go_area` 만 |
 | 도끼 반납해 | `return` (tool, 없으면 실린 것) | mobile `go_area(openarm)` (이미 거기면 생략) → 주슬롯이면 mobile `move_to_aux(tool, slot=2)` → openarm `hang_tool(tool, slot=2)` |

@@ -413,13 +413,21 @@ bool JobManager::build_plan(Job & j, double now)
       back.clear();
     }
     // 부품 + 공구: 조립 셀 먼저 → 적재가 끝나 모바일이 오픈암으로 출발할 때 오픈암도 공구를 집음 (아래 pick ∥ 도킹)
-    if (j.product > 0) {
-      Cmd g = tmpl("mobile", "go_area");
-      g.area = cfg_.assembly_area;
-      j.plan.push_back(line("go_assembly", "모바일: 조립 셀 앞 도킹", {g}));
-      Cmd d = tmpl("assembly", "deliver");
-      d.count = j.product;
-      j.plan.push_back(line("deliver", "조립 셀: 완성품 " + std::to_string(j.product) + "개 싣기", {d}));
+    // 단, 오픈암 칸에 주차돼 있고 공구를 받아야 하면 오픈암 먼저 (나가는 길이 조립 셀을 지나므로 더 짧고 도킹도 한 번 줄어)
+    const bool arm_first = j.product > 0 && docked && slot_of(j.tool) <= 0;
+    auto add_product = [&]() {
+        Cmd g = tmpl("mobile", "go_area");
+        g.area = cfg_.assembly_area;
+        j.plan.push_back(line("go_assembly", "모바일: 조립 셀 앞 도킹", {g}));
+        Cmd d = tmpl("assembly", "deliver");
+        d.count = j.product;
+        j.plan.push_back(line("deliver", "조립 셀: 완성품 " + std::to_string(j.product) + "개 싣기", {d}));
+      };
+    if (arm_first) {
+      log_("  모바일이 오픈암 앞에 있음 → " + j.tool + " 먼저 받고 조립 셀로");
+    }
+    if (j.product > 0 && !arm_first) {
+      add_product();
       docked = false;                                            // 조립 셀에 다녀오므로 오픈암 앞이 아님
     }
     for (const auto & [t, s] : back) {
@@ -447,6 +455,9 @@ bool JobManager::build_plan(Job & j, double now)
       take.on_hold = {tmpl("openarm", "tray_home")};   // 모바일이 들고 기다리면 (WAIT_CLEAR) 트레이 치우기
       j.plan.push_back(take);
       j.slot = 1;
+      if (arm_first) {
+        add_product();
+      }
       if (cfg_.mobile_parked) {                                  // 주차 시험: 주슬롯에 넣으면 끝
         return true;
       }

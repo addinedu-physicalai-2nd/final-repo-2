@@ -828,6 +828,44 @@ TEST(JobManager, ProductAndToolToWorkspace)     // 작업장을 말하면 작업
   EXPECT_EQ(plan[4].cmds[0].area, "workspace");
 }
 
+TEST(JobManager, ProductAndToolArmFirstWhenParked)   // 오픈암 칸에 주차돼 있으면 공구 먼저 → 조립 셀 → 사람
+{
+  Rig r;
+  r.jm.set_mobile_at("openarm");
+  const std::string id = r.jm.submit(say("fetch_product", "hammer", 2), 0);
+  const auto & plan = r.jm.job(id)->plan;
+  ASSERT_EQ(plan.size(), 6u);
+  EXPECT_EQ(plan[0].key, "pick");
+  EXPECT_EQ(plan[0].cmds.size(), 1u);                // 이미 오픈암 앞이라 도킹 없이 집기만
+  EXPECT_EQ(plan[1].key, "take");
+  EXPECT_EQ(plan[2].key, "go_assembly");
+  EXPECT_EQ(plan[3].key, "deliver");
+  EXPECT_EQ(plan[3].cmds[0].count, 2);
+  EXPECT_EQ(plan[4].key, "come");
+  EXPECT_EQ(plan[5].key, "hand");
+  EXPECT_EQ(r.types(1), "openarm pick_tool");
+  int go_openarm = 0;
+  for (const auto & p : plan) {
+    for (const auto & c : p.cmds) {
+      go_openarm += c.type == "go_area" && c.area == "openarm";
+    }
+  }
+  EXPECT_EQ(go_openarm, 0);
+}
+
+TEST(JobManager, ProductAndToolParkedButLoaded)   // 주차돼 있어도 공구가 이미 실려 있으면 조립 셀만 들름
+{
+  JobConfig cfg;
+  cfg.slots_init = {"hammer", ""};
+  Rig r(cfg);
+  r.jm.set_mobile_at("openarm");
+  const std::string id = r.jm.submit(say("fetch_product", "hammer", 1), 0);
+  const auto & plan = r.jm.job(id)->plan;
+  ASSERT_GE(plan.size(), 3u);
+  EXPECT_EQ(plan[0].key, "go_assembly");
+  EXPECT_EQ(plan[1].key, "deliver");
+}
+
 TEST(JobManager, ProductAndToolAlreadyLoaded)   // 공구가 이미 실려 있으면 오픈암 안 거치고 조립 셀만 들름
 {
   Rig r;
