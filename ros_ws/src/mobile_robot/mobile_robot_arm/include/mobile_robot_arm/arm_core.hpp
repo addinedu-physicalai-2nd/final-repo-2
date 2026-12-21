@@ -57,6 +57,8 @@ TraySeq load(const std::string & path);                 // 못 읽으면 빈 것
 TraySeq parse(const std::string & text);
 
 double hard(int m);
+// 12-20: 팔 통신 오류로 ros2_control 이 팔을 끈 뒤 다시 켜기 시도 간격 (1, 2, 4, 8, 8 … 초)
+double recover_delay(int tries);
 bool firm(const Pose & q);
 Path build(const std::vector<SeqPoint> & pts, bool reverse = false, bool start_closed = false);
 std::optional<Path> load_path(const TraySeq & d, const std::string & name, bool reverse = false, bool holding = false);

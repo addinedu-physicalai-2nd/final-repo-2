@@ -17,6 +17,8 @@
   <depend>sensor_msgs</depend>
   <depend>trajectory_msgs</depend>
   <depend>control_msgs</depend>
+  <depend>controller_manager_msgs</depend>
+  <depend>lifecycle_msgs</depend>
   <depend>dynamixel_interfaces</depend>
   <depend>mobile_robot_interfaces</depend>
   <depend>yaml_cpp_vendor</depend>

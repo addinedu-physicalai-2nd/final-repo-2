@@ -576,4 +576,10 @@ std::pair<int, unsigned> to_duration(double t)
   return {static_cast<int>(t), static_cast<unsigned>(frac * 1e9)};
 }
 
+double recover_delay(int tries)
+{
+  if (tries <= 0) {return 1.0;}
+  return std::min(8.0, std::pow(2.0, tries - 1));
+}
+
 }  // namespace mobile_robot_arm

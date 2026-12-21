@@ -61,7 +61,8 @@ class Readiness:
         missing = [e for e in self.expect if e not in self.last]
         if not missing and not self.ready_said:
             self.ready_said = True
-            out.append(('🤖', '준비 완료 (' + ', '.join(ITEMS[e][0] for e in self.expect) + ') — "핑키야" 하고 불러 주세요'))
+            names = ', '.join(ITEMS[e][0] for e in self.expect)
+            out.append(('🤖', '준비 완료' + (f' ({names})' if names else '') + ' — "핑키야" 하고 불러 주세요'))
         elif missing and not self.missing_said and not self.ready_said and now - self.t0 > READY_WAIT:
             self.missing_said = True
             hints = sorted({ITEMS[e][1] for e in missing})

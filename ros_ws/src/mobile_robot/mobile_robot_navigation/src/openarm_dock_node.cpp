@@ -93,6 +93,7 @@ class DockNode : public rclcpp::Node {
     p_.gate_lat = declare_parameter("gate_lat", p_.gate_lat);
     p_.final_near = declare_parameter("final_near", p_.final_near);
     p_.final_inlier = declare_parameter("final_inlier", p_.final_inlier);
+    p_.final_trust = declare_parameter("final_trust", p_.final_trust);
     p_.fix_inlier = declare_parameter("fix_inlier", p_.fix_inlier);
     p_.live_inlier = declare_parameter("live_inlier", p_.live_inlier);
     p_.stop_lead = declare_parameter("stop_lead", p_.stop_lead);
@@ -409,7 +410,7 @@ int DockNode::run() {
                      std::min<double>(m->range_max, 8.0));
       pp = &pts;
       o_scan = odom_at(rclcpp::Time(m->header.stamp).seconds());
-    } else if (secs(last_scan, tick) > (moving ? 0.3 : 3.0)) {
+    } else if (secs(last_scan, tick) > (moving ? 0.5 : 3.0)) {   // 12-20 실기: 0.33 초 한 번 늦어 멈춤 (WiFi 흔들림). 0.5 초 = 느린 도킹 속도로 몇 cm
       stop_why = "라이다가 " + std::to_string(secs(last_scan, tick)).substr(0, 4) + " 초째 안 옴 (안전 검사를 못 함)";
       break;
     }
