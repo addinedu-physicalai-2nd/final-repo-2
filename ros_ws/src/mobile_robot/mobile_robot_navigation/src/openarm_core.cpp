@@ -779,6 +779,10 @@ std::array<double, 2> Docker::step(double t, const Pose& raw, const Pts* pts) {
 std::array<double, 2> Docker::st_start(double t, const Pose& odom, const Pts* pts) {
   Pts P;
   if (!collect(pts, p_.fix_scans, P, "start")) return {0, 0};
+  if (resume_) {
+    if (try_resume(t, odom, P)) return {0, 0};
+    resume_.reset();  // 못 찾으면 예전처럼 입구(START) 에서
+  }
   auto [g, sc] = coarse(P, map_, start_, p_.start_xy, 0.05, p_.start_th);
   IcpRes res = locate(P, map_, g);
   if (dump_) dump_("start", P, g, res);
@@ -818,6 +822,62 @@ std::array<double, 2> Docker::st_start(double t, const Pose& odom, const Pts* pt
   }  // 칸 길로 바로 시작하는 짧은 시험 길은 합류 없음
   goto_(St::Turn, t);
   return {0, 0};
+}
+
+// 이어 가기 (12-22): 저장한 자리 주변 ±start_xy·±start_th 에서 찾고 → 가장 가까운 구간·지점 → 거기서 이어 감
+bool Docker::try_resume(double t, const Pose& odom, const Pts& P) {
+  const ResumePt r = *resume_;
+  auto [g, sc] = coarse(P, map_, r.pose, p_.start_xy, 0.05, p_.start_th);
+  IcpRes res = locate(P, map_, g);
+  if (dump_) dump_("resume", P, g, res);
+  if (!res.valid || sc < p_.start_score || res.inlier < p_.fix_inlier || res.rms > p_.fix_rms) {
+    say_("↪️", res.valid ? fmt("이어 가기: 멈춘 자리 주변에서 못 찾음 (겹침 %.0f%%) → 입구에서 처음부터", res.inlier * 100)
+                         : std::string("이어 가기: 멈춘 자리 주변에서 못 찾음 → 입구에서 처음부터"));
+    return false;
+  }
+  // 멈춘 구간부터 (한 구간 앞까지) 가장 가까운 구간: 길 안(앞뒤 5 cm 여유)이고 옆이 가장 작은 곳
+  int best = -1;
+  double bv = 1e9, bu = 0;
+  for (int i = std::max(0, r.leg - 1); i < static_cast<int>(legs_.size()); ++i) {
+    const Along a = along(legs_[i].path, res.pose.x, res.pose.y);
+    if (a.s < -0.05 || a.s > legs_[i].length() + 0.05) continue;
+    if (std::abs(a.lat) < bv) {
+      bv = std::abs(a.lat);
+      best = i;
+      bu = a.s;
+    }
+  }
+  if (best < 0 || bv > p_.resume_lat) {
+    fail(fmt("이어 가기: 길에서 옆으로 %.0f cm 벗어난 자리 (기준 %.0f cm) → 입구로 빼고 다시", bv * 100, p_.resume_lat * 100));
+    return true;
+  }
+  T_ = compose(res.pose, inverse(odom));
+  has_T_ = true;
+  leg_ = best;
+  const double L = legs_[best].length();
+  if (bu < 0.05) {  // 구간 시작(꺾는 점·관문 앞)에 섬 → 예전처럼 돌고 서서 맞춤 (관문 검사 포함)
+    say_("↪️", fmt("이어 가기: %s 시작에서 (옆 %+.1f cm, 겹침 %.0f%%)", legs_[best].name.c_str(), bv * 100, res.inlier * 100));
+    goto_(St::Turn, t);
+    return true;
+  }
+  const double h = heading_at(legs_[best].path, std::min(L, bu + p_.look));
+  const double herr = wrap(res.pose.th - h);
+  if (std::abs(herr) > p_.resume_turn) {
+    fail(fmt("이어 가기: %s 중간에서 길 방향과 %+.0f° 틀어짐 (기준 %.0f°) → 좁은 곳에서 돌지 않음, 입구로 빼고 다시", legs_[best].name.c_str(),
+             herr / DEG, p_.resume_turn / DEG));
+    return true;
+  }
+  say_("↪️", fmt("이어 가기: %s %.0f%% 지점에서 (옆 %+.1f cm, 방향 %+.1f°, 겹침 %.0f%%)", legs_[best].name.c_str(), 100 * bu / std::max(1e-6, L),
+                 bv * 100, herr / DEG, res.inlier * 100));
+  resume_mid_ = true;
+  resume_h_ = h;
+  goto_(St::Turn, t);
+  return true;
+}
+
+std::optional<Docker::ResumePt> Docker::resume_point() const {
+  if (ok_ || !has_T_ || p_.undock || p_.transit || !has_raw_) return std::nullopt;  // 성공 전에 섬 (실패·Ctrl+C 둘 다)
+  return ResumePt{compose(T_, c_last_), leg_};
 }
 
 bool Docker::body_hits(const Pts& jp, double margin) const {
@@ -914,7 +974,7 @@ bool Docker::join(const Pose& p0) {
 }
 
 std::array<double, 2> Docker::st_turn(double t, const Pose& odom, const Pts* pts) {
-  const double H = legs_[leg_].start_heading();
+  const double H = resume_mid_ ? resume_h_ : legs_[leg_].start_heading();
   const Pose pm = compose(T_, odom);
   if (!has_turn_tgt_) {  // 회전 시작: odom 으로 얼마 돌지 (실제가 odom 보다 turn_scale 배 더 돎)
     turn_tgt_ = wrap(odom.th + wrap(H - pm.th) * p_.drive_yaw_scale / p_.turn_scale);  // odom 은 이미 drive_yaw_scale 로 고침
@@ -930,7 +990,11 @@ std::array<double, 2> Docker::st_turn(double t, const Pose& odom, const Pts* pts
   if (std::abs(err) < 0.25 * DEG + std::abs(w_prev_) * 0.15) {  // 서는 데 0.15 초 더 돎 (12-17: 2.3° 고치려다 4.4° 돎)
     turn_gap0_ = -1;
     has_turn_tgt_ = false;
-    if (legs_[leg_].fix) {
+    if (resume_mid_) {  // 구간 중간에서 이어 감: 서서 맞추는 곳(꺾는 점)이 아니므로 바로 달림 (달리며 겹치기가 고침)
+      resume_mid_ = false;
+      rejects_ = 0;
+      goto_(St::Drive, t);
+    } else if (legs_[leg_].fix) {
       goto_(St::Fix, t);
     } else {  // 작은 꺾임: 서서 맞추지 않고 바로 감 (사람이 키보드로 돌고 곧게 가던 곳)
       rejects_ = 0;

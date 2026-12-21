@@ -149,6 +149,9 @@ struct Params {
   double exit_margin{0.10};  // 출구 직진 몸 여유 (지도+칸 판). 안 되면 L2 방향에서 오른쪽으로 5° 씩 최대 25° 비낌 (12-17: 칸 오른쪽 판 끝 4 cm)  // transit: 관문에서 L2 방향 그대로 더 직진 (출구 대기 자리 → Nav2, 12-17 사용자). 지도 몸 여유 검사  // 관문 앞(마지막 회전 전)까지만 가고 끝 (작업장 쪽 길 가르치기, 12-17)
   double tol_x{0.02}, tol_y{0.03}, tol_th{1.5 * M_PI / 180};
   double start_xy{0.6}, start_th{30.0 * M_PI / 180}, start_score{0.6};  // Nav2 가 넘겨줄 때 오차까지
+  // 이어 가기 (12-22): 통로 안에서 멈춘 뒤 다시 켜면, 저장한 자리 주변에서 찾아 그 구간·그 지점부터 이어 감
+  double resume_lat{0.10};                       // 길에서 옆으로 이만큼 안이어야 이어 감 (달릴 때 멈추는 기준과 같음)
+  double resume_turn{10.0 * M_PI / 180};         // 길 방향과 이만큼 안이면 제자리에서 맞추고 이어 감 (더 크면 안 돎 → 입구로 빼기)
   int fix_scans{3}, final_scans{10};
   double dt{1.0 / 15.0};
 };
@@ -193,6 +196,14 @@ class Docker {
   // 끝난 뒤: 다음 실기에 쓸 옮김 (지금 옮김 − 끝 오차 × learn_gain, 한도 안). 끝 오차를 못 쟀으면 지금 값 그대로
   std::array<double, 2> learned_offset() const;
   std::array<double, 2> final_offset() const { return {off_x_, off_y_}; }
+  // 이어 가기 (12-22): 멈춘 자리(지도 좌표)와 그때 구간. 시작 전에 set_resume, 끝난 뒤 resume_point 로 저장
+  struct ResumePt {
+    Pose pose;
+    int leg{0};
+  };
+  void set_resume(const ResumePt& r) { resume_ = r; }
+  // 실패로 끝났고 위치를 알고 있었으면 (통로 안에서 섬) 그 자리. 언도킹·시작 전 실패는 없음
+  std::optional<ResumePt> resume_point() const;
 
  private:
   std::array<double, 2> fail(const std::string& why);
@@ -258,6 +269,10 @@ class Docker {
   bool has_turn_tgt_{false};
   double turn_tgt_{0};
   double off_x_{0}, off_y_{0};
+  std::optional<ResumePt> resume_;   // 이번에 쓸 이어 가기 자리
+  bool resume_mid_{false};           // 구간 중간에서 이어 감: 돈 뒤 서서 맞추지 않고 바로 달림
+  double resume_h_{0};               // 그때 맞출 방향 (그 지점의 길 방향)
+  bool try_resume(double t, const Pose& odom, const Pts& P);
   std::vector<Pose> fcand_;  // 버린 최종 30장 고침 (지금 자세 기준) 연달아
   bool has_raw_{false};
   Pose raw_last_, c_last_;  // 마지막 바퀴 odom 과 그 고친 odom  // 이번 회전의 odom 목표 방향 (turn_scale 반영)

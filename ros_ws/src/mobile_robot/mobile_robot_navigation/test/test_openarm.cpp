@@ -705,3 +705,119 @@ TEST(Openarm, JoinFromSkewedStaging) {
   EXPECT_NE(log.find("통로 입구 통과"), std::string::npos) << log;
   EXPECT_FALSE(D.done() && !D.ok()) << D.text() << log;
 }
+
+// ---------- 이어 가기 (12-22): 통로 안에서 멈춘 뒤 다시 켜면 멈춘 자리부터 ----------
+namespace {
+// 가짜 로봇 한 판: stop(D, truth) 가 true 면 거기서 끊음 (멈춤 흉내). 반환 = 끝난(또는 끊긴) 진짜 자세
+Pose run_until(const Route& R, Docker& D, const World& w, Pose truth, std::mt19937& rng,
+               const std::function<bool(const Docker&, const Pose&)>& stop, double t_max = 200) {
+  Pose odom{0, 0, 0};
+  const double dt = 1.0 / 15, sv = 1.015, sw = 1.0 / 1.06;
+  double t = 0, va = 0, wa = 0;
+  std::array<double, 2> qcmd{0, 0};
+  for (int k = 0; !D.done() && t < t_max; ++k) {
+    if (stop && stop(D, truth)) break;
+    Pts s;
+    const Pts* sp = nullptr;
+    if (k % 2 == 0) {
+      s = w.scan(truth, rng);
+      sp = &s;
+    }
+    std::optional<std::pair<IcpRes, bool>> pend;
+    if (sp) {
+      auto rq = D.live_request(t, odom);
+      if (rq) pend = std::make_pair(locate(s, rq->final ? D.fref() : D.map(), rq->guess, 3.0, 2), rq->final);
+    }
+    auto c = D.step(t, odom, sp);
+    if (pend) D.live_result(pend->first, pend->second, odom);
+    const double a = dt / 0.15;
+    va += a * (qcmd[0] - va);
+    wa += a * (qcmd[1] - wa);
+    qcmd = c;
+    truth.x += va * dt * std::cos(truth.th);
+    truth.y += va * dt * std::sin(truth.th);
+    truth.th = wrap(truth.th + wa * dt);
+    odom.x += va * sv * dt * std::cos(odom.th);
+    odom.y += va * sv * dt * std::sin(odom.th);
+    odom.th = wrap(odom.th + wa * sw * dt);
+    t += dt;
+  }
+  return truth;
+}
+}  // namespace
+
+TEST(Openarm, ResumeFromWhereItStopped) {
+  Route R = load_route(data("openarm_route.txt"));
+  World w(R);
+  const auto quiet = [](const std::string&, const std::string&) {};
+  // 구간 0 중간 · 구간 1 중간 · 관문 직전 (마지막 앞 구간 끝 20 cm 전) 에서 멈췄다 이어 가기
+  const int n = static_cast<int>(R.legs.size());
+  struct Case { int leg; double frac; };
+  for (const Case cs : {Case{0, 0.5}, Case{1, 0.5}, Case{n - 2, 0.85}, Case{n - 1, 0.4}}) {
+    std::mt19937 rng(11 + cs.leg);
+    Params p;
+    const Pose t0 = compose(R.start, {0.02, -0.02, 0.02});
+    std::optional<Docker::ResumePt> rp;
+    Docker D1b(R, p, quiet);
+    const Pose stopped2 = run_until(R, D1b, w, t0, rng, [&](const Docker& D, const Pose& tr) {
+      if (D.state() != St::Drive || D.leg() != cs.leg) return false;
+      const auto& P = D.legs()[D.leg()].path;
+      return along(P, tr.x, tr.y).s > cs.frac * D.legs()[D.leg()].length();
+    }, 200);
+    rp = D1b.resume_point();
+    ASSERT_TRUE(rp.has_value()) << "멈춘 자리가 없음 (구간 " << cs.leg << ")";
+    EXPECT_EQ(rp->leg, cs.leg);
+    EXPECT_LT(std::hypot(rp->pose.x - stopped2.x, rp->pose.y - stopped2.y), 0.05) << "저장한 자리가 진짜와 다름";
+    // 다시 켬 (odom 새로 0 부터), 바퀴는 그 자리에 서 있음
+    Docker D2(R, p, quiet);
+    D2.set_resume(*rp);
+    const Pose end = run_until(R, D2, w, stopped2, rng, nullptr, 200);
+    ASSERT_TRUE(D2.done()) << "구간 " << cs.leg;
+    EXPECT_TRUE(D2.ok()) << "구간 " << cs.leg << ": " << D2.text();
+    const Pose e = compose(inverse(R.final_pose), end);
+    EXPECT_LT(std::abs(e.x), 0.02) << "구간 " << cs.leg;
+    EXPECT_LT(std::abs(e.y), 0.03) << "구간 " << cs.leg;
+    EXPECT_LT(std::abs(e.th), 1.5 * M_PI / 180) << "구간 " << cs.leg;
+    std::printf("이어 가기 구간 %d %.0f%%: 끝 오차 앞뒤 %+.1f cm 옆 %+.1f cm %+.2f° | %s\n", cs.leg, cs.frac * 100, e.x * 100, e.y * 100,
+                e.th * 180 / M_PI, D2.text().c_str());
+  }
+}
+
+TEST(Openarm, ResumeFallsBackToStartWhenFar) {
+  // 저장한 자리가 지금과 멀면 (사람이 로봇을 입구로 옮김) 입구에서 처음부터
+  Route R = load_route(data("openarm_route.txt"));
+  World w(R);
+  std::mt19937 rng(5);
+  Params p;
+  Docker D(R, p, [](const std::string&, const std::string&) {});
+  const auto& L = R.legs[1].path;
+  const P2 mid = point_at(L, 0.5 * R.legs[1].length());
+  D.set_resume({{mid[0], mid[1], heading_at(L, 0.5 * R.legs[1].length())}, 1});
+  run_until(R, D, w, compose(R.start, {0.01, 0.01, 0.01}), rng, nullptr, 200);
+  ASSERT_TRUE(D.done());
+  EXPECT_TRUE(D.ok()) << D.text();
+}
+
+TEST(Openarm, ResumeRefusesBigTurnMidCorridor) {
+  // 통로 중간에서 길 방향과 크게 틀어져 있으면 좁은 곳에서 돌지 않고 멈춤 (입구로 빼라고 알림)
+  Route R = load_route(data("openarm_route.txt"));
+  World w(R);
+  std::mt19937 rng(6);
+  Params p;
+  Docker D(R, p, [](const std::string&, const std::string&) {});
+  const auto& L = R.legs[1].path;
+  const double s = 0.5 * R.legs[1].length();
+  const P2 mid = point_at(L, s);
+  const Pose here{mid[0], mid[1], heading_at(L, s) + 25.0 * M_PI / 180};
+  D.set_resume({here, 1});
+  std::array<double, 2> c{1, 1};
+  for (int k = 0; k < 60 && !D.done(); ++k) {
+    Pts sc = w.scan(here, rng);
+    c = D.step(k / 15.0, {0, 0, 0}, &sc);
+  }
+  ASSERT_TRUE(D.done());
+  EXPECT_FALSE(D.ok());
+  EXPECT_NE(D.text().find("돌지 않음"), std::string::npos) << D.text();
+  EXPECT_EQ(c[0], 0.0);
+  EXPECT_EQ(c[1], 0.0);
+}

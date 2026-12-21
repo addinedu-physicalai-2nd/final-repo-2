@@ -114,6 +114,9 @@ class DockNode : public rclcpp::Node {
     markers_file_ = home(declare_parameter("markers_file", std::string("~/dock_snaps/openarm_markers.txt")));
     learn_file_ = home(declare_parameter("learn_file", std::string("~/dock_snaps/openarm_learn.txt")));  // 칸 자리 학습값 (지우면 처음)
     learn_ = declare_parameter("learn", true);
+    resume_ = declare_parameter("resume", true);  // 12-22: 통로 안에서 멈춘 자리부터 이어 감 (false = 늘 입구에서)
+    resume_file_ = home(declare_parameter("resume_file", std::string("~/dock_snaps/openarm_resume.txt")));
+    resume_age_ = declare_parameter("resume_age", 600.0);  // 이보다 오래된 멈춘 자리는 안 씀 (초)
     cam_.tilt = declare_parameter("cam_tilt_deg", 36.0) * M_PI / 180;
     cam_.h = declare_parameter("cam_height", cam_.h);
     cam_.fwd = declare_parameter("cam_fwd", cam_.fwd);
@@ -265,6 +268,39 @@ class DockNode : public rclcpp::Node {
   std::ostringstream log_;
   std::string markers_file_, learn_file_;
   bool learn_{true};
+  std::string resume_file_;
+  bool resume_{true};
+  double resume_age_{600.0};
+
+  void load_resume(Docker& D) {
+    if (!resume_ || p_.undock || p_.transit) return;
+    std::ifstream f(resume_file_);
+    double ts = 0, x = 0, y = 0, th = 0;
+    int leg = 0;
+    if (!(f >> ts >> x >> y >> th >> leg)) return;
+    f.close();
+    std::remove(resume_file_.c_str());  // 한 번만 씀 (또 멈추면 다시 저장)
+    const double age = static_cast<double>(std::time(nullptr)) - ts;
+    if (age < 0 || age > resume_age_) {
+      say("↪️", "멈춘 자리 기록이 " + std::to_string(static_cast<int>(age)) + " 초 전이라 안 씀 → 입구에서");
+      return;
+    }
+    D.set_resume({{x, y, th}, leg});
+    say("↪️", "멈춘 자리 기록 있음 (" + std::to_string(static_cast<int>(age)) + " 초 전, 구간 " + std::to_string(leg) + ") → 거기서 찾아 이어 감");
+  }
+
+  void save_resume(const Docker& D) {
+    if (!resume_) return;
+    if (D.ok()) {
+      std::remove(resume_file_.c_str());
+      return;
+    }
+    const auto r = D.resume_point();
+    if (!r) return;
+    std::ofstream f(resume_file_);
+    f << static_cast<long long>(std::time(nullptr)) << " " << r->pose.x << " " << r->pose.y << " " << r->pose.th << " " << r->leg << "\n";
+    say("💾", "멈춘 자리 저장 (구간 " + std::to_string(r->leg) + ") → 다시 켜면 여기서 이어 감 (" + resume_file_ + ")");
+  }
   CamModel cam_;
   rclcpp::Subscription<std_msgs::msg::Float64MultiArray>::SharedPtr mk_sub_;
   struct MkIn {
@@ -329,6 +365,7 @@ int DockNode::run() {
   say("🧠", "지도 준비 " + std::to_string(secs(t_map, Clock::now())).substr(0, 4) + " 초");
   load_markers(*D);
   load_learn(*D);
+  load_resume(*D);
   D->set_dump([this](const std::string& tag, const Pts& P, const Pose& g, const IcpRes& r) {
     std::lock_guard<std::mutex> lk(log_mtx_);
     log_ << "scan " << tag << " guess " << g.x << " " << g.y << " " << g.th << " res " << r.valid << " " << r.pose.x << " " << r.pose.y
@@ -468,6 +505,7 @@ int DockNode::run() {
   }
   save_markers(*D);
   save_learn(*D);
+  save_resume(*D);
   save();
   return code;
 }
