@@ -112,9 +112,10 @@
     <param name="use_arm" value="$(var arm)"/>
   </node>
 
+  <!-- 12-20: 카메라 노드가 죽으면 3초 뒤 다시 켬 (USB 가 빠졌다 꽂히면 camera.py 가 스스로 다시 엶) -->
   <!-- 앞 카메라(노트북): 이리 와. /person/target 과 /person/select·reset 서비스는 이쪽. 나머지 토픽은 /front/ 아래로 -->
   <group if="$(var follow)">
-    <node pkg="mobile_robot_perception" exec="raised_hand_node" name="front_camera_node" output="$(var out)">
+    <node pkg="mobile_robot_perception" exec="raised_hand_node" name="front_camera_node" output="$(var out)" respawn="true" respawn_delay="3.0">
       <param name="source" value="device"/>
       <param name="camera_name" value="$(var front_camera_name)"/>
       <param name="video_device" value="$(var front_video_device)"/>
@@ -136,7 +137,7 @@
 
   <!-- 손 카메라(아래 Lenovo): 손 건네기. /person/wrists·녹화 영상은 이쪽. 임무 중(/mission/state ≠ IDLE)에만 전부 인식 -->
   <group if="$(var hand_give)">
-    <node pkg="mobile_robot_perception" exec="raised_hand_node" name="hand_camera_node" output="$(var out)">
+    <node pkg="mobile_robot_perception" exec="raised_hand_node" name="hand_camera_node" output="$(var out)" respawn="true" respawn_delay="3.0">
       <param name="source" value="$(var camera_source)"/>
       <param name="camera_name" value="$(var hand_camera_name)"/>
       <param name="video_device" value="$(var video_device)"/>

@@ -30,7 +30,7 @@ def test_cpp_node_declares_python_params():
     tmap = {'bool': 'bool', 'double': 'float', 'std::string': 'str', 'int64_t': 'int'}
     assert set(py) <= set(cpp), set(py) - set(cpp)
     assert {k: tmap[cpp[k]] for k in py} == py
-    assert set(cpp) - set(py) == {'seq_file'}                 # C++ 만: 경로 파일 (기본 ~/tray_seq.json = 파이썬 core.FILE)
+    assert set(cpp) - set(py) == {'seq_file', 'hw_component', 'recover_controllers', 'hw_state_service', 'switch_service'}  # 12-20 다시 켜기                # C++ 만: 경로 파일 (기본 ~/tray_seq.json = 파이썬 core.FILE)
 
 
 def test_cpp_node_keeps_names():

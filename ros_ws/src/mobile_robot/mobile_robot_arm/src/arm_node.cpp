@@ -25,6 +25,9 @@
 #include <vector>
 
 #include "control_msgs/action/follow_joint_trajectory.hpp"
+#include "controller_manager_msgs/srv/set_hardware_component_state.hpp"
+#include "controller_manager_msgs/srv/switch_controller.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
 #include "dynamixel_interfaces/msg/dynamixel_state.hpp"
 #include "mobile_robot_arm/arm_core.hpp"
 #include "mobile_robot_interfaces/action/arm_run.hpp"
@@ -157,6 +160,14 @@ public:
     jtc_g_ = rclcpp_action::create_client<FJT>(this, gctrl, cb_);
     cli_torque_ = create_client<SetBool>("/omx/dynamixel_hardware_interface/set_dxl_torque",
         rclcpp::ServicesQoS(), cb_);
+    // 12-20: 통신 오류(read error)로 controller_manager 가 팔 하드웨어·컨트롤러를 끄면 다시 켬 (전원·USB 가 살아 있으면 돌아옴)
+    hw_name_ = declare_parameter<std::string>("hw_component", "mobile_robot_arm");
+    recover_ctrls_ = declare_parameter<std::vector<std::string>>("recover_controllers",
+        std::vector<std::string>{"joint_state_broadcaster", "arm_controller", "gripper_controller"});
+    cli_hw_ = create_client<SetHW>(declare_parameter<std::string>("hw_state_service",
+        "/omx/controller_manager/set_hardware_component_state"), rclcpp::ServicesQoS(), cb_);
+    cli_sw_ = create_client<SwitchC>(declare_parameter<std::string>("switch_service",
+        "/omx/controller_manager/switch_controller"), rclcpp::ServicesQoS(), cb_);
 
     pub_state_ = create_publisher<String>("/arm/state", 10);
     pub_event_ = create_publisher<String>("/robot/event", 10);
@@ -301,11 +312,59 @@ private:
       off_since_ = 0.0;
       off_told_ = false;
     }
+    if (st != "offline") {was_on_ = true;}   // 켤 때(아직 spawner 가 컨트롤러를 켜는 중)는 건드리지 않음
+    if (was_on_ && st == "offline" && !fresh && off_since_ > 0.0 && wall() - off_since_ > 1.0 && wall() >= next_recover_ &&
+        !recovering_.exchange(true)) {
+      std::thread([this]() {recover();}).detach();
+    } else if (st != "offline") {
+      if (recover_tries_ > 0) {event("✅", "팔 다시 연결됨");}
+      recover_tries_ = 0;
+      next_recover_ = 0.0;
+    }
     if (st != last_pub_) {
       auto ev = ac::arm_event(last_pub_, st);
       if (ev) {event(ev->first, ev->second);}
       last_pub_ = st;
     }
+  }
+
+  // 팔 하드웨어·컨트롤러 다시 켜기 (12-20). 값이 다시 오면 tick → on_connect 가 이어서 (home 이면 힘 OFF → idle)
+  void recover()
+  {
+    const int n = ++recover_tries_;
+    next_recover_ = wall() + ac::recover_delay(n);
+    bool ok = false;
+    std::string why = "controller_manager 서비스 없음";
+    if (cli_hw_->service_is_ready() && cli_sw_->service_is_ready()) {
+      auto rq = std::make_shared<SetHW::Request>();
+      rq->name = hw_name_;
+      rq->target_state.id = lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE;
+      rq->target_state.label = "active";
+      auto f = cli_hw_->async_send_request(rq).share();
+      if (f.wait_for(std::chrono::seconds(2)) != std::future_status::ready) {
+        why = "하드웨어 켜기 응답 없음";
+      } else if (!f.get()->ok) {
+        why = "하드웨어 켜기 거절 (USB·12V?)";
+      } else {
+        auto rs = std::make_shared<SwitchC::Request>();
+        rs->activate_controllers = recover_ctrls_;
+        rs->strictness = SwitchC::Request::BEST_EFFORT;
+        rs->activate_asap = true;
+        rs->timeout = rclcpp::Duration::from_seconds(2.0);
+        auto g = cli_sw_->async_send_request(rs).share();
+        ok = g.wait_for(std::chrono::seconds(3)) == std::future_status::ready && g.get()->ok;
+        why = ok ? "" : "컨트롤러 켜기 실패";
+      }
+    }
+    char buf[200];
+    if (ok) {
+      std::snprintf(buf, sizeof(buf), "팔 다시 연결 시도 %d번째: 제어기 다시 켬 (값이 오면 이어서)", n);
+      event("🔁", buf);
+    } else if (n == 1 || n % 5 == 0) {
+      std::snprintf(buf, sizeof(buf), "팔 다시 연결 시도 %d번째 실패: %s → %.0f초마다 계속", n, why.c_str(), ac::recover_delay(n + 1));
+      event("⚠️", buf);
+    }
+    recovering_ = false;
   }
 
   // 처음 (또는 다시) 팔 값이 들어옴: home 이면 힘 OFF → idle. 아니면 그 자리에서 힘 유지 (쥐었으면 꽉 → holding)
@@ -764,6 +823,15 @@ private:
   std::atomic<int> torque_{-1}, torque_any_{-1};
   std::atomic<double> lend_t_{0.0};
   double off_since_ = 0.0;
+  using SetHW = controller_manager_msgs::srv::SetHardwareComponentState;
+  using SwitchC = controller_manager_msgs::srv::SwitchController;
+  rclcpp::Client<SetHW>::SharedPtr cli_hw_;
+  rclcpp::Client<SwitchC>::SharedPtr cli_sw_;
+  std::string hw_name_;
+  std::vector<std::string> recover_ctrls_;
+  std::atomic<bool> recovering_{false}, was_on_{false};
+  std::atomic<int> recover_tries_{0};
+  std::atomic<double> next_recover_{0.0};
   bool off_told_ = false;
   std::string last_pub_;
 

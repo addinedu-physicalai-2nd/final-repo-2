@@ -185,4 +185,30 @@ bool Brake::step(double now, const std::string & active, const std::vector<std::
   return now < until_;
 }
 
+std::pair<std::string, bool> ArmHold::step(const std::string & state, bool fresh, double now)
+{
+  if (fresh && state != "offline" && !state.empty()) {
+    last_real = state;
+    lost_since = -1.0;
+    mode = LIVE;
+    return {state, true};
+  }
+  if (last_real.empty()) {   // 켠 뒤 아직 한 번도 안 옴: 예전 규칙
+    mode = LIVE;
+    return {state, fresh};
+  }
+  if (lost_since < 0) {lost_since = now;}
+  if (now - lost_since < grace) {
+    mode = GRACE;
+    return {last_real, true};
+  }
+  if (in(kArmFree, last_real)) {
+    mode = HOME_KEEP;
+    return {last_real, true};
+  }
+  mode = LOCKED;
+  if (in(kArmMoving, last_real)) {return {"?", true};}   // 모르는 상태 = 전부 잠금
+  return {"offline", true};
+}
+
 }  // namespace mobile_robot_safety

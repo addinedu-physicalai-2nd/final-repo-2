@@ -124,6 +124,7 @@ struct Params {
   double marker_learn{0.5};              // 끝 방향 오차로 관문 마커 기준값을 고치는 비율  // 겹침 = 점-선 1.5 cm 안 비율. 실기 12-16 21:38 맞게 겹쳐도 52% → 55% 는 빡빡함
   double live_inlier{0.4}, live_jump{0.06}, live_jump_th{2.0 * M_PI / 180}, live_gain{0.5}, live_period{0.25};
   int live_reject_max{5};
+  double final_trust{0.70};   // 12-20: 최종 겹침이 이보다 낮으면 최종 겹치기를 안 믿고 길 끝 값(옆·방향)으로 판정
   double final_near{0.60}, final_inlier{0.35}, final_jump{0.025}, final_jump_th{1.5 * M_PI / 180}, final_freeze{0.05};
   double straight_end{0.15}, pocket_len{0.75}, wall_gain{1.0}, steer_max{3.0 * M_PI / 180}, steer_max_d{3.0 * M_PI / 180}, stop_lead{0.0}, look{0.10}, pursuit{0.25};
   double turn_min{0.05}, settle{0.3}, still_v{0.003}, still_w{0.3 * M_PI / 180};
@@ -249,6 +250,7 @@ class Docker {
   bool has_wall_d_{false};
   double wall_s0_{0};             // 칸 벽을 처음 쓴 곳 (U)
   double join_end_{-1};           // 합류 곡선 끝 (0 번 구간 s). 지나갈 때 입구 검사
+  double end_lat_{0}, end_head_{0};   // 마지막 구간 끝 옆·방향 (최종 겹침이 낮을 때 판정)
   Pts map_pts_;                   // 지도 점 (합류 곡선 몸 여유 검사)
   bool join(const Pose& p0);
   bool body_hits(const Pts& path, double margin) const;  // 길 위 몸 상자가 지도 점에 닿나      // 0 번 구간 앞을 지금 자리 → 길 합류 곡선으로 바꿈. 몸이 지도에 닿으면 false        // 관문에서 쓴 마커 기준값 (끝 방향 오차로 고침)

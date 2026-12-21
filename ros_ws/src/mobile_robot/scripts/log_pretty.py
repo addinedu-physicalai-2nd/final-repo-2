@@ -18,7 +18,7 @@ ROLE_ICON = {
 }
 ROLE_FILE = {'nav': '주행', 'docking': '도킹', 'policy': '정책', 'exec': '정책', 'robot': '시스템'}
 LEVEL = {'❌': '오류', '⚠️': '경고'}
-EMOJI = re.compile('[\u2194\u21a9\u21aa\u2300-\u23ff\u2460-\u27bf\u2b00-\u2bff\ufe0f\u200d\U0001f000-\U0001faff]')
+EMOJI = re.compile('[\u2194\u2196-\u2199\u21a9\u21aa\u2300-\u23ff\u2460-\u27bf\u2b00-\u2bff\ufe0f\u200d\U0001f000-\U0001faff]')
 TIME = re.compile(r'^(?:\[([\w.-]+)\]\s+)?(\d{2}:\d{2}:\d{2})(\s+)(.*)$')
 HEAD = re.compile(r'^==> .*/(\w+)\.log <==$')
 SEP = '-' * 12
@@ -73,7 +73,9 @@ def convert(line, src):
 
 
 def main():
-    src, last = 'robot', None
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C 는 mobile_up 이 받아서 끔 (여기서 Traceback 안 냄)
+    src, last, docking = 'robot', None, False
     for line in sys.stdin:
         h = HEAD.match(line.strip())
         if h:
@@ -83,6 +85,13 @@ def main():
         if not r:
             continue
         role, out = r
+        if src == 'nav':   # go_area 도킹·언도킹 중 줄은 모두 도킹 (오픈암 도킹은 들여 쓰지 않음)
+            if re.search(r'(도킹|언도킹) 시작', out):
+                docking = True
+            elif re.search(r'go_area (SUCCEEDED|FAILED|CANCELED)|시작점에 섬|관문까지 뒤로|출발 ', out):
+                docking = False
+            if docking and role in ('주행', '정책', '팔', '시스템'):
+                role = '도킹'
         if role != last:
             print(f'{SEP} {role} {SEP}')
             last = role

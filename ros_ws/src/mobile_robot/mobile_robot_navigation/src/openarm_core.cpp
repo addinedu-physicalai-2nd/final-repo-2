@@ -1069,6 +1069,8 @@ std::array<double, 2> Docker::st_drive(double t, const Pose& odom, const Pts* pt
   }
   if (U >= L - p_.stop_lead - 0.002 || passed) {
     say_("✅", fmt("%s 끝: 옆 %+.1f cm, 방향 %+.2f°", legs_[leg_].name.c_str(), V * 100, wrap(pm.th - H) / DEG));
+    end_lat_ = V;
+    end_head_ = wrap(pm.th - H);
     if (final) {
       goto_(St::Final, t);
     } else if (p_.undock && leg_ + 1 >= static_cast<int>(legs_.size())) {  // 언도킹 출구 끝
@@ -1265,12 +1267,15 @@ std::array<double, 2> Docker::st_final(double, const Pose& odom, const Pts* pts)
   if (!collect(pts, p_.final_scans, P, "final")) return {0, 0};
   IcpRes res = locate(P, fref_, compose(inverse(final_), compose(T_, odom)), 3.0, 3);
   if (dump_) dump_("final", P, compose(inverse(final_), compose(T_, odom)), res);
-  if (!res.valid || res.inlier < p_.final_inlier || res.rms > p_.fix_rms) {
+  if (!res.valid || res.inlier < std::max(p_.final_inlier, p_.final_trust) || res.rms > p_.fix_rms) {
+    // 12-20 15:45 실기: 칸 주변 모습이 가르칠 때와 달라 겹침 58% → 앞뒤 -6 cm 로 잘못 재고 실패 (길 끝 옆 -0.6 cm, id2 방향 정확).
+    //   못 믿으면 길 끝 값(옆·방향)으로 판정. 학습(칸 자리·마커 기준값)은 안 함
     const std::string why = !res.valid ? "점 모자람" : fmt("겹침 %.0f%%, %.0f mm", res.inlier * 100, res.rms * 1000);
     has_result_ = true;
-    ok_ = false;
-    text_ = "최종 자리 겹치기를 못 믿음 (" + why + ") → 오차 못 잼";
-    say_("⚠️", text_);
+    ok_ = std::abs(end_lat_) <= p_.tol_y && std::abs(end_head_) <= p_.tol_th;
+    text_ = std::string(ok_ ? "도착 " : "도착 (오차 범위 밖) ") + "(최종 겹침 낮음 " + why + " → 길 끝 값으로 판정) " +
+            fmt("옆 %+.1f cm, 방향 %+.2f°", end_lat_ * 100, end_head_ / DEG);
+    say_(ok_ ? "🏁" : "⚠️", text_);
     return {0, 0};
   }
   final_err_ = res.pose;

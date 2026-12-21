@@ -385,3 +385,14 @@ TEST(ArmCore, SafetyRulesDirect)
   in.state = "offline";
   EXPECT_FALSE(ac::begin({}, in).ok);
 }
+
+// 12-20: 팔 다시 켜기 간격 1·2·4·8·8 초
+TEST(ArmCore, RecoverDelayBacksOff)
+{
+  namespace ac = mobile_robot_arm;
+  EXPECT_DOUBLE_EQ(ac::recover_delay(1), 1.0);
+  EXPECT_DOUBLE_EQ(ac::recover_delay(2), 2.0);
+  EXPECT_DOUBLE_EQ(ac::recover_delay(3), 4.0);
+  EXPECT_DOUBLE_EQ(ac::recover_delay(4), 8.0);
+  EXPECT_DOUBLE_EQ(ac::recover_delay(10), 8.0);
+}

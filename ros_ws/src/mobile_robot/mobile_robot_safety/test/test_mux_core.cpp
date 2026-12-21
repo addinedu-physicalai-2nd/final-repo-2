@@ -146,3 +146,31 @@ TEST(MuxCore, SafetyRulesDirect)
   // 모르는 팔 상태는 움직임 (안전 쪽)
   EXPECT_EQ(mobile_robot_safety::arm_locks("뭔지모름", true), std::make_pair(true, true));
 }
+
+// 12-20: 팔 신호 잠깐 끊김은 기다림, home 이면 주행 계속, 움직이던 중이면 전부 잠금
+TEST(MuxCore, ArmHoldGraceAndHome)
+{
+  namespace m = mobile_robot_safety;
+  m::ArmHold h;
+  EXPECT_EQ(h.step("offline", true, 0.0), std::make_pair(std::string("offline"), true));   // 켤 때: 예전 그대로
+  EXPECT_EQ(h.step("idle", true, 1.0).first, "idle");
+  EXPECT_EQ(h.step("idle", false, 2.0).first, "idle");                 // 끊김 1초 안
+  EXPECT_EQ(h.mode, m::ArmHold::GRACE);
+  EXPECT_EQ(h.step("offline", true, 5.0).first, "idle");               // home 이었음 → 주행 계속
+  EXPECT_EQ(h.mode, m::ArmHold::HOME_KEEP);
+  EXPECT_EQ(m::arm_locks("idle", true), std::make_pair(false, false));
+  EXPECT_EQ(h.step("idle", true, 6.0).first, "idle");                  // 돌아옴
+  EXPECT_EQ(h.mode, m::ArmHold::LIVE);
+
+  m::ArmHold g;
+  g.step("moving_run", true, 0.0);
+  EXPECT_EQ(g.step("offline", true, 1.0).first, "moving_run");         // 기다리는 동안은 그대로 (움직임 잠금 유지)
+  const auto e = g.step("offline", true, 3.0);
+  EXPECT_EQ(g.mode, m::ArmHold::LOCKED);
+  EXPECT_EQ(m::arm_locks(e.first, e.second), std::make_pair(true, true));   // 전부 잠금
+
+  m::ArmHold k;
+  k.step("holding", true, 0.0);
+  const auto f = k.step("x", false, 3.0);
+  EXPECT_EQ(m::arm_locks(f.first, f.second), std::make_pair(false, true));  // 쥐고 있었음: Nav2·다가가기만 잠금
+}

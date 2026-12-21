@@ -22,6 +22,20 @@ extern const std::vector<std::string> kArmFree;
 // (팔 움직임 잠금, 팔 작업 잠금). 끊김(fresh=false)이면 use_arm 일 때 둘 다 잠금, 모르는 상태는 '움직임'(안전 쪽)
 std::pair<bool, bool> arm_locks(const std::string & state, bool fresh, bool use_arm = true);
 
+// 12-20: 팔 신호가 잠깐 끊겨도 바로 잠그지 않음.
+//   끊긴 지 grace 초 안: 마지막 진짜 상태 그대로.  그 뒤: 마지막이 idle(home) 이면 idle (명령이 안 가니 팔은 못 움직임 → 주행 계속),
+//   움직이던 중이면 모르는 상태(전부 잠금), 쥐고·받치던 중이면 offline(Nav2·다가가기만 잠금). 한 번도 안 왔으면 예전 그대로.
+struct ArmHold
+{
+  enum Mode {LIVE, GRACE, HOME_KEEP, LOCKED};
+  double grace{2.0};
+  std::string last_real;
+  double lost_since{-1.0};
+  Mode mode{LIVE};
+  // 돌려줌: arm_locks 에 넣을 (상태, fresh)
+  std::pair<std::string, bool> step(const std::string & state, bool fresh, double now);
+};
+
 struct Entry
 {
   std::string name;

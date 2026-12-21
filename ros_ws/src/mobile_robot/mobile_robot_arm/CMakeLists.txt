@@ -17,6 +17,8 @@ find_package(std_srvs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(trajectory_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
+find_package(lifecycle_msgs REQUIRED)
 find_package(dynamixel_interfaces REQUIRED)
 find_package(mobile_robot_interfaces REQUIRED)
 find_package(yaml_cpp_vendor REQUIRED)
@@ -38,6 +40,7 @@ target_link_libraries(arm_core ${YAML_TARGET})
 add_executable(arm_node src/arm_node.cpp)
 target_link_libraries(arm_node arm_core)
 ament_target_dependencies(arm_node rclcpp rclcpp_action std_msgs std_srvs sensor_msgs trajectory_msgs control_msgs
+  controller_manager_msgs lifecycle_msgs
   dynamixel_interfaces mobile_robot_interfaces)
 
 install(TARGETS arm_core arm_node

@@ -59,6 +59,7 @@ public:
     }
     use_arm_ = declare_parameter<bool>("use_arm", true);
     arm_timeout_ = declare_parameter<double>("arm_state_timeout", 1.0);
+    hold_.grace = declare_parameter<double>("arm_grace", 2.0);   // 12-20: 팔 신호 끊김을 이만큼 기다림
     const mrs::Config cfg = mrs::load_config_file(path);
     if (cfg.use_stamped) {
       RCLCPP_ERROR(get_logger(), "%s: use_stamped 가 true → 빅핑키(Twist)와 타입이 안 맞아 바퀴가 안 움직임", path.c_str());
@@ -136,15 +137,18 @@ private:
   {
     const double now = now_s();
     const bool fresh = now - arm_t_ < arm_timeout_;
-    const auto [arm_moving, arm_busy] = mrs::arm_locks(arm_state_, fresh, use_arm_);
-    const bool stale = use_arm_ && !fresh;
-    if (stale != last_stale_ && now - t0_ > 3.0) {   // 켤 때 잠깐 없는 건 정상
-      if (stale) {
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "팔 상태가 %.0f초 끊김 → 바퀴 잠금 (arm_bridge 확인)", arm_timeout_);
-        event("⚠️", buf);
+    const auto eff = hold_.step(arm_state_, fresh, now);   // 12-20: 잠깐 끊김은 기다림, home 이면 주행 계속
+    const auto [arm_moving, arm_busy] = mrs::arm_locks(eff.first, eff.second, use_arm_);
+    if (use_arm_ && hold_.mode != last_mode_ && now - t0_ > 3.0) {
+      using H = mrs::ArmHold;
+      if (hold_.mode == H::HOME_KEEP) {
+        event("⚠️", "팔 신호 끊김: 팔이 home 이라 주행은 계속 (팔 작업은 다시 연결될 때까지 멈춤)");
+      } else if (hold_.mode == H::LOCKED) {
+        event("⚠️", "팔 신호 끊김: 팔이 " + hold_.last_real + " 중이었음 → 바퀴 잠금 (다시 연결되면 풀림)");
+      } else if (hold_.mode == H::LIVE && (last_mode_ == H::HOME_KEEP || last_mode_ == H::LOCKED)) {
+        event("✅", "팔 신호 돌아옴");
       }
-      last_stale_ = stale;
+      last_mode_ = hold_.mode;
     }
     const std::pair<const char *, bool> locks[] = {
       {"stop_lock", stop_}, {"arm_moving", arm_moving}, {"arm_lock", arm_busy}};
@@ -195,6 +199,8 @@ private:
 
   bool use_arm_{true};
   double arm_timeout_{1.0};
+  mrs::ArmHold hold_;
+  mrs::ArmHold::Mode last_mode_{mrs::ArmHold::LIVE};
   mrs::Mux mux_;
   mrs::Brake brake_;
   std::set<std::string> moving_;   // 마지막 명령이 0 이 아닌 입력
