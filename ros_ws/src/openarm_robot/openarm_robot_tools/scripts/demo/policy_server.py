@@ -8,6 +8,8 @@
   - 시작·정지는 터미널 Enter 대신 토픽 /policy_server/cmd (std_msgs/String, JSON)
   - 입력(/joint_states·카메라)이 아직 없으면 거부하지 않고 wait_inputs_s 까지 기다렸다가 시작
   - 보낸 쪽이 keepalive_s 동안 alive 를 안 보내면 멈춤 (policy_node·hang_demo 가 죽어도 팔이 혼자 안 움직이게)
+  - 실행 중 입력이 잠깐(input_grace_s 안) 끊기면 그 주기만 건너뜀 (교안은 0.2 s 한 번에 바로 멈춤)
+  - 모델을 올릴 때 가짜 입력으로 한 번 추론해 GPU 예열 (첫 실행 때 멈칫 방지)
 
 명령 (JSON):
   {"cmd":"load",  "model":<경로>, "profile":<이름>}                 미리 올리기 (카메라도 염)
@@ -86,6 +88,7 @@ class Server:
         self.keepalive_s = float(cfg.get('keepalive_s', 1.5))
         self.wait_inputs_s = float(cfg.get('wait_inputs_s', 10.0))
         self.max_models = int(cfg.get('max_models', 8))
+        self.input_grace_s = float(cfg.get('input_grace_s', 1.0))
         self.q = queue.Queue()
         self.lock = threading.Lock()
         self.joints = {}          # 이름 → (받은 시각, 값)
@@ -215,6 +218,7 @@ class Server:
             if want and want != have:
                 raise RuntimeError(f'카메라 이름 안 맞음: 모델 {sorted(want)} / 프로필 {prof_name} {sorted(have)}')
             m = dict(policy=policy, pre=pre, post=post, prof=prof, prof_name=prof_name, device=device, used=time.time())
+            self.warmup(m)
             self.models[key] = m
             info = ''
             if policy.config.type == 'act':
@@ -225,6 +229,28 @@ class Server:
             self.use_cams(prof)
         m['used'] = time.time()
         return key, m
+
+    def warmup(self, m):
+        """가짜 입력(0)으로 몇 번 추론 → CUDA 초기화·메모리 할당을 미리 (첫 실행 때 0.5 s 넘게 멈칫하던 것)"""
+        import numpy as np
+        import torch
+        from lerobot.common.control_utils import predict_action
+        prof = m['prof']
+        obs = {'observation.state': np.zeros(8, dtype=np.float32)}
+        for cname in prof['cameras']:
+            obs[f'observation.images.{cname}'] = np.zeros((prof['image_height'], prof['image_width'], 3), dtype=np.uint8)
+        t0 = time.time()
+        try:
+            for _ in range(3):
+                predict_action(obs, m['policy'], torch.device(m['device']), m['pre'], m['post'],
+                               use_amp=False, task=prof['dataset']['task'], robot_type=prof['robot_type'])
+            self.log.info(f'  예열 {time.time() - t0:.2f}s')
+        except Exception as e:  # noqa: BLE001
+            self.log.warn(f'  예열 실패 (실행엔 지장 없을 수 있음): {e}')
+        finally:
+            m['policy'].reset()
+            m['pre'].reset()
+            m['post'].reset()
 
     def snapshot(self, m):
         """교안 snapshot 과 같음: 관절(그 팔 8개)+카메라, 하나라도 없거나 오래되면 (None, 이유)."""
@@ -376,6 +402,7 @@ class Server:
         from lerobot.common.control_utils import predict_action
         self.preload()
         cur = None
+        stale, n_skip, reason_last = None, 0, ''
         period = 1.0 / 30
         nxt = time.monotonic()
         while not stop:
@@ -384,10 +411,12 @@ class Server:
                     raw = self.q.get_nowait()
                 except queue.Empty:
                     break
+                prev = cur
                 cur = self.handle(raw, cur)
-                if cur:
+                if cur and cur is not prev:              # 새 실행 시작
                     period = 1.0 / float(cur[1]['prof']['fps'])
                     nxt = time.monotonic()
+                    stale, n_skip = None, 0
             if cur:
                 key, m, task = cur
                 if time.monotonic() - self.last_alive > self.keepalive_s:
@@ -395,15 +424,29 @@ class Server:
                     self.run_id, cur = '', None
                     continue
                 vals, reason = self.snapshot(m)
+                now = time.monotonic()
                 if reason:
-                    self.set('idle', f'입력이 끊겨 멈춤 — {reason}')
-                    self.run_id, cur = '', None
+                    stale, reason_last = stale or now, reason
+                    if now - stale > self.input_grace_s:
+                        self.set('idle', f'입력이 {now - stale:.1f}s 끊겨 멈춤 — {reason}')
+                        self.run_id, cur, stale = '', None, None
+                    else:
+                        n_skip += 1
+                        time.sleep(0.005)
                     continue
+                if stale:
+                    self.log.warn(f'입력 {now - stale:.2f}s 끊겼다 돌아옴 ({reason_last}) → 계속 (건너뛴 주기 {n_skip})')
+                stale, n_skip = None, 0
+                reason_last = ''
                 obs = {'observation.state': vals['state']}
                 for cname in m['prof']['cameras']:
                     obs[f'observation.images.{cname}'] = vals[cname]
+                t_p = time.monotonic()
                 action = predict_action(obs, m['policy'], torch.device(m['device']), m['pre'], m['post'],
                                         use_amp=False, task=task, robot_type=m['prof']['robot_type'])
+                dt = time.monotonic() - t_p
+                if dt > 0.15:
+                    self.log.warn(f'추론 느림 {dt * 1000:.0f} ms')
                 self.publish(m['prof']['arm'], action.squeeze(0).cpu().numpy())
                 nxt += period
                 d = nxt - time.monotonic()
