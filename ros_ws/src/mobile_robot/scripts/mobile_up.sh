@@ -12,8 +12,8 @@
 #   mobile_up rviz   RViz 도 켬 (위치 맞출 때)
 S=~/vicpinky_ws/src/vicpinky_voice
 P=~/.ros/mobile_up.pids
-LITE=false; RVIZ=False; ARM=true
-for a in "$@"; do case $a in lite) LITE=true ;; rviz) RVIZ=True ;; noarm) ARM=false; LITE=true ;; *) echo "모르는 옵션 $a (lite | rviz | noarm)"; exit 1 ;; esac; done   # noarm (12-20): 팔 없이 주행만
+LITE=false; RVIZ=False; ARM=true; HAND=false
+for a in "$@"; do case $a in lite) LITE=true ;; rviz) RVIZ=True ;; noarm) ARM=false; LITE=true ;; hand) HAND=true ;; *) echo "모르는 옵션 $a (lite | rviz | noarm | hand)"; exit 1 ;; esac; done   # noarm (12-20): 팔 없이 주행만 · hand (12-21): 손 높이에 맞춰 내밀기
 FOLLOW=true; $LITE && FOLLOW=false
 [ -f $P ] && { echo "안 됨: 이미 켜져 있음 → mobile_down 먼저"; exit 1; }
 source ~/venvs/mobile_robot/bin/activate 2>/dev/null
@@ -34,7 +34,7 @@ start() {  # 이름, 명령 → 자기 프로세스 묶음으로 뒤에서 (끌 
 }
 echo "기록: $D"
 echo "아래 카메라 $CAM · 도메인 ${ROS_DOMAIN_ID:-?}"
-start robot "ros2 run mobile_robot_tools robot link:=true policy_slots:=1,2,3 arm_teleop:=true hand_give:=false follow:=$FOLLOW hmi:=true arm:=$ARM"
+start robot "ros2 run mobile_robot_tools robot link:=true policy_slots:=1,2,3 arm_teleop:=true hand_give:=$HAND follow:=$FOLLOW hmi:=true arm:=$ARM"
 sleep 4
 start docking "ros2 launch mobile_robot_docking docking.launch.xml mux:=false video_device:=$CAM"
 sleep 3
