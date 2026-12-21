@@ -60,8 +60,9 @@ p.add_argument('--approach-dir', default='down', help='before 로 들어가는 �
 p.add_argument('--lift-cm', type=float, default=8.0, help='lift/fwd/cart 후보: 먼저 위로 올릴 거리')
 p.add_argument('--fwd-cm', type=float, default=5.0, help='fwd 후보: 위로 올리면서 앞(+back-axis 반대)으로 갈 거리')
 p.add_argument('--order', default='joint,lift,fwd,cart', help='접근점 → hang_start 후보 순서 (통과한 첫 번째 사용)')
-p.add_argument('--go-order', default='cart,lift,fwd,joint',
-               help='hang_start → 접근점 후보 순서. cart = 위로 들고 → 그 높이로 수평 이동 → 접근점으로 내려감 (12-21 기본: AMR 안 부딪치게)')
+p.add_argument('--go-order', default='high,cart,lift,fwd,joint',
+               help='hang_start → 접근점 후보 순서. high = 위로 들고 → 접근점 위 같은 높이로(관절) → 수직으로 내려감, '
+                    'cart = 위로 들고 → 그 높이로 수평 직선 → 내려감 (12-21 기본: AMR 안 부딪치게)')
 p.add_argument('--cart-fix-deg', type=float, default=45.0,
                help='cart 후보: 직선 끝 관절과 저장 접근 자세 차이 허용 (그 사이 관절 보간도 뒤 넘침·낮게 휨 검사를 받음)')
 p.add_argument('--go-dip-cm', type=float, default=1.0,
@@ -380,6 +381,23 @@ def plan(arm, q_a, p_a, q_b, p_b, label, order, dip_cm=None):
                     cands[name] = (False, f'직선 {f * 100:.0f}%', None)
                     continue
                 qs, segs = qc + interp(qc[-1], q_b)[1:], [('cart', wp), ('joint', q_b)]
+            elif name == 'high':
+                # 들기(직선) → 접근점 바로 위 같은 높이 자세(접근 자세에서 위로 직선으로 구해 팔 모양이 같음)로 관절 이동 → 수직으로 내려감
+                f1, _, qc1 = arm.cartesian(q_a, [pose_at(up, p_a.orientation)])
+                if f1 < a.min_frac:
+                    cands[name] = (False, f'들기 직선 {f1 * 100:.0f}%', None)
+                    continue
+                hp = pvec(p_b) + np.array([0, 0, max(0.0, up[2] - pvec(p_b)[2])])
+                if hp[2] - pvec(p_b)[2] < 0.005:
+                    qs, segs = qc1 + interp(qc1[-1], q_b)[1:], [('cart', [pose_at(up, p_a.orientation)]), ('joint', q_b)]
+                else:
+                    f2, _, qc2 = arm.cartesian(q_b, [pose_at(hp, p_b.orientation)])
+                    if f2 < a.min_frac:
+                        cands[name] = (False, f'접근점 위 직선 {f2 * 100:.0f}%', None)
+                        continue
+                    qh = qc2[-1]
+                    qs = qc1 + interp(qc1[-1], qh)[1:] + qc2[::-1][1:]
+                    segs = [('cart', [pose_at(up, p_a.orientation)]), ('joint', qh), ('cart', [pose_at(pvec(p_b), p_b.orientation)])]
             elif name == 'cart':
                 wp = [pose_at(up, p_a.orientation), pose_at(above_b, p_b.orientation), pose_at(pvec(p_b), p_b.orientation)]
                 f, _, qc = arm.cartesian(q_a, wp)
