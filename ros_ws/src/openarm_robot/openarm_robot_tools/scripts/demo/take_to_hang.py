@@ -62,6 +62,8 @@ p.add_argument('--fwd-cm', type=float, default=5.0, help='fwd 후보: 위로 올
 p.add_argument('--order', default='joint,lift,fwd,cart', help='접근점 → hang_start 후보 순서 (통과한 첫 번째 사용)')
 p.add_argument('--go-order', default='cart,lift,fwd,joint',
                help='hang_start → 접근점 후보 순서. cart = 위로 들고 → 그 높이로 수평 이동 → 접근점으로 내려감 (12-21 기본: AMR 안 부딪치게)')
+p.add_argument('--cart-fix-deg', type=float, default=45.0,
+               help='cart 후보: 직선 끝 관절과 저장 접근 자세 차이 허용 (그 사이 관절 보간도 뒤 넘침·낮게 휨 검사를 받음)')
 p.add_argument('--go-dip-cm', type=float, default=1.0,
                help='hang_start → 접근점: 손끝이 출발·접근점 중 낮은 쪽보다 이만큼 넘게 내려가는 경로는 버림 (AMR 쪽으로 낮게 휘는 것 방지)')
 p.add_argument('--grasp-dx', type=float, default=4.0, help='잡는 자리: 저장한 before 손끝에서 베이스 x 이동 (cm) [12-20]')
@@ -385,7 +387,7 @@ def plan(arm, q_a, p_a, q_b, p_b, label, order, dip_cm=None):
                     cands[name] = (False, f'직선 {f * 100:.0f}%', None)
                     continue
                 fix = math.degrees(float(np.max(np.abs(qc[-1] - q_b))))
-                if fix > 25:
+                if fix > a.cart_fix_deg:
                     cands[name] = (False, f'끝 관절이 목표와 {fix:.0f}° 다름 (팔 구성 다름)', None)
                     continue
                 qs, segs = qc + interp(qc[-1], q_b, 8)[1:], [('cart', wp), ('joint', q_b)]

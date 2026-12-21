@@ -293,11 +293,16 @@ class ServerPolicy:
         cls.pub = n.create_publisher(String, '/policy_server/cmd', 50)
         ex = SingleThreadedExecutor()
         ex.add_node(n)
-        threading.Thread(target=ex.spin, daemon=True).start()
+        def spin():
+            try:
+                ex.spin()
+            except Exception:  # noqa: BLE001  (끝날 때 rclpy shutdown 과 겹치는 것 무시)
+                pass
+        threading.Thread(target=spin, daemon=True).start()
         cls.node = n
 
     @classmethod
-    def available(cls, wait=2.0):
+    def available(cls, wait=6.0):      # 새 프로세스는 DDS 로 서버를 찾는 데 몇 초 걸릴 수 있음
         cls._init()
         t0 = time.time()
         while time.time() - t0 < wait:
@@ -373,7 +378,8 @@ def make_policy(model, profile):
         prof = profile if profile and os.path.exists(f'{WS}/lerobot_profiles/{profile}.yaml') else ''
         return ServerPolicy(model, prof)
     if not a.no_server:
-        print('  policy_server 상태가 안 보임 → 예전 방식 (policy 새로 켜고 Enter)')
+        print('  policy_server 상태가 6s 안에 안 보임 → 예전 방식 (policy 새로 켜고 Enter).'
+              ' 서버가 떠 있으면 카메라를 서버가 잡고 있어서 실패함 → ROS_DOMAIN_ID·oa_nodes 확인')
     return Policy(model)
 
 
