@@ -78,7 +78,7 @@ struct JobConfig
 
   // 단계 시간 제한 (ACCEPTED 뒤). 모듈이 받고 나서 죽거나 끝없이 시도하면 큐 전체가 막히는 걸 막음
   std::map<std::string, double> step_timeout_s = {   // type → 초. 0 = 제한 없음 (사람이 끝내는 일)
-    {"go_area", 180.0}, {"come_to_person", 120.0}, {"store_tool", 120.0}, {"arm_home", 60.0},
+    {"go_area", 300.0}, {"come_to_person", 120.0}, {"store_tool", 120.0}, {"arm_home", 60.0},
     {"deliver", 180.0}, {"assemble", 0.0}, {"support_tray", 0.0},
     {"pick_tool", 180.0}, {"tray_out", 90.0}, {"tray_home", 120.0}, {"hang_tool", 180.0}, {"take_from_tray", 300.0}, {"move_to_aux", 90.0},
     {"fetch_tool", 120.0}};

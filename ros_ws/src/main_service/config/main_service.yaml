@@ -16,7 +16,7 @@ main_service:
     # 단계 시간 제한 (모듈이 ACCEPTED 한 뒤 끝 이벤트까지, 초). 0 = 제한 없음 (사람이 '됐어'로 끝내는 일)
     # 넘기면 그 모듈에 cancel 을 보내고 작업 실패 → 다음 작업. 모듈이 PAUSED 인 동안은 세지 않음
     step_timeout:
-      go_area: 180.0
+      go_area: 300.0
       come_to_person: 120.0
       store_tool: 120.0
       arm_home: 60.0
