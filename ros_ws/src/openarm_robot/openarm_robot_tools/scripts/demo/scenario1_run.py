@@ -898,7 +898,7 @@ def resolve_cart():
         log('  right_cart_omx 저장 자세 없음 → right_cart_above + 보정값 사용')
         a.cart = 'right_cart_above'
     exact = a.cart == 'right_cart_omx'
-    for k, v_exact, v_old in (('cart_dx', 0.0, 10.0), ('cart_dy', 0.0, -2.0), ('cart_dz', 0.0, -2.0), ('cart_yaw', 'saved', '-45')):
+    for k, v_exact, v_old in (('cart_dx', 2.0, 10.0), ('cart_dy', 0.0, -2.0), ('cart_dz', 0.0, -2.0), ('cart_yaw', 'saved', '-45')):
         if getattr(a, k) is None:
             setattr(a, k, v_exact if exact else v_old)
     log(f'  트레이 목표: {a.cart} + x {a.cart_dx:+.0f}·y {a.cart_dy:+.0f}·z {a.cart_dz:+.0f} cm, 그리퍼 방향 {a.cart_yaw}')
