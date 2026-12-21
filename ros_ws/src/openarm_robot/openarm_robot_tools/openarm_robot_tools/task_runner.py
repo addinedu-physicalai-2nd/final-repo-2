@@ -4,7 +4,7 @@
   pick_tool(tool) : [oa_lerobot.sh left] scenario1_run.py <tool> --cart ''  (왼팔 ACT ∥ 트레이 집기 → 놓기 → right_receive 대기)
   tray_out        : scenario1_run.py --cart-only --cart-exit ''   (right_receive → right_cart_omx, 모바일 도킹 뒤)
   tray_home       : scenario1_run.py --cart-only --tray-home      (빼기 → right_receive → 거치대에 놓기 → standby)
-  hang_tool(tool) : hang_demo.py --take --auto --tool <model>    (보조슬롯 공구 take ACT → right_hang_start → 걸기 ACT)
+  hang_tool(tool) : take_to_hang.py --hang --tool <model>        (보조슬롯 공구 IK 집기 → right_hang_start → 걸기 ACT v2, 12-21)
 
 스크립트는 script_dir (기본 ~/dev_ws/edu_openarm, 교안 워크스페이스) 에 있는 것을 씀.
 스크립트가 '@@stage <이름> <진행률>' 줄을 찍으면 feedback 으로 넘김 (link_node 가 TaskEvent RUNNING 으로 바꿈).
@@ -66,8 +66,9 @@ class TaskRunner(Node):
             cmd = [self.python, 'scenario1_run.py', 'hammer', '--cart-only', '--tray-home']
         elif g.type == 'hang_tool':
             if self.hang_tools and g.tool not in self.hang_tools:
-                return None, f'hang_tool 은 {self.hang_tools} 만 (받은 것 {g.tool}, 모델 학습 필요)'
-            cmd = [self.python, 'hang_demo.py', '--take', '--auto', '--tool', model]
+                return None, f'hang_tool 은 {self.hang_tools} 만 (받은 것 {g.tool}, 걸기 모델·자세 필요)'
+            # IK 로 right_take_before 집기 → right_hang_start → hang_demo --holding --auto (act_hang_<모델>_v2)
+            cmd = [self.python, 'take_to_hang.py', '--hang', '--tool', model]
         else:
             return None, f'모르는 type {g.type}'
         script = os.path.join(self.script_dir, cmd[1])

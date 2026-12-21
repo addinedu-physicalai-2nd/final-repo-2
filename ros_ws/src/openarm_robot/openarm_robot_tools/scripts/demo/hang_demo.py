@@ -60,6 +60,9 @@ p.add_argument('--end-tol-deg', type=float, default=15.0, help='놓은 뒤 시�
 p.add_argument('--still-s', type=float, default=1.0)
 p.add_argument('--still-deg', type=float, default=2.0)
 p.add_argument('--keep-fwd', action='store_true')
+p.add_argument('--wait-file', default='', help='policy 를 먼저 띄워 두고 이 파일이 생길 때까지 기다린 뒤 시작 (take_to_hang 이 씀)')
+p.add_argument('--wait-pid', type=int, default=0, help='기다리는 동안 이 프로세스가 끝나면 그만둠')
+p.add_argument('--holding', action='store_true', help='이미 공구를 쥔 채 right_hang_start 에 있음 (take_to_hang 뒤): 그리퍼 열기·공구 넣기·닫기 생략, 한 번만')
 # ---- 시나리오 2 전체: AMR 위 공구 집기(take ACT) → right_hang_start → 걸기(hang ACT)
 p.add_argument('--take', action='store_true', help='집기 ACT 부터 (act_take_<tool>)')
 p.add_argument('--take-model', default='')
@@ -562,25 +565,47 @@ def main():
     sf = pol = None
     results = []
     try:
+        if a.wait_file:                                 # 팔은 다른 스크립트가 움직이는 중: policy 만 먼저 로딩하고 신호 대기
+            pol = make_policy(model, a.hang_profile)
+            print(f'  걸기 policy 미리 로딩, 시작 신호 기다림 ({a.wait_file})', flush=True)
+            while not os.path.exists(a.wait_file):
+                if a.wait_pid and not os.path.exists(f'/proc/{a.wait_pid}'):
+                    raise RuntimeError('take_to_hang 이 끝나서 걸기 안 함')
+                if not pol.alive():
+                    raise RuntimeError('걸기 policy 가 꺼짐 (위 [policy] 출력 확인)')
+                n.spin(0.1)
+            if open(a.wait_file).read().strip() == 'abort':
+                raise RuntimeError('take_to_hang 에서 공구를 못 잡아 걸기 안 함')
+            print('  시작 신호 받음 → 걸기', flush=True)
         n.hold_here()                                   # 필터가 뜨자마자 지금 자세를 받게
         sf = subprocess.Popen(['bash', '-c', f'source "{WS}/install/setup.bash" && exec {a.sf_cmd}'],
                               cwd=WS, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-        pol = None if a.take else make_policy(model, a.hang_profile)        # 로딩은 뒤에서 (사이클 내내 재사용)
+        if pol is None:
+            pol = None if a.take else make_policy(model, a.hang_profile)    # 로딩은 뒤에서 (사이클 내내 재사용)
         time.sleep(2.0)
         n.ensure('left', 'jtc')
         n.hold_here()
+        if a.holding:                                   # JTC 그리퍼 → forward 로 넘어갈 때 쥔 힘 유지
+            n.hold_f = max(0.0, n.hold_f - a.squeeze)
+            print(f'  공구 쥔 채 시작: 그리퍼 {n.hold_f:.4f} 로 붙잡음')
         n.ensure('right', 'fwd')
         if a.take:                                      # take 모드는 단계마다 policy 를 바꿔 띄움 (카메라는 한 프로세스만)
             take_cycles(n, model, start_name, start_q, refs, results)
-        for c in range(1, a.cycles + 1 if not a.take else 1):
-            print(f'\n=== 사이클 {c}/{a.cycles} ===')
-            n.grip(a.open, '열기')
-            n.move(start_q, a.open, start_name)
-            situ = input('  고리 상황? 0=둘다빔 1=오른쪽참 2=왼쪽참 (Enter=0): ').strip() or '0'
-            situ = SITU.get(situ, situ)
-            input(f'  {a.tool} 를 그리퍼 사이에 넣고 Enter → 닫기 ')
-            n.grip(close_v, '닫기')
-            input('  잘 쥐었으면 Enter → policy 실행 (실행 중 Ctrl+C = 이번 사이클 중단) ')
+        n_cyc = 1 if a.holding else a.cycles
+        for c in range(1, n_cyc + 1 if not a.take else 1):
+            print(f'\n=== 사이클 {c}/{n_cyc} ===')
+            if a.holding:
+                n.move(start_q, n.hold_f, f'{start_name} (쥔 채 맞추기)')
+                situ = SITU.get('0')
+                stage('hang', 0.7)
+            else:
+                n.grip(a.open, '열기')
+                n.move(start_q, a.open, start_name)
+                situ = input('  고리 상황? 0=둘다빔 1=오른쪽참 2=왼쪽참 (Enter=0): ').strip() or '0'
+                situ = SITU.get(situ, situ)
+                input(f'  {a.tool} 를 그리퍼 사이에 넣고 Enter → 닫기 ')
+                n.grip(close_v, '닫기')
+                ask('  잘 쥐었으면 Enter → policy 실행 (실행 중 Ctrl+C = 이번 사이클 중단) ')
             t0 = time.time()
             if not pol.ready:
                 print('  policy 로딩 기다림…')
@@ -590,14 +615,16 @@ def main():
                 raise RuntimeError('policy 로딩 실패 (위 [policy] 출력 확인)')
             ok, msg, dur = run_once(n, pol, refs)
             print(f'  ■ 자동 판정 {"끝남" if ok else "실패"}: {msg} ({dur:.1f}s)')
-            good = input('  걸기 성공? (y/n, Enter=y): ').strip().lower() in ('', 'y', 'ㅛ')
-            note = input('  메모 (Enter=없음): ').strip()
+            good = ask('  걸기 성공? (y/n, Enter=y): ', 'y' if ok else 'n').strip().lower() in ('', 'y', 'ㅛ')
+            note = ask('  메모 (Enter=없음): ', 'take_to_hang' if a.holding else 'auto').strip()
             rel = getattr(n, 'last_release', None)
             log_row([datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), a.tool, a.ckpt, c, situ,
                      'O' if ok else 'X', f'{dur:.1f}', f'{rel:.1f}' if rel is not None else '', 'O' if good else 'X',
                      note, msg])
             results.append((good, dur))
-        if end_q is not None:
+        if a.holding and results and not results[-1][0]:
+            print('  걸기 실패 → 공구 쥔 채 지금 자리에서 멈춤 (그리퍼 안 엶)')
+        elif end_q is not None:
             n.grip(a.open, '열기')
             n.move(end_q, a.open, f'{a.end} 정리')
     except KeyboardInterrupt:

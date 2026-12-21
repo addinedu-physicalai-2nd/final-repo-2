@@ -5,7 +5,7 @@ main_service 명령 (factory_interfaces/README.md 표):
 - `pick_tool(tool)` — 왼팔 ACT 로 공구를 집어 오른팔 트레이에 놓고, 트레이 든 채 `right_receive` 에서 대기 (12-21, `pick_stop_receive: true`. false = 예전처럼 바로 `right_cart_omx` 까지)
 - `tray_out` — `right_receive` → 트레이를 오른쪽(모바일 쪽, `right_cart_omx`)으로 빼고 대기 → 모바일 OMX 가 집어 감. main 이 모바일 도킹이 끝난 뒤 보냄 (`scenario1_run.py --cart-only --cart-exit ''`)
 - `tray_home` — 트레이를 거치대에 다시 놓고 그리퍼 열고 `right_standby`
-- `hang_tool(tool, slot 2)` — 오른팔 ACT 로 모바일 보조슬롯 공구를 집어 `right_hang_start` → 걸기 ACT
+- `hang_tool(tool, slot 2)` — 오른팔 IK 로 모바일 보조슬롯 공구를 집어(`right_take_before`) `right_hang_start` → 걸기 ACT v2 (`take_to_hang.py --hang`, 12-21)
 link_node 가 받아 task_runner(RunTask action) 로 넘기고, task_runner 는 실물 검증한 스크립트(`~/dev_ws/edu_openarm` 의 scenario1_run.py · tray_grasp_demo.py · hang_demo.py, 원본은 `openarm_robot_tools/scripts/demo/`)를 실행한다.
 
 ```

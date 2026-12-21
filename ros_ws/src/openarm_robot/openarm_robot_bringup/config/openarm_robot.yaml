@@ -16,13 +16,13 @@ task_runner:
     cancel_wait_s: 20.0                  # 취소(SIGINT) 뒤 이만큼 안 끝나면 SIGTERM
     tool_models: ["driver:screwdriver", "drill:power_drill"]
     pick_tools: [hammer, axe, driver]    # pick_tool 받는 공구 (act_pick_<모델> 있는 것)
-    hang_tools: [hammer]                 # hang_tool 받는 공구 (act_take_<모델> + act_hang_<모델> 있는 것)
+    hang_tools: [hammer]                 # hang_tool 받는 공구 (IK 집기 자세 right_take_before[_<모델>] + 걸기 모델 있는 것)
     pick_profile: left                   # pick_tool 전에 oa_lerobot.sh left
     pick_tool_args: ""                   # 예 "--policy-timeout 25"
     pick_stop_receive: true              # 12-21: pick_tool 은 right_receive 까지, 모바일 도킹 뒤 tray_out 으로 모바일 쪽. false = 예전 한 번에
     tray_out_args: ""
     tray_home_args: "--rack-direct 1"   # +y 직선 빼기 뒤 right_receive 안 거치고 바로 거치대 (12-19). 예전 길 = ""
-    hang_tool_args: ""                   # 예 "--ckpt last --take-ckpt last"
+    hang_tool_args: ""                   # take_to_hang.py 옵션. 예 "--hang-model outputs/train/act_hang_hammer/checkpoints/last/pretrained_model" (기본 v2)
 
 mission_node:
   ros__parameters:
