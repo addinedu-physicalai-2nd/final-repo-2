@@ -61,7 +61,7 @@ p.add_argument('--lift-cm', type=float, default=8.0, help='lift/fwd/cart 후보:
 p.add_argument('--fwd-cm', type=float, default=5.0, help='fwd 후보: 위로 올리면서 앞(+back-axis 반대)으로 갈 거리')
 p.add_argument('--order', default='joint,lift,fwd,cart', help='접근점 → hang_start 후보 순서 (통과한 첫 번째 사용)')
 p.add_argument('--go-order', default='lift,cart,fwd,joint', help='hang_start → 접근점 후보 순서 (기본: 먼저 들어 올리는 경로 우선)')
-p.add_argument('--grasp-dx', type=float, default=2.0, help='잡는 자리: 저장한 before 손끝에서 베이스 x 이동 (cm) [12-20]')
+p.add_argument('--grasp-dx', type=float, default=4.0, help='잡는 자리: 저장한 before 손끝에서 베이스 x 이동 (cm) [12-20]')
 p.add_argument('--grasp-dy', type=float, default=0.0)
 p.add_argument('--grasp-dz', type=float, default=-1.0, help='잡는 자리 z 이동 (cm, - = 아래) [12-20]')
 p.add_argument('--back-axis', default='-x', help="'뒤' 방향 (노트북 쪽): ±x|±y (베이스 openarm_body_link0)")
