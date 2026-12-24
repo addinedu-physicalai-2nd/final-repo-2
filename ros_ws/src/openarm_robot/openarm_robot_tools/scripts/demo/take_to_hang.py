@@ -60,14 +60,8 @@ p.add_argument('--approach-dir', default='down', help='before 로 들어가는 �
 p.add_argument('--lift-cm', type=float, default=8.0, help='lift/fwd/cart 후보: 먼저 위로 올릴 거리')
 p.add_argument('--fwd-cm', type=float, default=5.0, help='fwd 후보: 위로 올리면서 앞(+back-axis 반대)으로 갈 거리')
 p.add_argument('--order', default='joint,lift,fwd,cart', help='접근점 → hang_start 후보 순서 (통과한 첫 번째 사용)')
-p.add_argument('--go-order', default='high,cart,lift,fwd,joint',
-               help='hang_start → 접근점 후보 순서. high = 위로 들고 → 접근점 위 같은 높이로(관절) → 수직으로 내려감, '
-                    'cart = 위로 들고 → 그 높이로 수평 직선 → 내려감 (12-21 기본: AMR 안 부딪치게)')
-p.add_argument('--cart-fix-deg', type=float, default=45.0,
-               help='cart 후보: 직선 끝 관절과 저장 접근 자세 차이 허용 (그 사이 관절 보간도 뒤 넘침·낮게 휨 검사를 받음)')
-p.add_argument('--go-dip-cm', type=float, default=1.0,
-               help='hang_start → 접근점: 손끝이 출발·접근점 중 낮은 쪽보다 이만큼 넘게 내려가는 경로는 버림 (AMR 쪽으로 낮게 휘는 것 방지)')
-p.add_argument('--grasp-dx', type=float, default=4.0, help='잡는 자리: 저장한 before 손끝에서 베이스 x 이동 (cm) [12-20]')
+p.add_argument('--go-order', default='lift,cart,fwd,joint', help='hang_start → 접근점 후보 순서 (기본: 먼저 들어 올리는 경로 우선)')
+p.add_argument('--grasp-dx', type=float, default=5.0, help='잡는 자리: 저장한 before 손끝에서 베이스 x 이동 (cm) [12-20]')
 p.add_argument('--grasp-dy', type=float, default=0.0)
 p.add_argument('--grasp-dz', type=float, default=-1.0, help='잡는 자리 z 이동 (cm, - = 아래) [12-20]')
 p.add_argument('--back-axis', default='-x', help="'뒤' 방향 (노트북 쪽): ±x|±y (베이스 openarm_body_link0)")
@@ -363,7 +357,7 @@ def limits(arm, q_a, q_b):
     return lim
 
 
-def plan(arm, q_a, p_a, q_b, p_b, label, order, dip_cm=None):
+def plan(arm, q_a, p_a, q_b, p_b, label, order):
     """q_a → q_b 후보 경로를 만들고 검사. (선택 이름, 단계 목록) — 단계: ('cart', waypoints) | ('joint', q)"""
     lim = limits(arm, q_a, q_b)
     up = pvec(p_a) + np.array([0, 0, a.lift_cm / 100])
@@ -381,23 +375,6 @@ def plan(arm, q_a, p_a, q_b, p_b, label, order, dip_cm=None):
                     cands[name] = (False, f'직선 {f * 100:.0f}%', None)
                     continue
                 qs, segs = qc + interp(qc[-1], q_b)[1:], [('cart', wp), ('joint', q_b)]
-            elif name == 'high':
-                # 들기(직선) → 접근점 바로 위 같은 높이 자세(접근 자세에서 위로 직선으로 구해 팔 모양이 같음)로 관절 이동 → 수직으로 내려감
-                f1, _, qc1 = arm.cartesian(q_a, [pose_at(up, p_a.orientation)])
-                if f1 < a.min_frac:
-                    cands[name] = (False, f'들기 직선 {f1 * 100:.0f}%', None)
-                    continue
-                hp = pvec(p_b) + np.array([0, 0, max(0.0, up[2] - pvec(p_b)[2])])
-                if hp[2] - pvec(p_b)[2] < 0.005:
-                    qs, segs = qc1 + interp(qc1[-1], q_b)[1:], [('cart', [pose_at(up, p_a.orientation)]), ('joint', q_b)]
-                else:
-                    f2, _, qc2 = arm.cartesian(q_b, [pose_at(hp, p_b.orientation)])
-                    if f2 < a.min_frac:
-                        cands[name] = (False, f'접근점 위 직선 {f2 * 100:.0f}%', None)
-                        continue
-                    qh = qc2[-1]
-                    qs = qc1 + interp(qc1[-1], qh)[1:] + qc2[::-1][1:]
-                    segs = [('cart', [pose_at(up, p_a.orientation)]), ('joint', qh), ('cart', [pose_at(pvec(p_b), p_b.orientation)])]
             elif name == 'cart':
                 wp = [pose_at(up, p_a.orientation), pose_at(above_b, p_b.orientation), pose_at(pvec(p_b), p_b.orientation)]
                 f, _, qc = arm.cartesian(q_a, wp)
@@ -405,7 +382,7 @@ def plan(arm, q_a, p_a, q_b, p_b, label, order, dip_cm=None):
                     cands[name] = (False, f'직선 {f * 100:.0f}%', None)
                     continue
                 fix = math.degrees(float(np.max(np.abs(qc[-1] - q_b))))
-                if fix > a.cart_fix_deg:
+                if fix > 25:
                     cands[name] = (False, f'끝 관절이 목표와 {fix:.0f}° 다름 (팔 구성 다름)', None)
                     continue
                 qs, segs = qc + interp(qc[-1], q_b, 8)[1:], [('cart', wp), ('joint', q_b)]
@@ -416,12 +393,7 @@ def plan(arm, q_a, p_a, q_b, p_b, label, order, dip_cm=None):
             cands[name] = (False, str(e), None)
             continue
         ok, over, ln, zmin = check_path(arm, qs, lim, name)
-        msg = f'뒤로 넘침 최대 {over:+.1f} cm ({ln}), 손끝 최저 z {zmin:.3f}'
-        if dip_cm is not None:
-            zlow = min(pvec(p_a)[2], pvec(p_b)[2]) - dip_cm / 100
-            if zmin < zlow:
-                ok, msg = False, msg + f' — 낮게 휨 (최저 {zmin:.3f} < {zlow:.3f})'
-        cands[name] = (ok, msg, segs)
+        cands[name] = (ok, f'뒤로 넘침 최대 {over:+.1f} cm ({ln}), 손끝 최저 z {zmin:.3f}', segs)
     print(f'[경로 {label}] 뒤 = {a.back_axis}, 허용 = 출발/도착보다 {a.back_tol_cm} cm'
           + (f', 절대 한계 {a.back_limit} m' if a.back_limit is not None else ''))
     chosen = None
@@ -510,7 +482,7 @@ def main():
     print(f'[접근점]    잡기 자세에서 dx {dp[0]:+.1f} dy {dp[1]:+.1f} dz {dp[2]:+.1f} cm '
           f'(관절 변화 최대 {math.degrees(float(np.max(np.abs(q_p - q_b)))):.1f}°)')
 
-    go_name, go = plan(arm, q_s, ps, q_p, pp, f'{ns} → 접근점', a.go_order, dip_cm=a.go_dip_cm)
+    go_name, go = plan(arm, q_s, ps, q_p, pp, f'{ns} → 접근점', a.go_order)
     back_name, back = plan(arm, q_p, pp, q_s, ps, f'접근점 → {ns}', a.order)
 
     if a.dry_run:

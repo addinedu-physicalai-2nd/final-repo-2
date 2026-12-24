@@ -5,8 +5,10 @@ preload:
   - {model: outputs/train/act_pick_hammer/checkpoints/last/pretrained_model, profile: left}
   - {model: outputs/train/act_pick_axe/checkpoints/last/pretrained_model, profile: left}
   - {model: outputs/train/act_pick_screwdriver/checkpoints/last/pretrained_model, profile: left}
-  - {model: outputs/train/act_hang_hammer/checkpoints/last/pretrained_model, profile: right_hang}
   - {model: outputs/train/act_hang_hammer_v2/checkpoints/last/pretrained_model, profile: right_hang}
 max_models: 8          # 이보다 많으면 제일 오래 안 쓴 것 내림
 wait_inputs_s: 10.0    # start 때 /joint_states·카메라가 아직 없으면 이만큼 기다림
 keepalive_s: 1.5       # 보낸 쪽 alive 가 이만큼 끊기면 멈춤
+input_grace_s: 1.0   # 실행 중 입력이 이만큼 넘게 끊기면 멈춤 (짧으면 그 주기만 건너뜀)
+timing_log: true   # 실행마다 추론 시간 CSV (~/openarm_logs/policy_timing)
+first_chunk_steps: 100   # n_action_steps 줄인 모델: 첫 청크만 이만큼 실행 (0 = 끔)

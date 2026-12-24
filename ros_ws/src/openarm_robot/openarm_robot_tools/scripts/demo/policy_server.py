@@ -10,6 +10,9 @@
   - 보낸 쪽이 keepalive_s 동안 alive 를 안 보내면 멈춤 (policy_node·hang_demo 가 죽어도 팔이 혼자 안 움직이게)
   - 실행 중 입력이 잠깐(input_grace_s 안) 끊기면 그 주기만 건너뜀 (교안은 0.2 s 한 번에 바로 멈춤)
   - 모델을 올릴 때 가짜 입력으로 한 번 추론해 GPU 예열 (첫 실행 때 멈칫 방지)
+  - n_action_steps 를 줄인 모델은 첫 청크만 first_chunk_steps 만큼 길게 (시작 자세에서 멈춰 버리는 것 방지)
+  - 실행(run)마다 스텝별 시간(입력 읽기·추론·주기)을 ~/openarm_logs/policy_timing/ 에 CSV 로 남기고
+    끝날 때 요약 한 줄 (timing_log: false 로 끔). 요약은 policy_timing_report.py 로 모아 봄
 
 명령 (JSON):
   {"cmd":"load",  "model":<경로>, "profile":<이름>}                 미리 올리기 (카메라도 염)
@@ -89,6 +92,13 @@ class Server:
         self.wait_inputs_s = float(cfg.get('wait_inputs_s', 10.0))
         self.max_models = int(cfg.get('max_models', 8))
         self.input_grace_s = float(cfg.get('input_grace_s', 1.0))
+        self.timing_log = bool(cfg.get('timing_log', True))
+        # n_action_steps 를 줄인 모델은 시작 자세(녹화 첫 부분이 거의 정지)에서 다시 보고 또 정지를 예측해 안 움직임
+        # → 첫 청크만 이 스텝 수만큼 길게 실행하고 그다음부터 모델의 n_action_steps (0 = 끔)
+        self.first_chunk_steps = int(cfg.get('first_chunk_steps', 0))
+        self.run_steps = 0
+        self.timing_dir = os.path.expanduser(cfg.get('timing_dir', '~/openarm_logs/policy_timing'))
+        self.tm, self.tm_info = [], {}
         self.q = queue.Queue()
         self.lock = threading.Lock()
         self.joints = {}          # 이름 → (받은 시각, 값)
@@ -217,7 +227,8 @@ class Server:
             have = set(prof['cameras'])
             if want and want != have:
                 raise RuntimeError(f'카메라 이름 안 맞음: 모델 {sorted(want)} / 프로필 {prof_name} {sorted(have)}')
-            m = dict(policy=policy, pre=pre, post=post, prof=prof, prof_name=prof_name, device=device, used=time.time())
+            m = dict(policy=policy, pre=pre, post=post, prof=prof, prof_name=prof_name, device=device, used=time.time(),
+                     n0=getattr(policy.config, 'n_action_steps', None))
             self.warmup(m)
             self.models[key] = m
             info = ''
@@ -342,9 +353,20 @@ class Server:
                         self.run_id = ''
                         return None
                     time.sleep(0.05)
+                pc = m['policy'].config
+                n0 = m.get('n0')
+                first = int(c.get('first_chunk_steps', self.first_chunk_steps) or 0)
+                boost = (pc.type == 'act' and n0 and getattr(pc, 'temporal_ensemble_coeff', None) is None
+                         and first > n0)
+                if n0:
+                    pc.n_action_steps = min(first, pc.chunk_size) if boost else n0   # reset 전에 (큐 maxlen)
+                m['boost'] = bool(boost)
+                self.run_steps = 0
                 m['policy'].reset()
                 m['pre'].reset()
                 m['post'].reset()
+                if boost:
+                    self.log.info(f'첫 청크 {pc.n_action_steps} 스텝 실행 뒤 n_action_steps {n0}')
                 self.set('running', f'실행 중: {key} (run {self.run_id}, {time.monotonic() - t0:.1f}s 기다림)')
                 return (key, m, c.get('task') or m['prof']['dataset']['task'])
             else:
@@ -403,6 +425,7 @@ class Server:
         self.preload()
         cur = None
         stale, n_skip, reason_last = None, 0, ''
+        t_last, a_last = None, None
         period = 1.0 / 30
         nxt = time.monotonic()
         while not stop:
@@ -417,12 +440,17 @@ class Server:
                     period = 1.0 / float(cur[1]['prof']['fps'])
                     nxt = time.monotonic()
                     stale, n_skip = None, 0
+                    self._tm_begin(cur[0], cur[1])
+                    t_last, a_last = None, None
+            if cur is None and self.tm:                  # 실행이 끝남 (멈춤·끊김·alive 끊김 모두)
+                self._tm_flush()
             if cur:
                 key, m, task = cur
                 if time.monotonic() - self.last_alive > self.keepalive_s:
                     self.set('idle', f'멈춤: 보낸 쪽 alive 끊김 {self.keepalive_s:.1f}s (run {self.run_id})')
                     self.run_id, cur = '', None
                     continue
+                t_s = time.monotonic()
                 vals, reason = self.snapshot(m)
                 now = time.monotonic()
                 if reason:
@@ -441,13 +469,33 @@ class Server:
                 obs = {'observation.state': vals['state']}
                 for cname in m['prof']['cameras']:
                     obs[f'observation.images.{cname}'] = vals[cname]
+                pol = m['policy']
+                aq = getattr(pol, '_action_queue', None)
+                new_chunk = getattr(pol, 'temporal_ensembler', None) is not None \
+                    or getattr(pol.config, 'temporal_ensemble_coeff', None) is not None \
+                    or (aq is not None and len(aq) == 0)
                 t_p = time.monotonic()
                 action = predict_action(obs, m['policy'], torch.device(m['device']), m['pre'], m['post'],
                                         use_amp=False, task=task, robot_type=m['prof']['robot_type'])
-                dt = time.monotonic() - t_p
+                act = action.squeeze(0).cpu().numpy()            # GPU 작업이 끝날 때까지 포함해서 잼
+                t_a = time.monotonic()
+                dt = t_a - t_p
                 if dt > 0.15:
                     self.log.warn(f'추론 느림 {dt * 1000:.0f} ms')
-                self.publish(m['prof']['arm'], action.squeeze(0).cpu().numpy())
+                self.publish(m['prof']['arm'], act)
+                t_e = time.monotonic()
+                self.run_steps += 1
+                if m.get('boost') and aq is not None and len(aq) == 0 and self.run_steps > 1:
+                    pol.config.n_action_steps = m['n0']          # 첫 청크 다 씀 → 다음 청크부터 원래 n
+                    m['boost'] = False
+                if self.timing_log and self.tm_info:
+                    step = (t_e - t_last) * 1000 if t_last else 0.0
+                    # 직전 명령과의 관절 변화 (그리퍼 뺀 7개 중 최대, deg) — 청크가 바뀔 때 튐 크기
+                    jump = float(max(abs(float(x) - float(y)) for x, y in zip(act[:7], a_last[:7]))) * 57.2958 \
+                        if a_last is not None else 0.0
+                    self.tm.append((t_e - self.tm_info['t0m'], (t_p - t_s) * 1000,
+                                    dt * 1000, (t_e - t_a) * 1000, step, int(bool(new_chunk)), jump))
+                    t_last, a_last = t_e, list(act)
                 nxt += period
                 d = nxt - time.monotonic()
                 if d > 0:
@@ -457,7 +505,57 @@ class Server:
             else:
                 time.sleep(0.02)
 
+    # ---------- 추론 시간 기록
+    def _tm_begin(self, key, m):
+        self._tm_flush()
+        c = m['policy'].config
+        self.tm_info = dict(run=self.run_id or 'run', model=key, type=c.type,
+                            chunk=getattr(c, 'chunk_size', ''), n_steps=m.get('n0') or getattr(c, 'n_action_steps', ''),
+                            first=getattr(c, 'n_action_steps', '') if m.get('boost') else 0,
+                            te=getattr(c, 'temporal_ensemble_coeff', None),
+                            period_ms=1000.0 / float(m['prof']['fps']), t0=time.time(), t0m=time.monotonic())
+        self.tm = []
+
+    def _tm_flush(self):
+        """지금까지 모은 스텝 기록을 CSV 로 쓰고 요약 로그. 실행이 끝날 때마다 부름."""
+        rows, info = self.tm, self.tm_info
+        self.tm, self.tm_info = [], {}
+        if not self.timing_log or not rows or not info:
+            return
+        try:
+            import numpy as np
+            os.makedirs(self.timing_dir, exist_ok=True)
+            mname = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(info['model'])))) \
+                or os.path.basename(info['model'])
+            tag = os.path.basename(info['model'])                    # pretrained_model / _te / _n20 …
+            stamp = time.strftime('%m%d_%H%M%S', time.localtime(info['t0']))
+            run = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in str(info['run']))[:40]
+            path = os.path.join(self.timing_dir, f'{stamp}_{mname}_{tag}_{run}.csv')
+            with open(path, 'w') as f:
+                f.write(f"# model={info['model']} type={info['type']} chunk={info['chunk']} "
+                        f"n_action_steps={info['n_steps']} te={info['te']} first_chunk={info['first']} period_ms={info['period_ms']:.1f}\n")
+                f.write('t_s,snap_ms,infer_ms,pub_ms,step_ms,new_chunk,jump_deg\n')
+                for r in rows:
+                    f.write('%.3f,%.2f,%.2f,%.2f,%.2f,%d,%.3f\n' % r)
+            a = np.array([r[1:5] for r in rows])
+            inf, step = a[:, 1], a[1:, 3] if len(a) > 1 else a[:, 3]
+            ch = np.array([r[2] for r in rows if r[5]])
+            jb = np.array([r[6] for r in rows[1:] if r[5]])        # 새 청크 스텝의 변화
+            jn = np.array([r[6] for r in rows[1:] if not r[5]])    # 보통 스텝의 변화
+            over = float((step > info['period_ms'] * 1.1).mean() * 100) if len(step) else 0.0
+            self.log.info(
+                f"[타이밍] {mname}/{tag} n_steps {info['n_steps']} te {info['te']}"
+                + (f" 첫 청크 {info['first']}" if info['first'] else '') + f": 스텝 {len(rows)}, "
+                f"추론 중앙 {np.median(inf):.1f} / p95 {np.percentile(inf, 95):.1f} / 최대 {inf.max():.1f} ms, "
+                f"새 청크 {len(ch)}번" + (f" 중앙 {np.median(ch):.1f} ms" if len(ch) else '') +
+                (f", 튐(청크 경계) 중앙 {np.median(jb):.2f}° 최대 {jb.max():.2f}°" if len(jb) else '') +
+                (f" / 보통 스텝 중앙 {np.median(jn):.2f}°" if len(jn) else '') +
+                f", 주기 중앙 {np.median(step):.1f} ms, {info['period_ms']:.0f} ms 넘긴 주기 {over:.1f}% → {path}")
+        except Exception as e:  # noqa: BLE001
+            self.log.warn(f'타이밍 기록 실패: {e}')
+
     def close(self):
+        self._tm_flush()
         self.release()
         self.ex.shutdown()
         self.th.join(timeout=2.0)
