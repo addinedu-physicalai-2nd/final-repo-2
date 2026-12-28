@@ -248,6 +248,12 @@ ROS를 아는 건 `FleetLinkManager`와 `MainNode`뿐입니다. 판단(`JobManag
 
 **명령이 빠지지 않게**: 구독자가 붙은 걸 확인하고 보내고, `ACCEPTED`가 없으면 1초마다 **같은 `task_id`** 로 다시 보냅니다(5번 넘으면 실패). 모듈은 같은 `task_id`를 한 번만 실행하고, `ModuleState`가 5초 끊기면 실패로 봅니다.
 
+## 시퀀스 다이어그램
+
+실선 = 명령(`TaskCommand`), 점선 = 보고(`TaskEvent`). 명령마다 `ACCEPTED → RUNNING → 끝 상태`이고, 모듈끼리는 서로를 모르며 서버가 순서를 맞춥니다.
+
+### 시나리오 A. 부품 배달
+
 ```mermaid
 sequenceDiagram
     participant W as 작업자 · 마이크
@@ -268,6 +274,67 @@ sequenceDiagram
     MB-->>M: SUCCEEDED 도착 (17:23:48)
     Note over M: D12 성공 188초 · MySQL 기록
 ```
+
+> 시각은 12-20 실물 로그(서버 시각). 조립 셀 입장에서는 `deliver`를 받는 것이 곧 도킹 완료입니다.
+
+### 시나리오 B. 공구 가져오기
+
+```mermaid
+sequenceDiagram
+    participant W as 작업자 · 마이크
+    participant AI as ai_service
+    participant M as main_service
+    participant MB as Mobile 53
+    participant OA as OpenArm 51
+    W->>AI: "핑키야, 망치 가져와"
+    AI->>M: POST /voice_intent fetch · hammer
+    Note over M: TB 계획 (모바일이 빈 상태 기준)
+    par 꺼내기 ∥ 도킹
+        M->>MB: go_area(openarm)
+    and
+        M->>OA: pick_tool(hammer)
+    end
+    MB-->>M: SUCCEEDED 도킹
+    OA-->>M: SUCCEEDED 트레이 들고 대기 (right_receive)
+    M->>OA: tray_out(hammer)
+    OA-->>M: SUCCEEDED 트레이를 모바일 쪽으로
+    M->>MB: take_from_tray(hammer, 1)
+    MB-->>M: RUNNING WAIT_CLEAR (집어 들고 대기)
+    M->>OA: tray_home
+    OA-->>M: RUNNING stage cleared
+    M->>MB: confirm (트레이가 빠지자마자)
+    MB-->>M: SUCCEEDED 주슬롯에 넣음
+    OA-->>M: SUCCEEDED 받침대 · standby
+    M->>MB: come_to_person
+    MB-->>M: SUCCEEDED 사람 앞 도착
+    M->>MB: fetch_tool(hammer, 1)
+    MB-->>M: SUCCEEDED 사람에게 들어 줌
+```
+
+> 한 줄의 명령이 모두 SUCCEEDED여야 다음 줄로 가고, 하나라도 실패하면 같은 줄 나머지는 `cancel`. 다른 공구가 실려 있으면 시나리오 C의 반납 줄이 먼저, 이미 OpenArm 앞에 도킹해 있으면 `go_area`는 빠집니다.
+
+### 시나리오 C. 공구 갖다놓기
+
+```mermaid
+sequenceDiagram
+    participant W as 작업자 · 마이크
+    participant AI as ai_service
+    participant M as main_service
+    participant MB as Mobile 53
+    participant OA as OpenArm 51
+    W->>AI: "핑키야, 망치 반납해"
+    AI->>M: POST /voice_intent return · hammer
+    Note over M: 장부: 망치 = 주슬롯(1) → 계획 3줄
+    M->>MB: go_area(openarm)
+    MB-->>M: SUCCEEDED OpenArm 앞 도킹
+    M->>MB: move_to_aux(hammer, 2)
+    MB-->>M: SUCCEEDED 주슬롯 → 보조슬롯
+    M->>OA: hang_tool(hammer, 2)
+    OA-->>M: SUCCEEDED 타공판에 걸음
+    Note over M: 장부에서 망치 지움 · 모바일은 OpenArm 칸(홈)
+```
+
+> 이미 OpenArm 앞이면 도킹, 보조슬롯에 있으면 옮기기가 빠지고, 공구를 말하지 않으면 실린 것마다 옮기기 · 걸기를 반복합니다.
 
 전체 명령 이름과 필드는 [`factory_interfaces/README.md`](./ros_ws/src/factory_interfaces/README.md), 계획 규칙과 HTTP API는 [`main_service/README.md`](./ros_ws/src/main_service/README.md), VoiceIntent는 [`ai_service/README.md`](./ai_service/README.md)에 있습니다.
 
