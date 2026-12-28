@@ -75,7 +75,7 @@ Physical AI 프로젝트 2조 저장소. 팩토메이트
 
 | 이름 | 담당 |
 |---|---|
-| **문상민** (팀장) | 시스템 설계 · 관제 서버(main_service, C++) · 음성 서버(ai_service) · 공용 메시지(factory_interfaces) · DB · 관제 UI · **OMX 양팔 조립 셀**(IK · ACT) |
+| **문상민** (팀장) | 시스템 설계 · 관제 서버(main_service, C++) · 음성 서버(ai_service) · 공용 메시지(factory_interfaces) · **OMX 양팔 조립 셀**(IK · ACT) |
 | 이준엽 | 모듈 공통 구조 설계 · 모바일(빅핑키 + OMX) · 정밀 도킹 · 음성 · 사람 인식 |
 | 홍유수 | OpenArm 양팔 공구 적재 |
 | 구본학 | OpenArm 양팔 공구 적재 · 맵 구성 |
